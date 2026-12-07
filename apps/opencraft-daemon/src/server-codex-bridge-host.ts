@@ -31,6 +31,7 @@ import { codexAttachmentsService, type CodexAttachmentsOptions } from "./codex-a
 import { resolveCodexPermissions } from "./codex-bridge-host.js";
 import { codexClearedPermissionStart } from "./codex-permission-start.js";
 import type { CodexEnvironmentLaunchPort } from "./codex-engine-adapter.js";
+import { queueDiscardOrigin } from "./queue-discard-origin.js";
 import { collaborationQueueGuard, type CollaborationQueueOwners } from "./codex-bridge-owners.js";
 import { codexContinuationService, type CodexContinuationService } from "./codex-continuation-service.js";
 import {
@@ -985,7 +986,7 @@ function codexCollaborationService(
     capabilities: () => ({
       "opencraft/collaboration": collaboration.capabilities ?? COLLABORATION_CAPABILITIES,
     }),
-    request: async (_method, params, context) => {
+    request: async (_method, params, context, _client, requestId) => {
       try {
         assertSubmissionIdentity(context);
         if (!context.actorContext)
@@ -994,7 +995,9 @@ function codexCollaborationService(
             code: "actor_authentication_required",
           });
         context.resourceOwner?.assertCurrent();
-        const result = await collaboration.command(context.actorContext, object(params), context);
+        const body = object(params);
+        const result = await collaboration.command(context.actorContext, body,
+          body.action === "cancel" ? { ...context, queueDiscardOrigin: queueDiscardOrigin(context, requestId) } : context);
         context.resourceOwner?.assertCurrent();
         return result;
       } catch (error) {

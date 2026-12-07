@@ -969,7 +969,9 @@ export async function createWorkbenchWebServer({
       const { executionPrincipal: _credential, ...humanSubmission } = submissionContext;
       submissionContext = humanSubmission;
     }
-    submissionContext = { ...submissionContext, tokenUsageAuthority: () => {
+    // Record the admitted browser route, not a clientInfo or RPC param claim.
+    const queueDiscardSource = !sessionRequest && sameOrigin(request, true) ? "web-ui" : "api";
+    submissionContext = { ...submissionContext, queueDiscardSource, tokenUsageAuthority: () => {
       if (route.socket.destroyed || !actorAllowed() || (submissionContext.validUntil !== undefined && submissionContext.validUntil <= Date.now())) return null;
       const current = actorService?.usageAuthority(route.request);
       return current && current.actorId === actor?.actorId ? current : null;
@@ -1066,7 +1068,7 @@ export async function createWorkbenchWebServer({
           // Exact route, Actor, credential and execution identity; no renderer authority.
           identity: JSON.stringify([pathname, ownerId, actor ?? null,
             channelSession?.context.credentialId ?? null, principal ? [principal.provider, principal.subject] : null,
-            submissionContext.sender ?? null, submissionContext.validUntil ?? null, localAdmission]),
+            submissionContext.sender ?? null, submissionContext.validUntil ?? null, localAdmission, queueDiscardSource]),
           route, authority, deadline: admissionDeadline,
         } }));
       });

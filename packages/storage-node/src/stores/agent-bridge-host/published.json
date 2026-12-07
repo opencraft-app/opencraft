@@ -46,5 +46,13 @@
     "sqlChecksum": "f4df192320d6996ebb654421ce4c8f7f17b4609996dd4c7d391010d10fa30749",
     "snapshotChecksum": "56b3c66ccf95e0d22a71c4156d248791436c7103f7a76924a73b82f2cfc8b6c5",
     "compiledChecksum": "f4df192320d6996ebb654421ce4c8f7f17b4609996dd4c7d391010d10fa30749"
+  },
+  {
+    "tag": "0006_queue_discard_audit",
+    "when": 1796621138764,
+    "version": 9,
+    "sqlChecksum": "053de9bb0cbb840f1343f34a5261d989cd3898bad76d78a333c79e6e81fb997a",
+    "snapshotChecksum": "9cf6629bb8a501f144ca1125919e3bd53590d5dae1a0d5f17a74dc96ce2da801",
+    "compiledChecksum": "fc36dce6e67f869a1de444e77311ccb4da146f8d1938b2d4faa173b3cf3420d4"
   }
 ]

@@ -1,7 +1,7 @@
 import { parentPort, workerData, isMainThread } from 'node:worker_threads';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { openManagedDatabase, acquireProcessWriter, sqliteTransaction, nodeSqlDatabase } from '@opencraft/sqlite-node';
 import { assemble, createAssemblerState, type AssemblerState, type CanonicalInputState } from '@opencraft/agent-bridge-assembler';
 import {
@@ -9,7 +9,8 @@ import {
   BRIDGE_ERROR_CODES, BRIDGE_THREAD_NOTIFICATIONS, isSuccess, isTerminalInteraction, parseThreadDeltaParams,
 } from '@opencraft/agent-bridge-protocol';
 import { ThreadQueueStore } from '@opencraft/thread-queue';
-import { threadCatalogEntry, type ThreadCatalogEntry } from '@opencraft/appserver-protocol';
+import { parseQueueDiscardOrigin } from './queue-discard-origin.js';
+import { threadCatalogEntry, type QueueDiscardOrigin, type ThreadCatalogEntry } from '@opencraft/appserver-protocol';
 import { migrations } from './migrations.js';
 import { queuedCommandId, queuedTurnAcknowledgement } from './queue.js';
 import { existingSteerInputRefusal } from './types.js';
@@ -101,8 +102,16 @@ const archivePending = (route: string): boolean =>
 // A matching native broadcast can outlive the command response. Keep its
 // evidence until settlement or restart, even if its outbox row was acknowledged.
 const archiveConfirmationKey = (id: string) => 'archive-confirmed:' + id;
+const deletePendingOrAccepted = (route: string): boolean =>
+  !!get("SELECT 1 FROM commands WHERE route=? AND method='session/delete' AND state IN ('registered','dispatching','accepted')", route);
 const queueActive = (route: string, archiveState?: string): boolean =>
-  (archiveState ?? get('SELECT archive_state FROM routes WHERE route=?', route)?.archive_state) === 'active' && !archivePending(route);
+  (archiveState ?? get('SELECT archive_state FROM routes WHERE route=?', route)?.archive_state) === 'active'
+    && !archivePending(route) && !deletePendingOrAccepted(route);
+function recordQueueDiscard(route: string, id: string, operation: "delete" | "discard-unknown" | "thread-delete" | "owner-discard",
+  origin: QueueDiscardOrigin, atMs: number): void {
+  run("INSERT INTO queue_discard_audit(queue_row_id,route,operation,subject_kind,subject_id,source,request_id,occurred_at_ms) VALUES (?,?,?,?,?,?,?,?)",
+    id, route, operation, origin.subjectKind, origin.subjectId, origin.source, String(origin.requestId), atMs);
+}
 function publishArchiveChange(route: string, generation: string, state: ConfirmedArchiveState,
   unarchivedThread?: ThreadCatalogEntry): void {
   const method = state === 'archived' ? 'thread/archived' : 'thread/unarchived';
@@ -177,7 +186,7 @@ const queue = workerData.role === 'host' ? tx(() => {
 const inbox = readOnly ? undefined : createBridgeInboxStore(sql);
 const selectedOutboxHistory = readOnly ? undefined : prepareSelectedHistory(sql, 'outbox');
 const QUEUE_METHODS = new Set(['add', 'list', 'listPage', 'listReconciliation', 'find', 'findByClientId', 'firstAwaitingAdmission', 'firstDispatchable', 'pause', 'update', 'delete', 'reorder', 'claim', 'settle',
-  'requestRetry', 'resumeRequestedRetry', 'discardUnknown', 'discardThread', 'recordInput', 'finishTurn', 'receipt', 'pendingThreads', 'maintenanceCounts', 'interruptExecution']);
+  'requestRetry', 'resumeRequestedRetry', 'discardUnknown', 'recordInput', 'finishTurn', 'receipt', 'pendingThreads', 'maintenanceCounts', 'interruptExecution']);
 const receipt = (id: string): Receipt | null => {
   const row = get('SELECT * FROM commands WHERE id=?', id);
   return row ? { commandId: row.id, digest: row.digest, epoch: row.epoch, route: row.route, generation: row.generation, method: row.method, state: row.state,
@@ -325,6 +334,27 @@ const operations: Record<string, (args: any) => any> = {
   queue: ({ method, args }: any) => {
     require(queue !== null && typeof method === 'string' && QUEUE_METHODS.has(method) && Array.isArray(args), 'Unsupported queue operation');
     if (method === 'claim' && !queueActive(args[0])) return null;
+    if (method === 'add') require(!deletePendingOrAccepted(args[0]), 'Thread deletion prevents new queue input');
+    if (method === 'settle') {
+      const [route, id, state, reason, turnId] = args;
+      return queue!.settle(route, id, state, reason, turnId, atMs =>
+        recordQueueDiscard(route, id, 'owner-discard', {
+          subjectKind: 'system', subjectId: null, source: 'automation', requestId: randomUUID(),
+        }, atMs));
+    }
+    if (method === 'delete' || method === 'discardUnknown') return tx(() => {
+      const [route, id] = args;
+      const changed = method === 'delete' ? queue!.delete(route, id) : queue!.discardUnknown(route, id, args[2]);
+      if (changed) {
+        // Internal storage callers may discard directly as maintenance.
+        const supplied = args[method === 'delete' ? 2 : 3];
+        const origin: QueueDiscardOrigin = supplied === undefined
+          ? { subjectKind: 'system', subjectId: null, source: 'maintenance', requestId: randomUUID() }
+          : parseQueueDiscardOrigin(supplied);
+        recordQueueDiscard(route, id, method === 'delete' ? 'delete' : 'discard-unknown', origin, Date.now());
+      }
+      return changed;
+    });
     return (queue as any)[method](...args);
   },
   // A route on an older generation that could move to the current one: nothing open, in custody or waiting.
@@ -488,7 +518,7 @@ const operations: Record<string, (args: any) => any> = {
     const pending = (includeNative || (forQueue || forHistory) && state === 'active') && archivePending(route);
     return { generation: binding?.generation ?? null, epoch: Number(meta('epoch')),
       archiveState: (forQueue || forHistory) && state === 'active' && pending ? 'unconfirmed' : state,
-      ...(forQueue ? { queueActive: state === 'active' && !pending } : {}),
+      ...(forQueue ? { queueActive: state === 'active' && !pending && !deletePendingOrAccepted(route) } : {}),
       ...(includeNative ? {
         archivePending: pending,
         archiveRevision: archiveRevision(route),
@@ -520,7 +550,7 @@ const operations: Record<string, (args: any) => any> = {
       require(queueActive(command.route), 'Thread is archived or an archive operation is unresolved');
     run("UPDATE commands SET state='dispatching' WHERE id=?", id); return receipt(id);
   }),
-  settle: ({ id, response, state, interactionId, localStop, archiveEvidence, codexArchive }: any) => tx(() => {
+  settle: ({ id, response, state, interactionId, localStop, archiveEvidence, codexArchive, queueDiscardOrigin }: any) => tx(() => {
     require(['accepted', 'rejected', 'unknown'].includes(state), 'Invalid settlement');
     const prior = receipt(id);
     const localSettlement = prior?.state === 'registered' &&
@@ -546,6 +576,14 @@ const operations: Record<string, (args: any) => any> = {
           publish: durableArchive || state === "rejected", advanceRevision: durableArchive, unarchivedThread,
         });
       }
+    }
+    if (state === 'accepted' && row.method === 'session/delete') {
+      const origin: QueueDiscardOrigin = queueDiscardOrigin ?? {
+        subjectKind: 'system', subjectId: null, source: 'maintenance', requestId: id,
+      };
+      const affected = queue!.discardThread(row.route, (queueId, atMs) =>
+        recordQueueDiscard(row.route, queueId, 'thread-delete', origin, atMs));
+      if (affected) publishQueueChanged(row.route);
     }
     if (state === 'accepted' && ['interaction/resolve', ...ENDS, 'turn/stop'].includes(row.method)) {
       const retiring = row.method === 'interaction/resolve' ? all('SELECT * FROM interactions WHERE route=? AND id=?', row.route, interactionId) : all('SELECT * FROM interactions WHERE route=?', row.route);

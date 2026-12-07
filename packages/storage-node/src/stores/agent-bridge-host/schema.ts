@@ -38,6 +38,8 @@ export const table_commands = sqliteTable("commands", {
   primaryKey({ columns: [table["id"]] }),
   index("commands_pending_archive").on(table.route)
     .where(sql`method IN ('session/archive','session/unarchive') AND state IN ('registered','dispatching')`),
+  index("commands_queue_delete_fence").on(table.route)
+    .where(sql`method='session/delete' AND state IN ('registered','dispatching','accepted')`),
 ]);
 
 export const table_native_sessions = sqliteTable("native_sessions", {
@@ -163,3 +165,15 @@ export const table_opencraft_turn_delivery = sqliteTable("opencraft_turn_deliver
   primaryKey({ columns: [table.thread_id, table.turn_id] }),
   check("opencraft_turn_delivery_check_0", sql`outcome IN ('completed','interrupted','failed')`),
 ]);
+
+// Retained independently of the queue and its route. One committed discard per row.
+export const table_queue_discard_audit = sqliteTable("queue_discard_audit", {
+  queueRowId: text("queue_row_id").notNull().primaryKey(),
+  route: text("route").notNull(),
+  operation: text("operation").notNull(),
+  subjectKind: text("subject_kind").notNull(),
+  subjectId: text("subject_id"),
+  source: text("source").notNull(),
+  requestId: text("request_id").notNull(),
+  occurredAtMs: integer("occurred_at_ms").notNull(),
+});

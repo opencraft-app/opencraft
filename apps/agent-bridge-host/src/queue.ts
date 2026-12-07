@@ -1,3 +1,4 @@
+import type { QueueDiscardOrigin } from "@opencraft/appserver-protocol";
 import { createHash } from "node:crypto";
 import { BRIDGE_ERROR_CODES } from "@opencraft/agent-bridge-protocol";
 import {
@@ -345,7 +346,7 @@ export class HostQueue {
       if (head?.pausedReason === "server-dispatch") this.changed(route);
     }
   }
-  async request(route: string, method: string, params: Record<string, unknown>): Promise<unknown> {
+  async request(route: string, method: string, params: Record<string, unknown>, discardOrigin?: QueueDiscardOrigin): Promise<unknown> {
     if (method === "thread/queue/start-result") {
       const attempt = this.stagedStarts.get(startReceiptKey(route, params.startReceiptId));
       if (!attempt) return { state: "missing" };
@@ -430,7 +431,12 @@ export class HostQueue {
       }
     }
     try {
-      return await threadQueueRequest(this.store, route, method, forwarded, {
+      const store: QueueRequestStore<never> = discardOrigin ? {
+        ...this.store,
+        delete: (threadId, id) => this.storage.call<boolean>("queue", { method: "delete", args: [threadId, id, discardOrigin] }),
+        discardUnknown: (threadId, id, target) => this.storage.call<boolean>("queue", { method: "discardUnknown", args: [threadId, id, target, discardOrigin] }),
+      } : this.store;
+      return await threadQueueRequest(store, route, method, forwarded, {
       isIdle: () => this.port.isIdle(route),
       historyHasInput: async (clientId, target) => (await this.readHistoryEvidence(route)).hasInput(clientId, target),
       reconcile: (receiptTurnIds) => this.reconcile(route, receiptTurnIds),

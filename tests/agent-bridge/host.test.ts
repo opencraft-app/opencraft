@@ -998,7 +998,11 @@ test("Bridge queue shares history within reconciliation and reads again after id
   assert.equal((await store("find", first)).delivery.context, "recorded");
   assert.equal((await store("find", second)).delivery.context, "recorded");
   assert.equal((await store("find", missing)).state, "unknown");
-  await store("discardUnknown", missing, "first");
+  assert.equal(await store("discardUnknown", missing, "first"), true);
+  using auditReader = new DatabaseSync(join(root, "host.db"), { readOnly: true });
+  const audit = auditReader.prepare("SELECT * FROM queue_discard_audit WHERE queue_row_id=?").get(missing);
+  assert.deepEqual([audit?.operation, audit?.subject_kind, audit?.source], ["discard-unknown", "system", "maintenance"]);
+  assert.ok(audit?.request_id);
 
   const late = await stage("late", "second");
   await store("requestRetry", late, "second");
@@ -1456,6 +1460,85 @@ test("Bridge archive upgrade preserves queued inputs and fences legacy or interr
   const tamper = new DatabaseSync(path);
   tamper.exec("UPDATE schema_migrations SET checksum='tampered' WHERE version=8");
   tamper.close();
+  const broken = new Storage(path, "host");
+  await assert.rejects(broken.ready, /migration history/);
+  await broken.close().catch(() => {});
+});
+
+test("session deletion fences new input until rejection and audits only confirmed custody changes", async t => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-discard-fence-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "host.db");
+  const route = JSON.stringify(["server-1", "thread-1"]);
+  const store = new Storage(path, "host");
+  t.after(() => store.close());
+  await store.ready;
+  await store.call("add", await config(root));
+  await store.call("activate", { id: "g1", expected: "" });
+  const admit = (id: string, method: string) =>
+    store.call("admit", { command: command(id, method), route, digest: id, maxSpoolBytes: 1 << 20 });
+  const dispatch = (id: string) => store.call("dispatch", { id });
+  const settle = (id: string, state: string) => store.call("settle", { id, state });
+  const queue = (method: string, ...args: unknown[]) => store.call("queue", { method, args: [route, ...args] });
+  const add = (id: string) => queue("add", id, [{ type: "text", text: "fixture" }]);
+
+  await admit("create", "session/create");
+  await dispatch("create");
+  await settle("create", "accepted");
+  const waiting = await add("waiting");
+  await admit("rejected-delete", "session/delete");
+  await assert.rejects(add("blocked-before-dispatch"), /Thread deletion prevents new queue input/);
+  assert.equal(await queue("claim", waiting.id, null), null);
+  await dispatch("rejected-delete");
+  await assert.rejects(add("blocked-during-dispatch"), /Thread deletion prevents new queue input/);
+  await settle("rejected-delete", "rejected");
+  const resumed = await add("after-rejection");
+
+  // Materialize receipt states at the storage boundary without sending another Turn.
+  using db = new DatabaseSync(path);
+  const audit = db.prepare("SELECT queue_row_id, request_id FROM queue_discard_audit ORDER BY queue_row_id");
+  assert.deepEqual(audit.all(), []);
+  const accepted = await add("native-accepted");
+  const recorded = await add("context-recorded");
+  const retry = await add("pending-retry");
+  const closeForRetry = db.prepare("UPDATE opencraft_host_queue SET state='closed', paused_reason='delivery-retry-requested' WHERE id=?");
+  for (const id of [accepted.id, recorded.id, retry.id]) closeForRetry.run(id);
+  const delivery = db.prepare("UPDATE opencraft_input_delivery SET native_admission=?, context_state=? WHERE thread_id=? AND client_id=?");
+  delivery.run("accepted", "unobserved", route, "native-accepted");
+  delivery.run("unknown", "recorded", route, "context-recorded");
+  delivery.run("unknown", "unobserved", route, "pending-retry");
+  await admit("confirmed-delete", "session/delete");
+  await dispatch("confirmed-delete");
+  await settle("confirmed-delete", "accepted");
+  await assert.rejects(add("blocked-after-delete"), /Thread deletion prevents new queue input/);
+  const acceptedAfterDelete = await queue("find", accepted.id);
+  assert.equal(acceptedAfterDelete.state, "closed");
+  assert.equal(acceptedAfterDelete.delivery.nativeAdmission, "accepted");
+  const recordedAfterDelete = await queue("find", recorded.id);
+  assert.equal(recordedAfterDelete.state, "closed");
+  assert.equal(recordedAfterDelete.delivery.context, "recorded");
+  for (const id of [waiting.id, resumed.id, retry.id]) assert.equal((await queue("find", id)).state, "discarded");
+  assert.deepEqual(audit.all().map(row => [row.queue_row_id, row.request_id]),
+    [waiting.id, resumed.id, retry.id].sort().map(id => [id, "confirmed-delete"]));
+});
+
+test("queue discard audit migration preserves v8 custody without inventing historical attribution", async t => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-discard-upgrade-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "host.db");
+  const v8 = resolveStoreMigrations("agent-bridge-host", migrations).filter(({ version }) => version <= 8);
+  const { database } = openManagedDatabase({ path, migrations: v8 });
+  database.exec(`INSERT INTO opencraft_host_queue (id,thread_id,client_id,input_json,position,created_at_ms,updated_at_ms,state)
+    VALUES ('legacy','route','client','[{"type":"text","text":"old input"}]',1,1,1,'discarded')`);
+  database.close();
+  const store = new Storage(path, "host");
+  try { assert.equal((await store.ready).status, "migrated"); }
+  finally { await store.close(); }
+  const db = new DatabaseSync(path);
+  assert.equal(db.prepare("SELECT state FROM opencraft_host_queue WHERE id='legacy'").get()?.state, "discarded");
+  assert.equal(db.prepare("SELECT count(*) AS n FROM queue_discard_audit").get()?.n, 0);
+  db.exec("UPDATE schema_migrations SET checksum='tampered' WHERE version=9");
+  db.close();
   const broken = new Storage(path, "host");
   await assert.rejects(broken.ready, /migration history/);
   await broken.close().catch(() => {});

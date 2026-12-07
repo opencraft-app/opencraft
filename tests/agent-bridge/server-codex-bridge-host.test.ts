@@ -24,6 +24,7 @@ import { GitExecutionAuthority } from "../../apps/headless-server/src/git-execut
 import { codexTurnAdmission } from "../../apps/headless-server/src/environment-launch-admission.js";
 import { createThreadParticipantsMetadata } from "@opencraft/plugin-thread-participants/server";
 import { THREAD_PARTICIPANTS_LIST } from "@opencraft/plugin-thread-participants/contract";
+import { createSshNativeRpcGateway } from "../../apps/headless-server/src/ssh-native-rpc-gateway.mjs";
 import { createWorkbenchWebServer } from "../../apps/headless-server/src/serve-workbench-web.mjs";
 
 async function until<T>(read: () => Promise<T>, ready: (value: T) => boolean): Promise<T> {
@@ -790,7 +791,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     input: [{ type: "text", text: "bob-queued" }],
   }, bobContext);
   assert.ok(bobQueued.queuedSubmission.id);
-  await new Promise((r) => setTimeout(r, 400));
+  await until(async () => nativeParent.turns, turns =>
+    turns.some(turn => turn.items.some((item: { clientId?: string }) => item.clientId === "msg-bob-queue")));
   assert.equal(nativeParent.mcp?.url, "http://127.0.0.1:9/bob-session");
   assert.equal(nativeParent.permissions, "bob-sandbox");
   assert.equal(nativeParent.env?.BOB_ONLY, "bob-only-value");
@@ -1150,6 +1152,121 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         .filter(item => item.clientId === inputId).length, 1);
       assert.equal(startRequests, 1);
     } finally { db.close(); }
+  });
+  await t.test("Bridge discard audit attributes Web UI, SSH CLI and whole-thread deletion", async rt => {
+    const { thread } = await rpc("audit-thread", "thread/start", { cwd: root }, aliceContext);
+    const ref = { serverId: "server:test:codex", threadId: thread.id as string };
+    const enqueue = async (id: string) => {
+      const result = await bridgeHost.queueRequest({ ...ref, method: "thread/queue/add", params: {
+        clientUserMessageId: id, input: [{ type: "text", text: "held for exact target" }], ownerHoldReason: "steer-only",
+      } }) as { queuedSubmission: { id: string } };
+      return result.queuedSubmission.id;
+    };
+    const [uiRow, cliRow, bulkRow1, bulkRow2, automationRow, oldGatewayRow, unknownRow, actorRow] = await Promise.all(
+      ["audit-ui", "audit-cli", "audit-bulk-1", "audit-bulk-2", "audit-automation", "audit-old-gateway", "audit-unknown", "actor-input:cancel-audit"].map(enqueue),
+    );
+
+    // An earlier send lost its receipt and history has no evidence it arrived.
+    const store = (bridgeHost as any).storage;
+    const route = JSON.stringify([ref.serverId, ref.threadId]);
+    assert.ok(await store.call("queue", { method: "claim", args: [route, unknownRow, "unknown"] }));
+    assert.ok(await store.call("queue", { method: "settle", args: [route, unknownRow, "unknown"] }));
+
+    const web = await createWorkbenchWebServer({
+      root, appServerTarget: null, appHostServer: { accept: appHost.accept.bind(appHost), close() {} },
+      identityService: { admissionStatus: () => 204, connectionContext: () => bobActorOnlyContext, handle: () => false },
+    });
+    rt.after(() => web.close());
+    const { port } = await web.listen({ host: "127.0.0.1", port: 0 }) as { port: number };
+    const browser = new WebSocket(`ws://127.0.0.1:${port}/apphost`, { origin: `http://127.0.0.1:${port}` });
+    const webFrames: any[] = [];
+    browser.on("message", raw => webFrames.push(JSON.parse(String(raw))));
+    rt.after(() => browser.terminate());
+    await new Promise<void>((resolve, reject) => { browser.once("open", resolve); browser.once("error", reject); });
+    const sendWeb = (message: object) => browser.send(JSON.stringify(message));
+    sendWeb({ type: "hello", protocolVersion: APP_HOST_PROTOCOL_VERSION, rendererId: "audit-workbench" });
+    await until(async () => webFrames.find(frame => frame.type === "ready"), Boolean);
+    const hostId = "local-codex", leaseId = "audit-workbench";
+    sendWeb({ type: "host/connect", hostId, leaseId, requestId: "audit-connect" });
+    const connected = await until(async () => webFrames.find(frame => frame.requestId === "audit-connect"), Boolean);
+    assert.equal(connected.ok, true);
+    const webRpc = async (id: string, method: string, params: object) => {
+      sendWeb({ type: "host/send", hostId, leaseId, generation: connected.result.generation,
+        requestId: id, frame: JSON.stringify({ id, method, params }) });
+      return until(async () => webFrames.filter(frame => frame.type === "host/frame")
+        .map(frame => JSON.parse(frame.frame)).find(frame => frame.id === id), Boolean);
+    };
+    assert.ok((await webRpc("audit-init-web", "initialize", { clientInfo: { name: "opencraft-workbench", version: "1" } })).result);
+    const before = Date.now();
+    assert.deepEqual((await webRpc("audit-delete-web", "thread/queue/delete", {
+      threadId: ref.threadId, queuedSubmissionId: uiRow,
+      queueDiscardOrigin: { subjectKind: "system", source: "maintenance", requestId: "not-real" },
+    })).result, { deleted: true });
+
+    const cli = await createSshNativeRpcGateway(appHost, { submissionContext: aliceAltBindingContext });
+    rt.after(() => cli.close());
+    const ssh = new WebSocket(`ws://127.0.0.1:${cli.port}/rpc`, { createConnection: () => cli.connect() });
+    rt.after(() => ssh.terminate());
+    const cliFrames: any[] = [];
+    ssh.on("message", raw => cliFrames.push(JSON.parse(String(raw))));
+    await new Promise<void>((resolve, reject) => { ssh.once("open", resolve); ssh.once("error", reject); });
+    const cliRpc = async (id: string, method: string, params: object) => {
+      ssh.send(JSON.stringify({ id, method, params }));
+      return until(async () => cliFrames.find(frame => frame.id === id), Boolean);
+    };
+    assert.ok((await cliRpc("audit-init-cli", "initialize", {})).result);
+    assert.deepEqual((await cliRpc("audit-delete-cli", "thread/queue/delete", {
+      threadId: ref.threadId, queuedSubmissionId: cliRow,
+    })).result, { deleted: true });
+
+    const acknowledge = {
+      threadId: ref.threadId, queuedSubmissionId: unknownRow, acknowledgeUnknownDelivery: true, expectedTurnId: "unknown",
+    };
+    assert.deepEqual((await cliRpc("audit-discard-unknown", "thread/queue/delete", acknowledge)).result, { deleted: true });
+    assert.ok((await cliRpc("audit-repeat-discard-unknown", "thread/queue/delete", acknowledge)).error);
+    assert.deepEqual(await rpc("audit-automated-discard", "thread/queue/delete", {
+      threadId: ref.threadId, queuedSubmissionId: automationRow,
+    }, { ...aliceAltBindingContext, automatedExecution: true }), { deleted: true });
+    const collaboration = createRoutedConversationExecution(() => appHost, { machineId: "test", engines: [] });
+    assert.equal(await collaboration.cancel({ ...ref, hostId, actorId: aliceContext.actorContext.actorId, epoch: 1 },
+      "cancel-audit", actorRow!, { subjectKind: "system", subjectId: null, source: "automation", requestId: "actor-relay-rpc" }), true);
+    assert.deepEqual(await bridgeHost.queueRequest({ ...ref, method: "thread/queue/delete",
+      params: { queuedSubmissionId: oldGatewayRow },
+    }), { deleted: true });
+    assert.deepEqual((await webRpc("audit-delete-again", "thread/queue/delete", {
+      threadId: ref.threadId, queuedSubmissionId: uiRow,
+    })).result, { deleted: false });
+    assert.ok((await webRpc("audit-delete-thread", "thread/delete", { threadId: ref.threadId })).result);
+
+    using db = new DatabaseSync(join(root, "engine-host.sqlite"), { readOnly: true });
+    const query = db.prepare(`SELECT a.*,q.state FROM queue_discard_audit a
+      JOIN opencraft_host_queue q ON q.id=a.queue_row_id WHERE a.queue_row_id=?`);
+    for (const [id, request, operation, source, subject] of [
+      [uiRow, "audit-delete-web", "delete", "web-ui", "human://fixture/bob"],
+      [cliRow, "audit-delete-cli", "delete", "cli", "human://fixture/alice"],
+      [unknownRow, "audit-discard-unknown", "discard-unknown", "cli", "human://fixture/alice"],
+      [bulkRow1, "audit-delete-thread", "thread-delete", "web-ui", "human://fixture/bob"],
+      [bulkRow2, "audit-delete-thread", "thread-delete", "web-ui", "human://fixture/bob"],
+    ] as const) {
+      const row = query.get(id!);
+      assert.ok(row, `missing discard audit for ${id}`);
+      assert.deepEqual(
+        [row.queue_row_id, row.route, row.operation, row.source, row.subject_kind, row.subject_id, row.request_id, row.state],
+        [id, JSON.stringify([ref.serverId, ref.threadId]), operation, source, "human", subject, request, "discarded"],
+      );
+      assert.ok(Number(row.occurred_at_ms) >= before && Number(row.occurred_at_ms) <= Date.now());
+    }
+    const automated = query.get(automationRow!);
+    assert.deepEqual([automated?.subject_kind, automated?.subject_id, automated?.source, automated?.request_id],
+      ["system", null, "automation", "audit-automated-discard"]);
+    const relayed = query.get(actorRow!);
+    assert.deepEqual([relayed?.state, relayed?.subject_kind, relayed?.subject_id, relayed?.source, relayed?.request_id],
+      ["discarded", "system", null, "automation", "actor-relay-rpc"]);
+    const legacy = query.get(oldGatewayRow!);
+    assert.deepEqual([legacy?.subject_kind, legacy?.subject_id, legacy?.source], ["unknown", null, "api"]);
+    assert.ok(legacy?.request_id);
+    assert.equal(query.get(bulkRow1!)?.occurred_at_ms, query.get(bulkRow2!)?.occurred_at_ms);
+    assert.equal(query.get("missing-row"), undefined);
   });
   const execution = createRoutedConversationExecution(() => appHost, { machineId: "test", engines: [] });
   let finalChecks = 0;
