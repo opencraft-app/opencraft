@@ -7,6 +7,8 @@ export type Reversibility =
 
 export const quoteSqlIdentifier = (name: string) => '"' + name.replaceAll('"', '""') + '"';
 const key = (name: string) => name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+// Triggers have a separate SQLite namespace and may share names with tables/indexes.
+const objectKey = (type: string, name: string) => `${type}:${key(name)}`;
 const reject = (reason: string): Reversibility => ({ class: "breaking", reasons: [reason] });
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 const objects = (db: DatabaseSync) =>
@@ -24,7 +26,7 @@ export function classifyMigration(prefixSql: string, migrationSql: string): Reve
   try {
     db.exec(prefixSql);
     const before = objects(db);
-    const beforeByName = new Map(before.map((object) => [key(object.name), object]));
+    const beforeObjects = new Set(before.map(({ type, name }) => objectKey(type, name)));
     const oldColumns = new Map(
       before.filter((object) => object.type === "table").map(({ name }) => [key(name), columns(db, name)]),
     );
@@ -48,7 +50,7 @@ export function classifyMigration(prefixSql: string, migrationSql: string): Reve
         case sql.SQLITE_CREATE_INDEX:
           return sql.SQLITE_OK;
         case sql.SQLITE_REINDEX: // invoked by an ordinary CREATE INDEX
-          return beforeByName.has(table) ? forbid("reindex-existing-object") : sql.SQLITE_OK;
+          return beforeObjects.has(objectKey("index", table)) ? forbid("reindex-existing-object") : sql.SQLITE_OK;
         case sql.SQLITE_PRAGMA:
           // SQLite itself compiles this read-only pragma for ADD COLUMN on
           // STRICT tables and columns with CHECK constraints.
@@ -80,16 +82,15 @@ export function classifyMigration(prefixSql: string, migrationSql: string): Reve
       db.setAuthorizer(null);
     }
     const after = objects(db);
-    const afterByName = new Map(after.map((object) => [key(object.name), object]));
+    const afterObjects = new Map(after.map((object) => [objectKey(object.type, object.name), object]));
     const indexes: string[] = [],
       addedColumns: string[] = [],
       tables: string[] = [];
     const appended = new Map<string, Set<string>>();
     for (const object of before) {
-      const current = afterByName.get(key(object.name));
-      if (!current || current.type !== object.type || current.name !== object.name)
-        return reject("removed-or-renamed-object");
-      const count = alterations.get(key(object.name)) ?? 0;
+      const current = afterObjects.get(objectKey(object.type, object.name));
+      if (!current || current.name !== object.name) return reject("removed-or-renamed-object");
+      const count = object.type === "table" ? (alterations.get(key(object.name)) ?? 0) : 0;
       if (!count) {
         if (!equal(current, object)) return reject("changed-object");
         continue;
@@ -107,14 +108,14 @@ export function classifyMigration(prefixSql: string, migrationSql: string): Reve
         );
     }
     for (const object of after) {
-      if (beforeByName.has(key(object.name))) continue;
+      if (beforeObjects.has(objectKey(object.type, object.name))) continue;
       if (key(object.name).startsWith("schema_") || !["table", "index"].includes(object.type))
         return reject("unsupported-new-object");
       if (object.type === "index") {
         const index = db
           .prepare('SELECT "unique" FROM pragma_index_list(?) WHERE name=?')
           .get(object.tbl_name, object.name);
-        if (!index || (index.unique !== 0 && beforeByName.has(key(object.tbl_name))))
+        if (!index || (index.unique !== 0 && oldColumns.has(key(object.tbl_name))))
           return reject("unique-index-on-existing-table");
         indexes.push(`DROP INDEX ${quoteSqlIdentifier(object.name)}`);
       } else tables.push(`DROP TABLE ${quoteSqlIdentifier(object.name)}`);
@@ -123,7 +124,7 @@ export function classifyMigration(prefixSql: string, migrationSql: string): Reve
       writes.some(({ table, column }) =>
         oldColumns.has(table)
           ? column === null || !appended.get(table)?.has(key(column))
-          : afterByName.get(table)?.type !== "table",
+          : !afterObjects.has(objectKey("table", table)),
       )
     )
       return reject("existing-column-write");

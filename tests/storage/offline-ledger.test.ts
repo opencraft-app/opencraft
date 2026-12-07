@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -365,6 +365,37 @@ test("family-only layouts truncate their independent version rows", (t) => {
   }
 });
 
+test("an existing trigger does not own a same-named new index or table column", (t) => {
+  const { data, forensicDir } = temporary(t),
+    path = join(data, "namespaces.sqlite");
+  const chain = [
+    step(
+      1,
+      `CREATE TABLE t(id INTEGER PRIMARY KEY);
+      CREATE INDEX old_index ON t(id);
+      CREATE TRIGGER shared AFTER UPDATE ON t BEGIN SELECT new.id; END;
+      CREATE TRIGGER t AFTER INSERT ON t BEGIN SELECT new.id; END;`,
+    ),
+    step(2, "ALTER TABLE t ADD COLUMN hint TEXT; CREATE INDEX shared ON t(hint)"),
+  ];
+  assert.equal(classifyMigration(chain[0]!.sql, "REINDEX old_index").class, "breaking");
+  const old = openManagedDatabase({ path, migrations: chain.slice(0, 1) });
+  old.database.exec("INSERT INTO t VALUES(7)");
+  old.database.close();
+  openManagedDatabase({ path, migrations: chain }).database.close();
+  assert.equal(downgradeManagedDatabase({ path, forensicDir, chain, targetVersion: 1 }).status, "downgraded_verified");
+  const restored = openManagedDatabase({ path, migrations: chain.slice(0, 1) });
+  try {
+    assert.equal(restored.database.prepare("SELECT id FROM t").get()?.id, 7);
+    assert.equal(
+      restored.database.prepare("SELECT type FROM sqlite_master WHERE name='shared'").get()?.type,
+      "trigger",
+    );
+  } finally {
+    restored.database.close();
+  }
+});
+
 test("offline downgrade refuses an active shared Host storage lease", (t) => {
   const { data, forensicDir } = temporary(t);
   const path = join(data, "test.sqlite"),
@@ -397,10 +428,12 @@ test("CLI inventories two stores, plans from a snapshot and restores the exact p
   ] as const;
   for (const [name, migrations] of owners)
     openManagedDatabase({ path: join(data, name), migrations: migrations.slice(0, -1) }).database.close();
-  const cli = (...args: string[]) => {
-    const p = spawnSync(process.execPath, ["--import", "tsx", "scripts/admin/storage.ts", ...args, "--json"], {
+  const execute = (...args: string[]) =>
+    spawnSync(process.execPath, ["--import", "tsx", "scripts/admin/storage.ts", ...args, "--json"], {
       encoding: "utf8",
     });
+  const cli = (...args: string[]) => {
+    const p = execute(...args);
     assert.equal(p.status, 0, p.stderr + p.stdout);
     return JSON.parse(p.stdout);
   };
@@ -413,6 +446,22 @@ test("CLI inventories two stores, plans from a snapshot and restores the exact p
   const actual = cli("plan", "--from", snapshot, "--after", after);
   assert.equal(actual.basis, "observed");
   assert.equal(actual.class, "reversible");
+  const leasePath = join(data, ".opencraft-owned-storage-lock.sqlite");
+  writeFileSync(leasePath, "", { mode: 0o600 });
+  const lease = new DatabaseSync(leasePath);
+  lease.exec("CREATE TABLE storage_lease (id INTEGER PRIMARY KEY); BEGIN");
+  lease.prepare("SELECT * FROM storage_lease").all();
+  try {
+    const refused = execute("downgrade", "--data-dir", data, "--to", snapshot, "--forensic-dir", forensicDir);
+    assert.equal(refused.status, 1);
+    const result = JSON.parse(refused.stdout);
+    assert.equal(result.status, "refused");
+    assert.match(result.databases[0].reason, /Storage writer lease is active/);
+    assert.deepEqual(cli("ledger", "--data-dir", data), JSON.parse(readFileSync(after, "utf8")));
+    assert.deepEqual(readdirSync(forensicDir), []);
+  } finally {
+    lease.close();
+  }
   assert.equal(
     cli("downgrade", "--data-dir", data, "--to", snapshot, "--forensic-dir", forensicDir).status,
     "downgraded_verified",
