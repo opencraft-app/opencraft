@@ -146,6 +146,9 @@ start its own read-only and workspace-write sandboxes. The other roles use
 Docker's default profile. If a site sets `--project-directory` outside this
 directory, set `OPENCRAFT_HANDS_SECCOMP_PROFILE` to the absolute path of
 `seccomp/hands.json`. The portable export includes the profile.
+The Docker host's AppArmor policy also needs to permit the sandbox's child
+user and mount namespaces. Ubuntu's default AppArmor policy can block them
+independently of seccomp.
 
 ## Deploy prebuilt role images
 

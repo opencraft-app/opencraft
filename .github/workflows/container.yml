@@ -68,11 +68,20 @@ jobs:
       - name: Build identified container candidate
         run: bash scripts/ci/build-container.sh "${{ matrix.architecture }}"
       - run: node --test tests/tooling/container-publication.test.mjs
-      - run: node scripts/smoke/server/smoke-container.mjs
+      - name: Smoke the four Compose roles and the Hands sandbox
         env:
-          # Ubuntu's docker-default AppArmor policy denies bwrap's namespace mounts.
-          # Match the affected Docker hosts without changing their shipped Compose.
+          # Match Docker hosts without AppArmor for this disposable runner only.
           OPENCRAFT_CONTAINER_SMOKE_NO_HANDS_APPARMOR: '1'
+        run: |
+          key=kernel.apparmor_restrict_unprivileged_userns
+          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
+            # Ubuntu also suppresses capabilities inside an unconfined child
+            # user namespace. Bubblewrap needs them to set up its own loopback.
+            original=$(sysctl -n "$key")
+            trap 'sudo sysctl -q -w "$key=$original"' EXIT
+            sudo sysctl -q -w "$key=0"
+          fi
+          node scripts/smoke/server/smoke-container.mjs
       - name: Export the tested image (main only)
         if: github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: docker save opencraft:local | gzip -1 > "/tmp/image.tar.gz"
