@@ -11,9 +11,11 @@ import { createHyperNodeExtension, createHyperNodeProfile } from "@opencraft/plu
 import {
   HOST_PROFILE_CONTRIBUTION_CHANNEL,
   HostConnectionProviderRegistry,
+  isNewConversationHost,
   type HostConnectionProfile,
 } from "@opencraft/workbench-runtime";
 import { IndexedDbHostConnectionProfileStore } from "../../apps/workbench-web/src/runtime/indexeddb-host-profile-store";
+import { projectPlatformOnlyHost } from "../../apps/workbench-web/src/runtime/host-profile-bootstrap";
 import { HostProfileContributionRegistry } from "../../apps/workbench-web/src/runtime/host-profile-contributions";
 import { createPlatformViewRendererContributionAdapter } from "../../apps/workbench-web/src/runtime/platform-view-renderers";
 import {
@@ -47,6 +49,31 @@ test("Web Host identity does not require Crypto.randomUUID", () => {
 
 test("the Workbench core does not fabricate a fallback Host", () => {
   assert.deepEqual(parseWebHostDefinitions(undefined), []);
+});
+
+test("Codex-only projects the bundled web platform host onto AppHost without persisting the route", async () => {
+  const [definition] = parseWebHostDefinitions(JSON.stringify([
+    { hostId: "opencraft-server", label: "Server", kind: "durable", url: "/appserver" },
+  ]));
+  const original = hostDefinitionProfile(definition!);
+  const store = await IndexedDbHostConnectionProfileStore.open({
+    databaseName: `platform-only-${crypto.randomUUID()}`, factory: indexedDB, seed: [original],
+  });
+  try {
+    const appHostUrl = "wss://ui.example/apphost";
+    const runtime = projectPlatformOnlyHost(store, appHostUrl);
+    const selected = runtime.getSnapshot().profiles[0]!;
+    assert.equal(runtime.getSnapshot(), runtime.getSnapshot());
+    assert.deepEqual(selected.providerConfig, { url: appHostUrl, appHost: true });
+    assert.equal(selected.enabled, true);
+    assert.equal(selected.includeInSidebar, false);
+    assert.equal(isNewConversationHost(selected), false);
+    assert.equal(isNewConversationHost(store.getSnapshot().profiles[0]!), true);
+    await runtime.put({ ...selected, displayName: "Server renamed", revision: selected.revision + 1 });
+    assert.deepEqual(store.getSnapshot().profiles[0]!.providerConfig, { url: "wss://ui.example/appserver" });
+    assert.equal(runtime.getSnapshot().profiles[0]!.displayName, "Server renamed");
+    assert.equal(isNewConversationHost(store.getSnapshot().profiles[0]!), true);
+  } finally { store.close(); }
 });
 
 test("named Web products cannot inherit another product's Host or Replica state", () => {

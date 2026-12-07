@@ -103,7 +103,9 @@ test("Codex-only headless Gateway does not open a legacy AppServer", async () =>
     } finally { legacy.close(); }
     const health = await fetch(`${server.url}/__opencraft_health`);
     assert.equal((await health.json()).appServerConfigured, false);
-    assert.equal((await fetch(server.url)).status, 200);
+    const page = await fetch(server.url);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<meta name="opencraft-platform-only-host" content="opencraft-server">/u);
     const socket = new WebSocket(server.url.replace(/^http/u, 'ws') + '/apphost', { origin: server.url });
     try {
       await once(socket, 'open');
