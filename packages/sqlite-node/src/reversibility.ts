@@ -44,10 +44,11 @@ export function classifyMigration(prefixSql: string, migrationSql: string): Reve
         case sql.SQLITE_READ:
         case sql.SQLITE_FUNCTION:
         case sql.SQLITE_RECURSIVE:
-        case sql.SQLITE_REINDEX: // invoked by an ordinary CREATE INDEX
         case sql.SQLITE_CREATE_TABLE:
         case sql.SQLITE_CREATE_INDEX:
           return sql.SQLITE_OK;
+        case sql.SQLITE_REINDEX: // invoked by an ordinary CREATE INDEX
+          return beforeByName.has(table) ? forbid("reindex-existing-object") : sql.SQLITE_OK;
         case sql.SQLITE_PRAGMA:
           // SQLite itself compiles this read-only pragma for ADD COLUMN on
           // STRICT tables and columns with CHECK constraints.

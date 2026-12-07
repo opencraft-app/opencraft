@@ -365,6 +365,26 @@ test("family-only layouts truncate their independent version rows", (t) => {
   }
 });
 
+test("offline downgrade refuses an active shared Host storage lease", (t) => {
+  const { data, forensicDir } = temporary(t);
+  const path = join(data, "test.sqlite"),
+    leasePath = join(data, ".opencraft-owned-storage-lock.sqlite");
+  const chain = [step(1, "CREATE TABLE old(id INTEGER PRIMARY KEY)"), step(2, "ALTER TABLE old ADD COLUMN hint TEXT")];
+  openManagedDatabase({ path, migrations: chain }).database.close();
+  writeFileSync(leasePath, "", { mode: 0o600 });
+  const lease = new DatabaseSync(leasePath);
+  lease.exec("CREATE TABLE storage_lease (id INTEGER PRIMARY KEY); BEGIN");
+  lease.prepare("SELECT * FROM storage_lease").all();
+  const opts = { path, chain, targetVersion: 1, forensicDir, sqliteWriterLocks: [leasePath] };
+  try {
+    assert.throws(() => downgradeManagedDatabase(opts), /Storage writer lease is active/);
+  } finally {
+    lease.close();
+  }
+  assert.deepEqual(readdirSync(forensicDir), []);
+  assert.equal(downgradeManagedDatabase(opts).status, "downgraded_verified");
+});
+
 test("CLI inventories two stores, plans from a snapshot and restores the exact pre-release ledger", (t) => {
   const { data, forensicDir, root } = temporary(t),
     snapshot = join(root, "before.json"),

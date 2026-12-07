@@ -319,21 +319,38 @@ export function planStorageLedger(before: StorageLedger, after: StorageLedger | 
   return { format: 1 as const, basis: after ? "observed" : "predicted", class: classification, databases };
 }
 
-function writerLocks(path: string, owner: string, root: string): string[] {
-  const locks: string[] = [];
-  if (owner === "server") locks.push(join(dirname(path), "server.lock"));
-  if (owner === "agent-bridge-host") locks.push(path + ".writer");
-  // The native Host fences several stores together at a common ancestor.
+function writerFences(path: string, owner: string, root: string) {
+  const writerLocks: string[] = [],
+    sqliteWriterLocks: string[] = [];
+  if (owner === "server") writerLocks.push(join(dirname(path), "server.lock"));
+  if (owner === "agent-bridge-host") writerLocks.push(path + ".writer");
+  if (owner === "artifact-catalog") {
+    const schemaLock = join(dirname(path), "schema-lock.sqlite");
+    if (exists(schemaLock)) sqliteWriterLocks.push(schemaLock);
+  }
+  // The native Host fences several stores at an ancestor. Its Codex embedded
+  // owners and overlay stores use SQLite leases without owner sidecars.
   for (
     let directory = dirname(path);
     directory === root || directory.startsWith(root + sep);
     directory = dirname(directory)
   ) {
-    const native = join(directory, ".daemon-storage-owner.lock");
-    if (exists(native)) locks.push(native);
+    for (const name of [".daemon-storage-owner.lock", "native-host.lock"]) {
+      const lock = join(directory, name);
+      if (exists(lock)) writerLocks.push(lock);
+    }
+    for (const name of [
+      ".opencraft-owned-storage-lock.sqlite",
+      ".codex-writer.sqlite",
+      ".codex-runtime.sqlite",
+      "host-overlays-owner/.codex-writer.sqlite",
+    ]) {
+      const lock = join(directory, name);
+      if (exists(lock)) sqliteWriterLocks.push(lock);
+    }
     if (directory === root) break;
   }
-  return locks;
+  return { writerLocks, sqliteWriterLocks };
 }
 
 export function downgradeStorage(scope: Scope, target: StorageLedger, forensicDir: string) {
@@ -372,7 +389,7 @@ export function downgradeStorage(scope: Scope, target: StorageLedger, forensicDi
           target: before.ledger,
           expectedSource: after.ledger,
           forensicDir,
-          writerLocks: writerLocks(path, selected.owner, scope.dataDir),
+          ...writerFences(path, selected.owner, scope.dataDir),
         }),
       });
     } catch (error) {

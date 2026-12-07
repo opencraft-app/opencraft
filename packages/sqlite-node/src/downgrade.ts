@@ -250,12 +250,35 @@ function forensicSnapshot(db: DatabaseSync, directory: string, validate: (snapsh
   }
 }
 
+/** Some owners use an SQLite lease without a process-writer owner record. */
+function acquireSqliteWriterLease(path: string): () => void {
+  const info = lstatSync(path);
+  if (
+    realpathSync(path) !== path ||
+    !info.isFile() ||
+    info.nlink !== 1 ||
+    (process.platform !== "win32" && (info.mode & 0o077 || info.uid !== process.getuid?.()))
+  )
+    throw badHistory("Storage writer lease must be a private independent file");
+  const connection = new DatabaseSync(path, { timeout: 0 });
+  try {
+    if (connection.prepare("PRAGMA journal_mode").get()?.journal_mode !== "delete")
+      throw badHistory("Storage writer lease must use rollback journal locking");
+    connection.exec("BEGIN EXCLUSIVE");
+    return () => connection.close();
+  } catch (cause) {
+    connection.close();
+    throw new SqliteLifecycleError("busy", "Storage writer lease is active or cannot be acquired", cause);
+  }
+}
+
 type DowngradeOptions = {
   readonly path: string;
   readonly forensicDir: string;
   /** The process lock(s) of this owner, when it has one. The deployment lock
    * and stopped writers are still required across the whole data directory. */
   readonly writerLocks?: readonly string[];
+  readonly sqliteWriterLocks?: readonly string[];
   readonly expectedSource?: ManagedLedger;
 } & (
   | { readonly layout: ManagedMigrationLayout; readonly target: ManagedLedger }
@@ -288,6 +311,8 @@ export function downgradeManagedDatabase(options: DowngradeOptions): {
       }
       releases.push(acquireProcessWriter(lock));
     }
+    for (const lock of [...new Set(options.sqliteWriterLocks ?? [])].sort())
+      releases.push(acquireSqliteWriterLease(lock));
     assertNoPending(path);
     // Disabling SQLite's implicit DROP TABLE delete avoids cascading deletes
     // across surviving old tables. The transaction explicitly checks all FKs.
