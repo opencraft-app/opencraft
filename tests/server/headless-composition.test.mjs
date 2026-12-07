@@ -213,7 +213,9 @@ test("verified external human identity does not require an enterprise provider n
     body: JSON.stringify({ hostId: "local-codex", method: "state", params: {} }),
   });
   assert.equal(connectorState.status, 200);
-  assert.deepEqual((await connectorState.json()).instances, []);
+  const connectors = await connectorState.json();
+  assert.deepEqual(connectors.instances.map(({ id, enabled }) => ({ id, enabled })), [{ id: "opencraft.automation", enabled: true }]);
+  assert.deepEqual(connectors.connections, []);
 
   assert.equal((await fetch(app.url)).status, 401);
   const response = await fetch(app.url + "/__opencraft_actors/me", { headers });

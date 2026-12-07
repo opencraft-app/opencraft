@@ -292,6 +292,9 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   if (options.terminalOwner && !['directory', 'endpoint', 'tokenFile'].every(key =>
     typeof options.terminalOwner[key] === 'string' && isAbsolute(options.terminalOwner[key]) && resolve(options.terminalOwner[key]) !== '/'))
     throw new Error('Terminal owner requires absolute private paths');
+  if (options.executionShellCli !== false && options.threadCliDirectory !== undefined &&
+    (!isAbsolute(options.threadCliDirectory) || resolve(options.threadCliDirectory) === '/'))
+    throw new Error('Thread CLI directory must be an absolute non-root execution path');
   // A composition (e.g. a workspace endpoint listener) or the environment names the remote browser owner.
   const browserOwnerSocket = options.browserOwnerSocket ?? process.env.OPENCRAFT_BROWSER_OWNER_SOCKET;
   if (browserOwnerSocket && !isAbsolute(browserOwnerSocket))
@@ -663,7 +666,9 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         ? (session, action, key) => releaseSmokeRouting.manageHostRoute(actorCollaboration, session, action, key)
         : undefined,
       createCapabilityMcp: (registry, key, bindings, handlers) => new SessionCapabilityMcp(registry, key, bindings, {
-        descriptorPath:join(dataDirectory,'session-capabilities.json'), retainEndpoint: true, ...handlers }),
+        descriptorPath:join(dataDirectory,'session-capabilities.json'), retainEndpoint: true,
+        ...(options.executionShellCli !== false ? { cliDirectory: options.threadCliDirectory ?? join(dataDirectory,'thread-cli') } : {}),
+        ...handlers }),
       openExecutionCli: options.executionShellCli !== false
         ? ({ endpoint, key }) => localExecutionCli({directory:join(dataDirectory,"connected-execution-cli"),endpoint,key})
         : undefined,
