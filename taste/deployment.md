@@ -18,3 +18,5 @@ await deployment.recordApplied(release);
 **如何验证。** 用隔离实例从上一版升级，保留一份可核对的旧数据。模拟切换无效、旧实例仍健康，确认升级被判失败。再模拟部分切换失败，核实恢复后的实际镜像、数据可用性和关键能力。
 
 现有参考见 [Compose 升级与回退](../scripts/container-deployment/compose-release.mjs) 和 [Docker 部署文档](../deploy/docker/README.md)。
+
+发布演练使用专门的候选镜像，不切换正在运行的实例。
