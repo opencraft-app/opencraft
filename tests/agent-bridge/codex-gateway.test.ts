@@ -97,6 +97,64 @@ test('exclusive Codex bridge keeps passive legacy history reads on the native re
   assert.deepEqual(releases, ['old-native-thread']);
 });
 
+test('unadopted forks forward ordinary sources without allowing a managed source or destination', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'codex-unadopted-fork-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const managed = join(root, 'managed'), project = join(root, 'project');
+  const leaf = join(managed, 'thread-' + 'c'.repeat(64));
+  const projectHeader = { id: 'native-project-source', cwd: project, path: join(root, 'project-rollout.jsonl') };
+  const managedHeader = { id: 'native-managed-source', cwd: leaf, path: join(root, 'managed-rollout.jsonl') };
+  const releases: string[] = [], reads: string[] = [];
+  const forwarded: Record<string, unknown>[] = [], replies = new Map<string, any>();
+  let publishLegacy!: (raw: string) => void;
+  const session = new CodexProviderBridgeSession({
+    status: { state: 'open' },
+    async connect() {}, async close() {},
+    subscribeStatus: () => () => {},
+    subscribeMessage(listener) { publishLegacy = listener; return () => {}; },
+    async send(raw) {
+      const frame = JSON.parse(raw);
+      if (frame.method === 'initialize') return;
+      assert.equal(frame.method, 'thread/fork');
+      forwarded.push(frame.params);
+      publishLegacy(JSON.stringify({ id: frame.id, [LOGICAL_CLIENT_FIELD]: 'fixture',
+        result: { thread: { id: `native-fork-${forwarded.length}`, cwd: project } } }));
+    },
+  }, publish => new BridgeGatewaySession({
+    serverId: 'fixture',
+    async request() { assert.fail('An unadopted source must not send a Bridge command'); },
+    inbox: { async cursor() { return 0; }, async read() { return []; }, async readIdentities() { return []; },
+      async readPendingInteractions() { return []; }, async pull() {}, async close() {} },
+  }, publish), {
+    exclusive: true,
+    async releaseForAdoption(id) { releases.push(id); return false; },
+    async readUnbridgedForkSource(id) {
+      reads.push(id);
+      const thread = [projectHeader, managedHeader].find(header => header.id === id);
+      assert.ok(thread);
+      return { thread };
+    },
+    authorizePrivateWorkspace: (input, receipt, source) => authorizeManagedCodexSelection(managed, input, receipt, source),
+  });
+  t.after(() => session.close());
+  session.subscribeMessage(raw => { const frame = JSON.parse(raw); replies.set(frame.id, frame); });
+  const send = (id: string, method: string, params: Record<string, unknown> = {}) =>
+    session.sendWithContext(JSON.stringify({ id, method, params, [LOGICAL_CLIENT_FIELD]: 'fixture' }), { sender: null });
+  await send('init', 'initialize');
+  for (const [id, selector] of Object.entries({ path: { path: projectHeader.path }, history: { history: [] } })) {
+    await send(id, 'thread/fork', { threadId: projectHeader.id, ...selector });
+    assert.equal((await until(() => replies.get(id), Boolean)).result.thread.cwd, project);
+  }
+  assert.deepEqual(forwarded, [{ threadId: projectHeader.id }, { threadId: projectHeader.id, history: [] }]);
+  await send('from-managed', 'thread/fork', { threadId: managedHeader.id, path: managedHeader.path });
+  await send('to-managed', 'thread/fork', { threadId: projectHeader.id, cwd: leaf, history: [] });
+  for (const id of ['from-managed', 'to-managed'])
+    assert.equal((await until(() => replies.get(id), Boolean)).error.code, -32602);
+  assert.equal(forwarded.length, 2);
+  assert.deepEqual(reads, [projectHeader.id, projectHeader.id, managedHeader.id, projectHeader.id]);
+  assert.deepEqual(releases, reads);
+});
+
 test('collaboration references for a Bridge conversation use the authorized Host lane and public identity', async () => {
   const threadId = 'bridge:codex:source';
   const context = { sender: null, validUntil: Date.now() + 60_000 };

@@ -78,6 +78,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   let staleActiveReadAfter: string | undefined;
   let staleActiveThread: string | undefined;
   let staleActiveReads = 0;
+  const busyForkSources = new Set<string>();
   let pauseNativeMetadata: (() => Promise<void>) | undefined;
   const lifecycleRequests: string[] = [];
   const forkSelectors: { path: unknown; history: unknown }[] = [];
@@ -251,7 +252,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
           cwd: current.cwd,
           name: current.name ?? null,
           path: rollout(current.id, current.archived),
-          status: { type: staleActive ? "active" : current.loaded ? "idle" : "notLoaded" },
+          status: { type: staleActive || busyForkSources.has(current.id) ? "active" : current.loaded ? "idle" : "notLoaded" },
           turns: frame.params.includeTurns ? current.turns : [],
         };
         if (frame.params.includeTurns === false && pauseNativeMetadata) {
@@ -792,7 +793,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     assert.ok(submitted.turn.id);
   });
 
-  await t.test("opted-in Hands preserves full-access project forks by path or history", async () => {
+  await t.test("opted-in Hands preserves full-access project forks by path or history", async (rt) => {
     const metadata = await rpc("project-fork-header", "thread/read", { threadId: parentId, includeTurns: false }, aliceActorOnly);
     assert.equal(typeof metadata.thread.path, "string");
     const selectors = [{ path: metadata.thread.path }, { history: [] }];
@@ -807,6 +808,40 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     }
     await assert.rejects(rpc("project-fork-managed-destination", "thread/fork", {
       threadId: parentId, path: metadata.thread.path, cwd: ordinaryCwd,
+    }, aliceActorOnly), { code: -32602 });
+    const unrelatedPath = join(root, "unrelated-fixture-rollout.jsonl");
+    rt.after(() => rm(unrelatedPath, { force: true }));
+    await writeFile(unrelatedPath, "{}\n");
+    const before = forkSelectors.length;
+    await assert.rejects(rpc("project-fork-unrelated-path", "thread/fork", {
+      threadId: parentId, path: unrelatedPath,
+    }, aliceActorOnly), { code: -32602 });
+    assert.equal(forkSelectors.length, before, "an unrelated path must not silently fork the admitted thread");
+  });
+
+  await t.test("unadopted fork sources use the server's native metadata before reaching its read-only fallback", async (rt) => {
+    const seed = async (cwd: string) => {
+      const id = `native-${++seq}`, path = rollout(id, false);
+      sessions.set(id, { id, cwd, loaded: true, archived: false, turns: [] });
+      busyForkSources.add(id); // Exclusive Bridge adoption requires an idle source.
+      rt.after(async () => {
+        busyForkSources.delete(id);
+        sessions.delete(id);
+        await rm(path, { force: true });
+      });
+      await writeFile(path, JSON.stringify({ type: "session_meta", timestamp: "2026-11-30T00:00:00.000Z",
+        payload: { id, cwd, model_provider: "fixture-provider", history_mode: "paginated" } }) + "\n");
+      return { id, path };
+    };
+    const ordinary = await seed(root), managed = await seed(ordinaryCwd);
+    await assert.rejects(rpc("unadopted-project-fork", "thread/fork", {
+      threadId: ordinary.id, path: ordinary.path,
+    }, aliceActorOnly), { code: -32601, message: "This conversation is not available for that operation" });
+    await assert.rejects(rpc("unadopted-project-to-managed", "thread/fork", {
+      threadId: ordinary.id, cwd: ordinaryCwd, history: [],
+    }, aliceActorOnly), { code: -32602 });
+    await assert.rejects(rpc("unadopted-managed-fork", "thread/fork", {
+      threadId: managed.id, path: managed.path,
     }, aliceActorOnly), { code: -32602 });
   });
 
