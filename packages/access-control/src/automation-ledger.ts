@@ -325,14 +325,14 @@ export class AutomationLedger {
             value.enabled = value.legacy.status === 'active' && !value.reviewRunKey && value.schedule.nextRunAt !== null;
           }
         }
-        if (existing) {
+        if (conversation) {
           value.scheduledAfter = this.now;
           if (value.schedule.kind === 'once' && value.schedule.at <= this.now) value.enabled = false;
         }
       } else {
         automationFields(body,['id']);
         if(!['pause','resume','delete'].includes(command))throw new AutomationError('unknown_automation_command');
-        if (value.target.kind === 'existing-conversation') {
+        if (value.target.kind === 'existing-conversation' || value.target.kind === 'new-conversation') {
           if (value.reviewRunKey && command !== 'pause') throw new AutomationError('automation_reconciliation_required', 409);
           if (command === 'resume') {
             if (value.enabled) return value;

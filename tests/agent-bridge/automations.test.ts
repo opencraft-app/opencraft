@@ -971,6 +971,7 @@ test('the automation connector schedules fresh conversations under the approving
   const serverId = 'server';
   const sourceSpaces = new Map([['author-thread', 'author-space'], ['other-thread', 'other-space']]);
   const allocated: string[] = [];
+  let placeInWrongSpace = false;
   const delivered: { threadId: string; id: string; text: string }[] = [];
   const receipt = (id: string) => {
     const targetTurnId = `turn-${id}`;
@@ -993,6 +994,7 @@ test('the automation connector schedules fresh conversations under the approving
       await authorize();
       const threadId = 'new-' + (allocated.length + 1);
       allocated.push(threadId);
+      sourceSpaces.set(threadId, placeInWrongSpace ? 'other-space' : String(settings.collaborationSpaceId));
       return { serverId, threadId };
     },
     async validate() {},
@@ -1010,10 +1012,7 @@ test('the automation connector schedules fresh conversations under the approving
   broker.scheduledSpaces = {
     source: (_context, { threadId }) => sourceSpaces.get(threadId),
     allows: (context, spaceId) => context.actorId === author.actorId ? spaceId === 'author-space' : spaceId === 'other-space',
-    async assign(context, { threadId }, spaceId) {
-      assert.equal(context.actorId, author.actorId);
-      sourceSpaces.set(threadId, spaceId);
-    },
+    placed: (context, { threadId }, spaceId) => context.actorId === author.actorId && sourceSpaces.get(threadId) === spaceId,
   };
   const scheduler = createProjectAutomations(worker, broker, collaboration, undefined);
   const capabilities = new SessionCapabilities();
@@ -1180,6 +1179,21 @@ test('the automation connector schedules fresh conversations under the approving
   assert.equal((await write(later, 'delete', { id: task.id, key: 'delete' })).isError, false);
   assert.deepEqual((await later.call('list')).value.items.map((value: Automation) => value.id), [once.id]);
 
+  placeInWrongSpace = true;
+  const misplaced = (await write(later, 'create_new', { ...daily, key: 'misplaced' })).value;
+  await write(later, 'run_now', { id: misplaced.id, key: 'manual-misplaced' });
+  let mismatch;
+  for (let i = 0; i < 100; i++) {
+    await scheduler.tick(); await collaboration.pump();
+    mismatch = (await later.call('runs', { id: misplaced.id })).value.items[0];
+    if (mismatch && !['admitted', 'running'].includes(mismatch.state)) break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.equal(mismatch?.state, 'failed');
+  assert.equal(mismatch.result.reason, 'automation_resource_denied');
+  assert.equal(delivered.length, 3, 'nothing is delivered in the wrong space');
+  assert.equal(allocated.length, 4, 'the denied placement does not create or resume a second run');
+
   const awaiting = later.call('pause', { id: once.id, key: 'disabled' });
   await approval();
   await connectors.dispatch(author, 'host', 'connectors/managed/setEnabled', {
@@ -1189,4 +1203,35 @@ test('the automation connector schedules fresh conversations under the approving
   await assert.rejects(connectors.dispatch(author, 'host', 'connect', { id: 'opencraft.automation' }));
   assert.equal((await later.client.listTools()).tools.length, 0);
   assert.equal((await secondary.client.listTools()).tools.length, 10);
+});
+
+test('fresh-conversation edits and resumes do not run the current cron minute or rearm a past once', async t => {
+  const f = await fixture(t, {
+    async authorizeNew(serverId, target) {
+      return { serverId, projectId: null, target: { ...target, environment: 'host' },
+        permissionProfile: 'read-only', permissionSnapshot: 'permission-snapshot' };
+    },
+  });
+  const schedule = { kind: 'cron', expression: '0 20 * * *', timezone: 'Asia/Shanghai' };
+  const create = (schedule: object, key: string) => f.service.command(f.caller, 'create', {
+    serverId: 'server', target: { kind: 'new-conversation', cwd: '/work', prompt: 'Do work' }, schedule,
+  }, key) as Promise<Automation>;
+  const plan = await create(schedule, 'new-cron');
+  await f.service.tick(); await f.flush();
+  assert.equal(f.calls(), 1);
+  f.advance(5_000);
+  await f.service.command(f.caller, 'update', { id: plan.id, revision: plan.revision, prompt: 'New prompt' }, 'edit-cron');
+  await f.service.tick(); await f.flush();
+  await f.service.command(f.caller, 'pause', { id: plan.id }, 'pause-cron');
+  await f.service.command(f.caller, 'resume', { id: plan.id }, 'resume-cron');
+  await f.service.tick(); await f.flush();
+  assert.equal(f.calls(), 1, 'the matching minute was already consumed');
+  f.advance(24 * 3600_000);
+  await f.service.tick(); await f.flush();
+  assert.equal(f.calls(), 2, 'the next scheduled minute still runs');
+  const once = await create({ kind: 'once', at: f.now() + 1000 }, 'new-once');
+  f.advance(1001);
+  await f.service.tick(); await f.flush();
+  await assert.rejects(f.service.command(f.caller, 'resume', { id: once.id }, 'resume-once'),
+    { code: 'automation_no_future_occurrence' });
 });

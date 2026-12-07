@@ -56,7 +56,7 @@ export class ThreadOrchestrationBroker {
     /** null is an uninitialized space catalog; undefined is an inaccessible source. */
     source(context: ActorContext, ref: ConversationRef): string | null | undefined;
     allows(context: ActorContext, spaceId: string): boolean;
-    assign(context: ActorContext, ref: ConversationRef, spaceId: string): Promise<void>;
+    placed(context: ActorContext, ref: ConversationRef, spaceId: string): boolean;
   };
   /** Record the already-created child in its source collaboration scope before delivery. */
   childScope?: (parent:import('@opencraft/appserver-protocol/collaboration').ConversationRef,child:import('@opencraft/appserver-protocol/collaboration').ConversationRef)=>Promise<void>;
@@ -403,7 +403,10 @@ export class ThreadOrchestrationBroker {
     const storage = this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
     try {
       this.assertScheduledSpace(context, spaceId);
-      if (spaceId !== undefined) await this.scheduledSpaces!.assign(context, ref, spaceId);
+      // The Space owner assigns before acknowledging allocation. Verify its
+      // durable placement on both delivery and recovery, without moving it.
+      if (spaceId !== undefined && !this.scheduledSpaces?.placed(context, ref, spaceId))
+        throw new AutomationError('automation_resource_denied', 403);
       this.assertExistingAutomationSupport(ref);
       if (!this.collaboration.conversationAllowed(context, ref, 'message.send')
         || !this.collaboration.conversationAllowed(context, ref, 'execution.queue'))
