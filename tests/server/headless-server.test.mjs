@@ -287,11 +287,12 @@ test('an unreadable legacy execution does not block recovery of later leases', {
       assert.equal(request.headers.authorization, 'Bearer ' + token);
       const url = new URL(request.url, 'http://localhost');
       const threadId = url.searchParams.get('threadId');
+      response.setHeader('content-type', 'application/json');
       if (url.pathname === '/health') response.end(JSON.stringify({ ok: true, protocolVersion: 1, ...descriptor }));
       else if (url.pathname === '/execution-origin') {
         observed.push(threadId);
-        if (threadId === 'pi_a_missing') response.writeHead(404).end();
-        else response.end(JSON.stringify({ threadId, pid: 123, incarnation,
+        if (threadId !== 'pi_z_running') response.writeHead(404).end();
+        else response.end(JSON.stringify({ threadId: 'pi_z_running', pid: 123, incarnation,
           turn: { id: 'turn', status: 'inProgress', inputId: 'input' } }));
       } else assert.fail('the reconciliation must not send execution requests');
     });
