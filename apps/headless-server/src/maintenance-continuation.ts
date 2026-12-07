@@ -22,13 +22,18 @@ type Window = {
 };
 
 export class MaintenanceConflict extends Error {
-  constructor(readonly status: 400 | 403 | 404 | 409 | 503, readonly code: string) { super(code); }
+  constructor(
+    readonly status: 400 | 403 | 404 | 409 | 503,
+    readonly code: string,
+  ) {
+    super(code);
+  }
 }
 
 const validId = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= 512 && !/[\x00-\x20\x7f]/u.test(value);
 const object = (value: unknown): Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 const invalid = () => new MaintenanceConflict(400, "invalid_maintenance_request");
 const missing = () => new MaintenanceConflict(404, "maintenance_target_not_registered");
 
@@ -44,7 +49,13 @@ function windowKey(value: unknown): string {
 }
 
 function publicEntry({ serverId, threadId, turnId, state, executor }: Entry) {
-  return { serverId, threadId, turnId, ...(typeof state === "string" ? { status: "registered" } : state), ...(executor ? { executor } : {}) };
+  return {
+    serverId,
+    threadId,
+    turnId,
+    ...(typeof state === "string" ? { status: "registered" } : state),
+    ...(executor ? { executor } : {}),
+  };
 }
 
 type Observation = { id: string; state: "active" | "interrupted" | "finished" } | null;
@@ -52,7 +63,12 @@ type Observation = { id: string; state: "active" | "interrupted" | "finished" } 
 export interface MaintenanceExecutionPort {
   observe(target: InterruptedTarget, afterRestart: boolean): Promise<Observation>;
   authority(target: InterruptedTarget): Promise<string | null>;
-  prepare(target: InterruptedTarget, authorityId: string | null, inputId: string, admin: MaintenanceAdmin): Promise<{
+  prepare(
+    target: InterruptedTarget,
+    authorityId: string | null,
+    inputId: string,
+    admin: MaintenanceAdmin,
+  ): Promise<{
     executor: NonNullable<Entry["executor"]>;
     submit(): Promise<Result>;
   }>;
@@ -60,7 +76,11 @@ export interface MaintenanceExecutionPort {
   reconcile(target: InterruptedTarget, inputId: string): Promise<Result | undefined>;
 }
 
-export type MaintenanceAdmin = { context: import("@opencraft/identity-core/actors").ActorContext; assertCurrent(): void; audit(ref: InterruptedTarget, action: string): Promise<void> };
+export type MaintenanceAdmin = {
+  context: import("@opencraft/identity-core/actors").ActorContext;
+  assertCurrent(): void;
+  audit(ref: InterruptedTarget, action: string): Promise<void>;
+};
 
 /** Installation owner. Only verified active Turns can enter the journal. After
  * registration, no caller can add or substitute a target or choose the input. */
@@ -75,25 +95,41 @@ export function maintenanceContinuation(directory: string, instanceId: string, e
     return next;
   };
   const read = async (key: string) => {
-    const value = await store.read(key) as Window | null;
+    const value = (await store.read(key)) as Window | null;
     if (value !== null && (value.version !== 1 || value.instanceId !== instanceId || !Array.isArray(value.entries)))
       throw new MaintenanceConflict(503, "maintenance_journal_unavailable");
     return value;
   };
   const replace = async (key: string, window: Window, entry: Entry, state: Entry["state"]) => {
     const replacement = { ...entry, state };
-    await store.update(key, () => ({ result: undefined, next: {
-      ...window, entries: window.entries.map(value => value === entry ? replacement : value),
-    } }));
+    await store.update(key, () => ({
+      result: undefined,
+      next: {
+        ...window,
+        entries: window.entries.map((value) => (value === entry ? replacement : value)),
+      },
+    }));
     return publicEntry(replacement);
   };
-  const reserve = (key: string, records: Entry[]) => store.update(activeKey, () => ({
-    result: undefined, next: { key, entries: records
-      .filter(row => typeof row.state === "string" || !(row.state.status === "failed" && row.state.reason === "not_interrupted"))
-      .map(({ serverId, threadId, turnId }) => ({ serverId, threadId, turnId })) },
-  }));
+  const reserve = (key: string, records: Entry[]) =>
+    store.update(activeKey, () => ({
+      result: undefined,
+      next: {
+        key,
+        entries: records
+          .filter(
+            (row) =>
+              typeof row.state === "string" ||
+              !(row.state.status === "failed" && row.state.reason === "not_interrupted"),
+          )
+          .map(({ serverId, threadId, turnId }) => ({ serverId, threadId, turnId })),
+      },
+    }));
   const inputFor = (id: unknown, { serverId, threadId, turnId }: InterruptedTarget) =>
-    "maintenance:" + createHash("sha256").update(JSON.stringify([instanceId, id, serverId, threadId, turnId])).digest("hex");
+    "maintenance:" +
+    createHash("sha256")
+      .update(JSON.stringify([instanceId, id, serverId, threadId, turnId]))
+      .digest("hex");
   const reconcile = async (key: string, window: Window, row: Entry, inputId: string) => {
     const result = await execution.reconcile(row, inputId);
     if (result === undefined) throw new MaintenanceConflict(503, "maintenance_receipt_pending");
@@ -107,18 +143,19 @@ export function maintenanceContinuation(directory: string, instanceId: string, e
         const key = windowKey(id);
         if (!Array.isArray(targets) || targets.length > 2048) throw invalid();
         const requested = targets.map(target);
-        if (new Set(requested.map(value => value.threadId)).size !== requested.length) throw invalid();
+        if (new Set(requested.map((value) => value.threadId)).size !== requested.length) throw invalid();
         const registered = await read(key);
-        const active = await store.read(activeKey) as { key: string } | null;
+        const active = (await store.read(activeKey)) as { key: string } | null;
         if (registered) {
           const refs = registered.entries.map(({ serverId, threadId, turnId }) => ({ serverId, threadId, turnId }));
-          if (JSON.stringify(refs) !== JSON.stringify(requested)) throw new MaintenanceConflict(409, "maintenance_registration_changed");
+          if (JSON.stringify(refs) !== JSON.stringify(requested))
+            throw new MaintenanceConflict(409, "maintenance_registration_changed");
           if (!active || active.key === key) await reserve(key, registered.entries);
           return { entries: registered.entries.map(publicEntry) };
         }
         if (active && active.key !== key) {
           const previous = await read(active.key);
-          if (previous?.entries.some(entry => typeof entry.state === "string"))
+          if (previous?.entries.some((entry) => typeof entry.state === "string"))
             throw new MaintenanceConflict(409, "maintenance_window_unsettled");
         }
         const entries: Entry[] = [];
@@ -126,10 +163,16 @@ export function maintenanceContinuation(directory: string, instanceId: string, e
           await admin.audit(ref, "maintenance.register");
           const current = await execution.observe(ref, false);
           const active = current?.id === ref.turnId && current.state === "active";
-          entries.push({ ...ref, authorityId: active ? await execution.authority(ref) : null,
-            state: active ? "registered" : { status: "failed", reason: "not_interrupted" } });
+          entries.push({
+            ...ref,
+            authorityId: active ? await execution.authority(ref) : null,
+            state: active ? "registered" : { status: "failed", reason: "not_interrupted" },
+          });
         }
-        await store.update(key, () => ({ result: undefined, next: { version: 1, instanceId, owner, entries } satisfies Window }));
+        await store.update(key, () => ({
+          result: undefined,
+          next: { version: 1, instanceId, owner, entries } satisfies Window,
+        }));
         await reserve(key, entries);
         return { entries: entries.map(publicEntry) };
       });
@@ -158,8 +201,9 @@ export function maintenanceContinuation(directory: string, instanceId: string, e
         const key = windowKey(id);
         const ref = target(selection);
         const window = await read(key);
-        const row = window?.entries.find(entry =>
-          entry.threadId === ref.threadId && entry.turnId === ref.turnId && entry.serverId === ref.serverId);
+        const row = window?.entries.find(
+          (entry) => entry.threadId === ref.threadId && entry.turnId === ref.turnId && entry.serverId === ref.serverId,
+        );
         if (!window || !row) throw missing();
         await admin.audit(ref, "maintenance.resume");
         if (typeof row.state !== "string") return publicEntry(row);
@@ -169,17 +213,21 @@ export function maintenanceContinuation(directory: string, instanceId: string, e
         const observation = await execution.observe(ref, true);
         if (observation?.id !== ref.turnId || observation.state !== "interrupted")
           return replace(key, window, row, { status: "failed", reason: "target_changed" });
-        const original = row.authorityId && await execution.authority(ref) === row.authorityId ? row.authorityId : null;
+        const original =
+          row.authorityId && (await execution.authority(ref)) === row.authorityId ? row.authorityId : null;
         const dispatch = await execution.prepare(ref, original, inputId, admin);
         admin.assertCurrent();
         const entry: Entry = { ...row, executor: dispatch.executor, state: "dispatching" };
-        const journal = { ...window, entries: window.entries.map(value => value === row ? entry : value) };
+        const journal = { ...window, entries: window.entries.map((value) => (value === row ? entry : value)) };
         // Reserve before a native send. Both request retry and Gateway restart
         // must reconcile this identity, never submit it a second time.
         await store.update(key, () => ({ result: undefined, next: journal }));
         let result: Result;
-        try { result = await dispatch.submit(); }
-        catch { return reconcile(key, journal, entry, inputId); }
+        try {
+          result = await dispatch.submit();
+        } catch {
+          return reconcile(key, journal, entry, inputId);
+        }
         return replace(key, journal, entry, result);
       });
     },
