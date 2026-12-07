@@ -449,6 +449,13 @@ writes it to the Thread's outbox under the public route. `session/settings`
 - Codex configuration refresh has one shared owner. The legacy path keeps its
   existing permission capture, runtime retirement and settings restoration order;
   the bridge consumes the same owner for execution environment changes.
+  If a continuation needs a refresh and the first Native metadata read still
+  says `active`, the Bridge polls that read for up to one second within the
+  preparation deadline. It does not retry configuration writes or submit the
+  input until configuration is confirmed. A failed preparation is a definite
+  refusal of the input even when a configuration write has an unknown outcome.
+  Its private Host receipt and `turn-configuration-rejected` log retain only
+  the preparation stage, last observed Native status and error category.
 - `thread input status` takes an operation ID, keeping lookup restricted to the
   calling delegation and checking target read access before reading delivery.
 - `tell --delivery native` maps to the existing native steer path and requires an

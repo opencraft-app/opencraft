@@ -54,9 +54,9 @@ const declaration: BridgeDeclaration = {
     },
   },
 };
-async function config(root: string, id = "g1", hostPid = process.pid, cliExecutable = false): Promise<Generation> {
+async function config(root: string, id = "g1", hostPid = process.pid, cliExecutable = false, providerId = declaration.providerId): Promise<Generation> {
   const artifact = resolve("tests/agent-bridge/fixtures/fake-bridge.mjs");
-  const provider = { ...declaration, capabilities: { ...declaration.capabilities, cliExecutable } };
+  const provider = { ...declaration, providerId, capabilities: { ...declaration.capabilities, cliExecutable } };
   const handshake = negotiateHandshake({ protocolVersion: 1, grammarRange: { min: 1, max: 1 } }, provider);
   assert(handshake.ok);
   return {
@@ -2269,6 +2269,42 @@ test("execution CLI issuance follows custody admission, refuses missing proof an
   );
   await host.accept(command("allowed", "turn/start", { executionSource: "signed-source" }));
   assert.equal(issued, 1);
+});
+
+test("legacy Codex configuration refusal without data settles and releases its CLI lease", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-legacy-cli-"));
+  let issued = 0, revoked = 0;
+  const host = await BridgeHost.open({
+    path: join(root, "host.db"), policy, backend: localTestBackend(),
+    executionCli: { async issue() {
+      issued++;
+      return { environment: { OPENCRAFT_THREAD_CLI: "fixture" }, async revoke() { revoked++; } };
+    } },
+  });
+  t.after(async () => {
+    await host.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  await host.add(await config(root, "old-codex", process.pid, true, "codex"));
+  await host.activate("old-codex", "");
+  await host.accept(command("create"));
+  await accepted(host, "create");
+
+  await host.accept(command("old-refusal", "turn/start", {
+    executionSource: "signed-source", legacyConfigurationRefusal: true,
+  }));
+  const receipt = await until(() => host.query("old-refusal"), row => row?.state === "rejected" || row?.state === "unknown");
+  assert.equal(receipt?.state, "rejected");
+  assert.deepEqual(receipt?.response && "error" in receipt.response && receipt.response.error, {
+    code: -32001, kind: "unsupported", message: "cliUnavailable", data: { cliStage: "native-configuration" },
+  });
+  await until(async () => revoked, count => count === 1);
+  assert.equal(issued, 1);
+  await assert.rejects(readFile(join(root, "executions")), { code: "ENOENT" });
+
+  await host.accept(command("new-input", "turn/start", { executionSource: "signed-source", closeBeforeRefusal: true }));
+  await accepted(host, "new-input");
+  assert.equal(issued, 2);
 });
 
 test("a held CLI revocation leaves other Threads free to commit and keeps its own lease fenced", async (t) => {

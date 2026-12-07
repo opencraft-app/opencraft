@@ -11,7 +11,7 @@ import {
   type BridgeInitializeParams,
   type BridgeErrorKind,
 } from "@opencraft/agent-bridge-protocol";
-import { CodexBridge, CodexBridgeError, CodexExistingSteerInput, type CodexOwnerPort } from "./codex.js";
+import { CodexBridge, CodexBridgeError, CodexExistingSteerInput, NativeConfigurationFailure, type CodexOwnerPort } from "./codex.js";
 import { EXISTING_STEER_INPUT } from "./types.js";
 import { codexDeclaration } from "./codex-declaration.js";
 import { rolloutArchiveState } from "./codex-archive-state.js";
@@ -362,7 +362,9 @@ export class CodexBridgeRuntime {
         unsupported: BRIDGE_ERROR_CODES.unsupportedCapability,
         "explicit-reject": BRIDGE_ERROR_CODES.explicitReject,
       };
-      const code = codes[kind] ?? BRIDGE_ERROR_CODES.unknownOutcome;
+      const preparation = error instanceof NativeConfigurationFailure ? error.diagnostic : undefined;
+      const code = preparation?.category === "environment-rejected" ? -32084
+        : codes[kind] ?? BRIDGE_ERROR_CODES.unknownOutcome;
       this.send({
         jsonrpc: "2.0",
         id: request.id,
@@ -370,6 +372,7 @@ export class CodexBridgeRuntime {
           code,
           kind,
           message: error instanceof CodexBridgeError ? error.message : "Native command outcome unknown",
+          ...(preparation ? { data: { nativeConfiguration: preparation } } : {}),
           ...(error instanceof CodexExistingSteerInput ? { data: { reason: EXISTING_STEER_INPUT } } : {}),
           ...(error instanceof CodexArchiveConflict
             ? { data: { archiveState: error.archiveState, detached: error.detached } } : {}),
