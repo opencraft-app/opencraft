@@ -250,7 +250,7 @@ export class Collaboration {
   readonly #closeDatabase: () => void;
   /** Node file backing this service; companion Workers open it. Absent for in-memory or non-file storage. */
   readonly #storageLocation: string | undefined;
-  constructor(path: ServerDatabaseSource, readonly actors: ActorStore, private readonly executionPort?: ConversationExecutionPort, readonly now = Date.now, readonly admittedActor: (actorId: string) => boolean = () => true, private executionStorage?: Pick<OrchestrationRuntimeClient, "updateExecution"> & Partial<Pick<OrchestrationRuntimeClient,"admission"|"executionAuthority">>, readonly resourceAccess: (context: ActorContext, ref: ConversationRef) => boolean = () => true, private readonly creationReceipts?: ServerCoreStorage["call"],
+  constructor(path: ServerDatabaseSource, readonly actors: ActorStore, private readonly executionPort?: ConversationExecutionPort, readonly now = Date.now, readonly admittedActor: (actorId: string) => boolean = () => true, private executionStorage?: Pick<OrchestrationRuntimeClient, "updateExecution"> & Partial<Pick<OrchestrationRuntimeClient,"admission"|"executionAuthority"|"releaseMaintenanceExecution">>, readonly resourceAccess: (context: ActorContext, ref: ConversationRef) => boolean = () => true, private readonly creationReceipts?: ServerCoreStorage["call"],
     private readonly readConversationOwner?: (threadId: string) => Promise<{ serverId: string; ownerActorId: string } | null>,
     private readonly conversationCreator?: (serverId: string, threadId: string) => string | null) {
     if (executionPort !== undefined && (!executionPort || typeof executionPort.hostId !== 'string' || !executionPort.hostId.trim() || executionPort.hostId.length > 256 || /[\x00-\x1f]/u.test(executionPort.hostId))) throw new CollaborationError(500, 'execution_host_required');
@@ -1081,19 +1081,14 @@ export class Collaboration {
       senderConversation:null,senderTurnId:fromTurnId,operationId:null,replyExpectation:'none',delegationRevision:Number(authority.generation),usageSourceKind:chargeOriginal?'human':'system',createdAtMs:this.now()});
   }
   /** Called only while the maintenance journal proves the Host has no custody. */
-  releaseMaintenanceExecution(threadId: string, inputId: string): void {
-    if (!/^maintenance:[a-f0-9]{64}$/u.test(inputId)) throw new CollaborationError(400, 'invalid_maintenance_request');
-    this.#transaction(() => {
-      const created = this.database.prepare('SELECT turn_id FROM conversation_authorities WHERE thread_id=? AND input_id=?').get(threadId, inputId);
-      if (created && created.turn_id !== null) throw new CollaborationError(409, 'execution_authority_changed');
-      this.database.prepare('DELETE FROM conversation_authorities WHERE thread_id=? AND input_id=?').run(threadId, inputId);
-      this.database.prepare('DELETE FROM opencraft_input_authorities WHERE thread_id=? AND input_id=?').run(threadId, inputId);
-      this.database.prepare('DELETE FROM opencraft_input_origins WHERE thread_id=? AND input_id=?').run(threadId, inputId);
-    });
+  async releaseMaintenanceExecution(threadId: string, inputId: string): Promise<void> {
+    const storage = await this.#runtimeStorage();
+    if (!storage.releaseMaintenanceExecution) throw new CollaborationError(503, 'execution_admission_unavailable');
+    if (!await storage.releaseMaintenanceExecution(threadId, inputId)) throw new CollaborationError(409, 'execution_authority_changed');
   }
-  prepareMaintenanceExecution(context: ActorContext, ref: ConversationRef & { turnId: string }, inputId: string, originalId: string | null): void {
+  async prepareMaintenanceExecution(context: ActorContext, ref: ConversationRef & { turnId: string }, inputId: string, originalId: string | null): Promise<void> {
+    await this.releaseMaintenanceExecution(ref.threadId, inputId);
     this.#transaction(() => {
-      this.releaseMaintenanceExecution(ref.threadId, inputId);
       if (originalId) {
         const authority = this.#authority(ref.threadId, ref.turnId);
         if (authority?.id !== originalId || !this.#validDelegation(authority)) throw new CollaborationError(403, 'execution_delegation_revoked');

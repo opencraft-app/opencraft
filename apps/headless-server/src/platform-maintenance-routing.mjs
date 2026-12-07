@@ -47,7 +47,7 @@ export function openPlatformMaintenance({
       const executor = { actorId: context.actorId, source: original ? "original" : "platform-admin" };
       await auditPlatformAdmin(admin.context, ref, "maintenance.dispatch", executor);
       assertCurrent();
-      actorCollaboration.prepareMaintenanceExecution(context, ref, inputId, original ? authorityId : null);
+      await actorCollaboration.prepareMaintenanceExecution(context, ref, inputId, original ? authorityId : null);
       const canAdmit = () => {
         try {
           assertCurrent();
@@ -56,14 +56,11 @@ export function openPlatformMaintenance({
           return false;
         }
       };
-      const deferred = () => {
-        actorCollaboration.releaseMaintenanceExecution(ref.threadId, inputId);
-        return { status: "deferred" };
-      };
       return {
         executor,
+        release: () => actorCollaboration.releaseMaintenanceExecution(ref.threadId, inputId),
         async submit() {
-          if (!canAdmit()) return deferred();
+          if (!canAdmit()) return { status: "deferred" };
           const newTurnId = await host.maintenanceStart(ref.threadId, ref.turnId, inputId, {
             sender: null,
             actorContext: context,
@@ -72,7 +69,7 @@ export function openPlatformMaintenance({
             resourceOwner: { id: context.actorId, assertCurrent },
             commitExecution: canAdmit,
           });
-          if (newTurnId === undefined) return deferred();
+          if (newTurnId === undefined) return { status: "deferred" };
           if (!newTurnId || newTurnId === ref.turnId) return { status: "failed", reason: "delivery_failed" };
           actorCollaboration.executionStarted(ref.threadId, inputId, newTurnId);
           return { status: "resumed", newTurnId };

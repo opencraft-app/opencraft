@@ -233,6 +233,19 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
               )
               .get(payload.threadId, payload.inputId, payload.threadId, payload.inputId) ?? null;
           break;
+        case "releaseMaintenanceExecution": {
+          const { threadId, inputId } = payload;
+          if (!/^maintenance:[a-f0-9]{64}$/u.test(inputId)) throw Error("Invalid maintenance input identity");
+          result = db.transaction(() => {
+            const created = db.prepare("SELECT turn_id FROM conversation_authorities WHERE thread_id=? AND input_id=?").get(threadId, inputId);
+            if (created && created.turn_id !== null) return false;
+            db.prepare("DELETE FROM conversation_authorities WHERE thread_id=? AND input_id=?").run(threadId, inputId);
+            db.prepare("DELETE FROM opencraft_input_authorities WHERE thread_id=? AND input_id=?").run(threadId, inputId);
+            db.prepare("DELETE FROM opencraft_input_origins WHERE thread_id=? AND input_id=?").run(threadId, inputId);
+            return true;
+          });
+          break;
+        }
         case "executionAuthority": {
           const { inputId, turnId } = payload.execution;
           const row = inputId

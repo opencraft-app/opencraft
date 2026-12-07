@@ -1708,7 +1708,7 @@ test("maintenance reconciles one landed Codex continuation under the recorded Hu
   await assert.rejects(collaboration.admittedExecution(targets[2]!.ref.threadId, explicitlyDeferred), /execution_delegation_revoked/u);
   for (const [index, { ref }] of targets.entries()) {
     const [receipt, duplicate] = await Promise.all([after.resume(id, ref, index === 2 ? replacementAdmin : admin), after.resume(id, ref, admin)]);
-    assert.equal(receipt.status, "resumed");
+    assert.equal(receipt.status, "resumed", JSON.stringify({ index, receipt }));
     assert.ok("newTurnId" in receipt && receipt.newTurnId !== ref.turnId);
     assert.deepEqual(receipt, duplicate);
     assert.deepEqual(receipt.executor, index === 0 ? { source: "original", actorId: original.actorId }
