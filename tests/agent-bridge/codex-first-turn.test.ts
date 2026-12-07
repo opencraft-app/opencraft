@@ -271,7 +271,7 @@ for (const remainsActive of [false, true]) test(
   const start = (id: string, sessionMcp: Record<string, unknown> | undefined) => f.runtime.handle({
     jsonrpc: '2.0', id, method: 'turn/start',
     params: { threadId: 'canonical', native: { input: [{ type: 'text', text: id }] },
-      sessionMcp, cliPreparationDeadlineMs: Date.now() + 1000 },
+      sessionMcp, cliPreparationDeadlineMs: Date.now() + 5000 },
   });
   await start('first', undefined);
   assert.equal(f.frames.find(r => r.id === 'first').error, undefined);
@@ -290,6 +290,7 @@ for (const remainsActive of [false, true]) test(
     }
     return write(frame);
   };
+  const startedAt = performance.now();
   await start('continuation', mcp);
 
   assert.ok(observedActive);
@@ -299,6 +300,8 @@ for (const remainsActive of [false, true]) test(
     assert.equal(reply.error.kind, 'unsupported');
     assert.equal(reply.error.data.nativeConfiguration.stage, 'wait-for-idle');
     assert.equal(reply.error.data.nativeConfiguration.nativeStatus, 'active');
+    assert.equal(reply.error.data.nativeConfiguration.category, 'native-busy');
+    assert.ok(performance.now() - startedAt < 3500, 'wait is bounded separately from the preparation deadline');
     assert.ok(!f.calls.some(c => c.method === 'thread/resume' || c.method === 'thread/unsubscribe'));
     return;
   }

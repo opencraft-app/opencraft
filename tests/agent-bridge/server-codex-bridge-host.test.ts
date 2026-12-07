@@ -1560,6 +1560,12 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     await host.connect();
     await rpc("no-cli-init", "initialize", {}, aliceContext);
 
+    const diagnosticLogs: unknown[] = [];
+    const warn = console.warn;
+    rt.mock.method(console, "warn", (...args: unknown[]) => {
+      if (args[0] === "[codex-native]") diagnosticLogs.push(JSON.parse(String(args[1])));
+      else warn(...args);
+    });
     // Required MCP/ENV configuration still fails closed and is not a shell CLI error.
     for (const [nativeCode, message, category] of [
       [-32600, "Execution configuration unavailable", "rpc-rejected"],
@@ -1579,6 +1585,11 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       });
       assert.equal(turnFor(input), undefined);
     }
+
+    assert.deepEqual(diagnosticLogs, [
+      { event: "turn-configuration-rejected", stage: "apply-tools", nativeStatus: "notLoaded", category: "rpc-rejected" },
+      { event: "turn-configuration-rejected", stage: "apply-tools", nativeStatus: "notLoaded", category: "environment-rejected" },
+    ]);
 
     const completeDirect = Promise.withResolvers<void>();
     rt.after(() => { completeDirect.resolve(); holdCompletion = undefined; });

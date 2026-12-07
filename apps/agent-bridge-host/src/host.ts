@@ -1152,9 +1152,11 @@ export class BridgeHost {
       });
       if (command.method === "turn/start" && "error" in response) {
         const legacyCliError = response.error.message === "cliUnavailable";
+        const data = response.error.data;
         const nativeConfiguration = this.generations.get(receipt.generation)?.provider.providerId === "codex" &&
-          (legacyCliError || response.error.code === -32084)
-          ? readNativeConfigurationDiagnostic(object(response.error.data).nativeConfiguration) : undefined;
+          (legacyCliError || response.error.code === -32084) &&
+          data && typeof data === "object" && "nativeConfiguration" in data
+          ? readNativeConfigurationDiagnostic(data.nativeConfiguration) : undefined;
         if (legacyCliError || nativeConfiguration) {
           const { data: _raw, ...error } = response.error;
           const cliStage: CliFailureStage | undefined = legacyCliError && issuedTurnCli ? "native-configuration" : undefined;
