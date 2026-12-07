@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { build } from "esbuild";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -1531,11 +1532,24 @@ test("ServerCodexBridgeHost advertises thread-participants capabilities, resolve
   const started = await f.rpc("participants-start", "thread/start", { cwd: "/tmp", model: "gpt-test" }, alice);
   const bridgeThreadId = String(started.thread.id);
   assert.ok(bridgeThreadId.startsWith("bridge:codex:"));
-  await f.rpc("participants-turn-1", "turn/start", {
-    threadId: bridgeThreadId,
-    clientUserMessageId: "bridge-msg-1",
-    input: [{ type: "text", text: "hello from alice" }],
-  }, alice);
+  const completed = Promise.withResolvers<string>();
+  const unsubscribe = f.transport.subscribeMessage(raw => {
+    const frame = JSON.parse(raw);
+    if (frame.method === "turn/completed" && frame.params.threadId === bridgeThreadId) completed.resolve(frame.params.turn.id);
+  });
+  const timer = new AbortController();
+  try {
+    const { turn } = await f.rpc("participants-turn-1", "turn/start", {
+      threadId: bridgeThreadId,
+      clientUserMessageId: "bridge-msg-1",
+      input: [{ type: "text", text: "hello from alice" }],
+    }, alice);
+    // The start ACK can arrive before the Bridge has released the input lease.
+    assert.equal(await Promise.race([completed.promise, delay(5_000, null, { signal: timer.signal })]), turn.id);
+  } finally {
+    timer.abort();
+    unsubscribe();
+  }
   await f.rpc("participants-turn-2", "turn/start", {
     threadId: bridgeThreadId,
     clientUserMessageId: "bridge-msg-2",
