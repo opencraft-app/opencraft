@@ -1,3 +1,4 @@
+import type { NativeConfigurationCategory, NativeConfigurationDiagnostic } from "./codex-configuration-diagnostic.js";
 import { isAbsolute } from "node:path";
 import { threadCatalogStatus } from "@opencraft/appserver-protocol";
 import type { CodexExecutionEnvironmentLaunch } from "@opencraft/codex-execution";
@@ -40,6 +41,20 @@ export class CodexBridgeError extends Error {
     readonly nativeCreateFailure?: import("./codex-create-diagnostic.js").NativeCreateDiagnostic,
   ) {
     super(message);
+  }
+}
+
+export class NativeConfigurationFailure extends CodexBridgeError {
+  constructor(readonly diagnostic: NativeConfigurationDiagnostic, nativeKind?: BridgeErrorKind) {
+    const environmentRejected = diagnostic.category === "environment-rejected";
+    super(nativeKind ?? (environmentRejected ? "explicit-reject" : "unsupported"),
+      environmentRejected ? "Execution environment unavailable" : "cliUnavailable");
+  }
+}
+
+export class NativePreparationFault extends CodexBridgeError {
+  constructor(kind: BridgeErrorKind, message: string, readonly category: NativeConfigurationCategory) {
+    super(kind, message);
   }
 }
 
@@ -226,7 +241,8 @@ export class CodexBridge {
     let nativeStartAttempted = false;
     try {
       if (cliEnvironment || sessionMcp !== undefined || environmentLaunch !== undefined) {
-        if (!this.owner.configureExecution) throw new CodexBridgeError("unsupported", "cliUnavailable");
+        if (!this.owner.configureExecution)
+          throw new NativeConfigurationFailure({ stage: "begin", nativeStatus: "not-observed", category: "unsupported" });
         await this.owner.configureExecution(
           session.nativeId,
           cliEnvironment ?? {},
@@ -236,6 +252,8 @@ export class CodexBridge {
         );
       }
       const shell = reportAutomationSmoke ? this.owner.executionShellCli?.(session.nativeId) : undefined;
+      if (session.activeTurn || session.uncertainStart)
+        throw new NativeConfigurationFailure({ stage: "check-idle", nativeStatus: "active", category: "native-busy" });
       nativeStartAttempted = true;
       // Match mature native Codex Host: request reasoning summaries by default on
       // every turn/start (including Host queue and continuations) unless caller
@@ -254,7 +272,12 @@ export class CodexBridge {
       }
       return shell ? { ...record(result), opencraftShellCliSmoke: shell } : result;
     } catch (error) {
-      if (!nativeStartAttempted) throw new CodexBridgeError("unsupported", "cliUnavailable");
+      if (!nativeStartAttempted) {
+        // The configuration RPC can be uncertain even though this input is
+        // definitively unsent. Only the turn boundary can make that distinction.
+        if (error instanceof NativeConfigurationFailure) throw new NativeConfigurationFailure(error.diagnostic);
+        throw new NativeConfigurationFailure({ stage: "begin", nativeStatus: "not-observed", category: "unexpected" });
+      }
       if (!(error instanceof CodexBridgeError) || !["explicit-reject", "stale-target", "invalid"].includes(error.kind))
         session.uncertainStart = true;
       throw error;

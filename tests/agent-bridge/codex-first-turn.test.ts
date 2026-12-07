@@ -30,7 +30,11 @@ function fixture(options:{history?:boolean;headerUnmaterialized?:boolean;duringR
       }
       if(frame.method==='thread/resume'){if(!history)return (owner as any).receive({id:frame.id,error:{code:-32600,message:'no rollout found for thread id native'}});return reply(settings);}
       if(frame.method==='thread/unsubscribe'){loaded=false;return reply({status:'unsubscribed'});}
-      if(frame.method==='turn/start'){history=true;return reply({turn:{id:'first-turn'}});}
+      if(frame.method==='turn/start'){
+        history=true;
+        const count=calls.filter(c=>c.method==='turn/start').length;
+        return reply({turn:{id:count===1?'first-turn':`turn-${count}`}});
+      }
       reply({});
     });
   };
@@ -258,6 +262,52 @@ test('session MCP is installed for first and resumed turns without installing a 
   }
 });
 
+for (const remainsActive of [false, true]) test(
+  remainsActive ? 'a continuation refuses a native thread that stays active without submitting input'
+    : 'a continuation waits for a just-completed native turn to become idle before refreshing MCP',
+  async () => {
+  const f = fixture();
+  await f.create({}, null);
+  const start = (id: string, sessionMcp: Record<string, unknown> | undefined) => f.runtime.handle({
+    jsonrpc: '2.0', id, method: 'turn/start',
+    params: { threadId: 'canonical', native: { input: [{ type: 'text', text: id }] },
+      sessionMcp, cliPreparationDeadlineMs: Date.now() + 1000 },
+  });
+  await start('first', undefined);
+  assert.equal(f.frames.find(r => r.id === 'first').error, undefined);
+  f.runtime.notification('turn/completed', { threadId: 'native', turn: { id: 'first-turn', status: 'completed' } });
+
+  const mcp = { url: 'http://127.0.0.1:1/mcp' };
+  const write = (f.owner as any).write;
+  let observedActive = false;
+  (f.owner as any).write = (frame: any) => {
+    if (frame.method === 'thread/read' && (!observedActive || remainsActive)) {
+      observedActive = true;
+      f.calls.push(frame);
+      return queueMicrotask(() => (f.owner as any).receive({
+        id: frame.id, result: { thread: { status: { type: 'active' } } },
+      }));
+    }
+    return write(frame);
+  };
+  await start('continuation', mcp);
+
+  assert.ok(observedActive);
+  const reply = f.frames.find(r => r.id === 'continuation');
+  assert.equal(f.calls.filter(c => c.method === 'turn/start' && c.params.input[0].text === 'continuation').length, remainsActive ? 0 : 1);
+  if (remainsActive) {
+    assert.equal(reply.error.kind, 'unsupported');
+    assert.equal(reply.error.data.nativeConfiguration.stage, 'wait-for-idle');
+    assert.equal(reply.error.data.nativeConfiguration.nativeStatus, 'active');
+    assert.ok(!f.calls.some(c => c.method === 'thread/resume' || c.method === 'thread/unsubscribe'));
+    return;
+  }
+  assert.equal(reply.error, undefined);
+  assert.equal(reply.result.turn.id, 'turn-2');
+  assert.deepEqual(f.calls.find(c => c.method === 'thread/resume' && c.params.config)?.params.config,
+    { 'mcp_servers.opencraft_session': mcp });
+});
+
 test('a thread read in the first moments of a session answers with no turns for both native refusals, and fails for others',async()=>{
   const refusals:[number,string,boolean][]=[
     [-32600,'thread native is not materialized yet; includeTurns is unavailable before first user message',true],
@@ -339,7 +389,8 @@ test('a timed-out large-rollout resume or settings update recovers on retry once
     };
     await assert.rejects(
       owner.configureExecution('native',environment,Date.now()+(stage==='restore-settings'?350:40)),
-      (error:any)=>error?.kind==='unknown-outcome',
+      (error:any)=>error?.kind==='unknown-outcome' && error?.diagnostic.category==='rpc-timeout'
+        && error.diagnostic.stage===(stage==='notLoaded-apply'?'apply-tools':'restore-settings'),
     );
     await owner.configureExecution('native',environment,Date.now()+2000);
     const apply=calls.filter(c=>c.method==='thread/resume'&&c.params.config).at(-1)!.params;
