@@ -6,10 +6,11 @@ export type Reversibility =
   | { readonly class: "breaking"; readonly reasons: readonly string[] };
 
 export const quoteSqlIdentifier = (name: string) => '"' + name.replaceAll('"', '""') + '"';
-const key = (name: string) => name.replace(/[A-Z]/g, letter => letter.toLowerCase());
+const key = (name: string) => name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 const reject = (reason: string): Reversibility => ({ class: "breaking", reasons: [reason] });
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-const objects = (db: DatabaseSync) => schemaObjects(db).map(object => ({ ...object, sql: normalizeDefinition(object.sql) }));
+const objects = (db: DatabaseSync) =>
+  schemaObjects(db).map((object) => ({ ...object, sql: normalizeDefinition(object.sql) }));
 const columns = (db: DatabaseSync, table: string) =>
   db.prepare("SELECT * FROM pragma_table_xinfo(?) ORDER BY cid").all(table);
 const breakingMarker = /^\s*--\s*opencraft:rollback breaking\b/mu;
@@ -23,9 +24,10 @@ export function classifyMigration(prefixSql: string, migrationSql: string): Reve
   try {
     db.exec(prefixSql);
     const before = objects(db);
-    const beforeByName = new Map(before.map(object => [key(object.name), object]));
-    const oldColumns = new Map(before.filter(object => object.type === "table")
-      .map(({ name }) => [key(name), columns(db, name)]));
+    const beforeByName = new Map(before.map((object) => [key(object.name), object]));
+    const oldColumns = new Map(
+      before.filter((object) => object.type === "table").map(({ name }) => [key(name), columns(db, name)]),
+    );
     const alterations = new Map<string, number>();
     const writes: { table: string; column: string | null }[] = [];
     let denied: string | undefined;
@@ -69,16 +71,23 @@ export function classifyMigration(prefixSql: string, migrationSql: string): Reve
           return forbid("non-additive-statement");
       }
     });
-    try { db.exec(migrationSql); }
-    catch { return reject(denied ?? "forward-replay-failed"); }
-    finally { db.setAuthorizer(null); }
+    try {
+      db.exec(migrationSql);
+    } catch {
+      return reject(denied ?? "forward-replay-failed");
+    } finally {
+      db.setAuthorizer(null);
+    }
     const after = objects(db);
-    const afterByName = new Map(after.map(object => [key(object.name), object]));
-    const indexes: string[] = [], addedColumns: string[] = [], tables: string[] = [];
+    const afterByName = new Map(after.map((object) => [key(object.name), object]));
+    const indexes: string[] = [],
+      addedColumns: string[] = [],
+      tables: string[] = [];
     const appended = new Map<string, Set<string>>();
     for (const object of before) {
       const current = afterByName.get(key(object.name));
-      if (!current || current.type !== object.type || current.name !== object.name) return reject("removed-or-renamed-object");
+      if (!current || current.type !== object.type || current.name !== object.name)
+        return reject("removed-or-renamed-object");
       const count = alterations.get(key(object.name)) ?? 0;
       if (!count) {
         if (!equal(current, object)) return reject("changed-object");
@@ -89,24 +98,34 @@ export function classifyMigration(prefixSql: string, migrationSql: string): Reve
       if (next.length !== old.length + count || !equal(next.slice(0, old.length), old))
         return reject("non-additive-alter");
       const extras = next.slice(old.length);
-      if (extras.some(column => column.hidden !== 0)) return reject("non-ordinary-column");
-      appended.set(key(object.name), new Set(extras.map(column => key(String(column.name)))));
+      if (extras.some((column) => column.hidden !== 0)) return reject("non-ordinary-column");
+      appended.set(key(object.name), new Set(extras.map((column) => key(String(column.name)))));
       for (const column of extras)
-        addedColumns.push(`ALTER TABLE ${quoteSqlIdentifier(object.name)} DROP COLUMN ${quoteSqlIdentifier(String(column.name))}`);
+        addedColumns.push(
+          `ALTER TABLE ${quoteSqlIdentifier(object.name)} DROP COLUMN ${quoteSqlIdentifier(String(column.name))}`,
+        );
     }
     for (const object of after) {
       if (beforeByName.has(key(object.name))) continue;
       if (key(object.name).startsWith("schema_") || !["table", "index"].includes(object.type))
         return reject("unsupported-new-object");
       if (object.type === "index") {
-        const index = db.prepare("SELECT \"unique\" FROM pragma_index_list(?) WHERE name=?").get(object.tbl_name, object.name);
-        if (!index || (index.unique !== 0 && beforeByName.has(key(object.tbl_name)))) return reject("unique-index-on-existing-table");
+        const index = db
+          .prepare('SELECT "unique" FROM pragma_index_list(?) WHERE name=?')
+          .get(object.tbl_name, object.name);
+        if (!index || (index.unique !== 0 && beforeByName.has(key(object.tbl_name))))
+          return reject("unique-index-on-existing-table");
         indexes.push(`DROP INDEX ${quoteSqlIdentifier(object.name)}`);
       } else tables.push(`DROP TABLE ${quoteSqlIdentifier(object.name)}`);
     }
-    if (writes.some(({ table, column }) => oldColumns.has(table)
-      ? column === null || !appended.get(table)?.has(key(column))
-      : afterByName.get(table)?.type !== "table")) return reject("existing-column-write");
+    if (
+      writes.some(({ table, column }) =>
+        oldColumns.has(table)
+          ? column === null || !appended.get(table)?.has(key(column))
+          : afterByName.get(table)?.type !== "table",
+      )
+    )
+      return reject("existing-column-write");
     const reverse = [...indexes.reverse(), ...addedColumns.reverse(), ...tables.reverse()];
     // DROP TABLE must never invoke ON DELETE on surviving rows. Check the
     // surviving references explicitly after all inverses have run.
