@@ -45,6 +45,7 @@ import { composeHostTerminalSelector, createHandsTerminalService, HostTerminalSe
 import { createHostFileSystem } from './host-filesystem.js';
 import { composeHostFileSelector, HostFileSystemSession, HostFileSystemTransport } from './host-filesystem-transport.js';
 import { HeadlessConnectors } from "@opencraft/connector-host/headless";
+import { codexBridgeCapabilityRoute } from "./capability-execution-context.ts";
 import { SessionCapabilities } from "@opencraft/session-capabilities";
 import { SessionCapabilityMcp } from "@opencraft/session-capabilities/mcp";
 import { fileKeyMaterial, fileSecretStore } from "@opencraft/secret-storage/file";
@@ -607,14 +608,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       machineId: machineIdentity.machineId, defaultEngine: options.defaultEngine ?? (engines.includes("dsh") ? "dsh" : "pi"), conversationExecution });
     let serverCodexIdentities;
     const { remoteBrowser, browserCapabilities } = workspaceHost.openBrowser({
-      nativeCodex: (serverId, threadId, turnId) => {
-        if (serverId !== lateCodexBridge.get()?.serverId || !serverCodexIdentities?.owns(threadId))
-          return undefined;
-        const nativeThreadId = serverCodexIdentities.toNative(threadId);
-        if (!nativeThreadId) return null;
-        const nativeTurnId = turnId && serverCodexIdentities.toNativeTurn(threadId, turnId);
-        return { threadId: nativeThreadId, ...(nativeTurnId ? { turnId: nativeTurnId } : {}) };
-      },
+      nativeCodex: codexBridgeCapabilityRoute(lateCodexBridge, () => serverCodexIdentities),
       createRemoteBrowser: browserOptions => new RemoteBrowserService({ root, dataDirectory,
         allowNoSandbox: process.env.OPENCRAFT_BROWSER_ALLOW_NO_SANDBOX === '1',
         postTurnGraceMs: process.env.OPENCRAFT_BROWSER_POST_TURN_GRACE_MS?.trim()

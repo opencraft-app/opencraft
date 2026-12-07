@@ -28,6 +28,27 @@ export interface CapabilityContextOwners {
   lease?(locator: GitExecutionLocator): Promise<GitExecutionHandoff | null>;
 }
 
+/** The retained MCP listener can receive requests before the local Codex
+ * Bridge and its thread identity owner are ready. */
+export function codexBridgeCapabilityRoute(
+  bridge: Pick<import("./assembly/lifecycle.mjs").LateBinding<{ serverId: string } | undefined>, "current">,
+  identities: () => {
+    owns(threadId: string): boolean;
+    toNative(threadId: string): string | undefined;
+    toNativeTurn(threadId: string, turnId: string): string | undefined;
+  } | undefined,
+): NonNullable<CapabilityContextOwners["nativeCodex"]> {
+  return (serverId, threadId, turnId) => {
+    if (serverId !== bridge.current()?.serverId) return undefined;
+    const routes = identities();
+    if (!routes?.owns(threadId)) return undefined;
+    const nativeThreadId = routes.toNative(threadId);
+    if (!nativeThreadId) return null;
+    const nativeTurnId = turnId && routes.toNativeTurn(threadId, turnId);
+    return { threadId: nativeThreadId, ...(nativeTurnId ? { turnId: nativeTurnId } : {}) };
+  };
+}
+
 const leaseHosts = new Set<string>(["local-codex", "opencraft-server"]);
 
 /** Resolves `CapabilitySession.context` for trusted Host composition. A part

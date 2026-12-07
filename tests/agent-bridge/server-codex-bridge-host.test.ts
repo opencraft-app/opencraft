@@ -496,6 +496,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   await bridgeHost.activate("codex-1", "");
 
   let collabCalls = 0;
+  const mcpPreparedInputs = new Set<string>();
   let bridgeIdentities: ReturnType<import("../../apps/opencraft-daemon/src/codex-provider-bridge.js").CodexProviderBridge["threadIdentities"]>;
   const openGateway = () => createServerCodexBridgeHost({
     observeThreadIdentities: (identities) => { bridgeIdentities = identities; },
@@ -516,7 +517,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       sign: (s) => JSON.stringify(s),
       sessionMcp: async (session) => {
         const inputId = String(session.execution?.inputId ?? "");
-        if (inputId === "msg-alice-1") {
+        if (["msg-alice-1", "msg-clear-mcp", "msg-mcp-fail"].includes(inputId)) {
           const nativeId = bridgeIdentities.toNative(session.threadId);
           assert.ok(nativeId && nativeId !== session.threadId);
           const owner = turnAuthority.sessionOwner({
@@ -524,6 +525,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
           }, "pending");
           assert.equal(owner?.actorId, "human://fixture/alice");
           assert.equal(owner?.executionId, session.execution?.executionId);
+          mcpPreparedInputs.add(inputId);
         }
         if (inputId === "msg-mcp-fail") throw Error("session_mcp_unavailable");
         if (inputId === "msg-clear-mcp" || inputId.startsWith("schedule:")) return null;
@@ -875,6 +877,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.ok(cleared.queuedSubmission.id);
   await new Promise((r) => setTimeout(r, 400));
   assert.equal(nativeParent.mcp?.enabled, false);
+  assert.ok(mcpPreparedInputs.has("msg-clear-mcp"));
   assert.equal(nativeParent.permissions, null);
   assert.equal(nativeParent.approvalPolicy, "on-request");
   const mcpFailed = await rpc("mcp-fail", "thread/queue/add", {
@@ -882,6 +885,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     input: [{ type: "text", text: "mcp-failed" }],
   }, aliceContext);
   await new Promise((r) => setTimeout(r, 300));
+  assert.ok(mcpPreparedInputs.has("msg-mcp-fail"));
   const mcpFailedList = await rpc("mcp-fail-list", "thread/queue/list", { threadId: parentId }, aliceContext);
   assert.equal(mcpFailedList.data?.find((row: { id: string }) => row.id === mcpFailed.queuedSubmission.id)?.pausedReason, "delivery-failed");
   await rpc("mcp-fail-delete", "thread/queue/delete", {

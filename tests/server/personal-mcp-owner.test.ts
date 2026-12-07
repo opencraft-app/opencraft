@@ -22,7 +22,8 @@ import { SessionCapabilityMcp } from "@opencraft/session-capabilities/mcp";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createBridgeSessionMcp } from "@opencraft/opencraft-daemon/bridge-execution-admission";
-import { createCapabilityContextResolver } from "../../apps/headless-server/src/capability-execution-context.js";
+import { createLateBinding } from "../../apps/headless-server/src/assembly/lifecycle.mjs";
+import { codexBridgeCapabilityRoute, createCapabilityContextResolver } from "../../apps/headless-server/src/capability-execution-context.js";
 import { createPersonalMcpProvider } from "../../apps/headless-server/src/personal-mcp-provider.js";
 import type { WorkspaceActorAdmission } from "../../apps/headless-server/src/workspaces/actor-authority.js";
 import { SYNTHETIC_MCP } from "../fixtures/personal-mcp-service.js";
@@ -377,12 +378,17 @@ test("a Bridge session lists personal tools for its pending native input and cal
   const capabilities = new SessionCapabilities();
   const foreign = "bridge:codex:bob";
   const routes = new Map([[scope.threadId, f.locator.threadId], [foreign, "thread-bob"]]);
+  const codexBridge = createLateBinding<{ serverId: string }>("Codex agent bridge");
+  codexBridge.bind({ serverId: scope.serverId });
   capabilities.register(f.provider);
   capabilities.resolveContext(createCapabilityContextResolver({
     route: (serverId, threadId) => serverId === scope.serverId && routes.has(threadId)
       ? { hostId: "local-codex", engine: "codex" } : undefined,
-    nativeCodex: (serverId, threadId, turnId) => serverId === scope.serverId && routes.has(threadId)
-      ? { threadId: routes.get(threadId)!, ...(turnId === "public-turn" ? { turnId: "turn" } : {}) } : undefined,
+    nativeCodex: codexBridgeCapabilityRoute(codexBridge, () => ({
+      owns: (threadId) => routes.has(threadId),
+      toNative: (threadId) => routes.get(threadId),
+      toNativeTurn: (_threadId, turnId) => turnId === "public-turn" ? "turn" : undefined,
+    })),
     source: async () => ({
       context: { actorId: f.actor.actorId, generation: f.actor.generation, expiresAt: Date.now() + 60_000, credentialId: null },
       directHuman: true,
