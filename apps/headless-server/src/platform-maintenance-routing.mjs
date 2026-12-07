@@ -63,6 +63,7 @@ export function openPlatformMaintenance({
               return true;
             },
           });
+          if (newTurnId === undefined) return { status: "deferred" };
           if (!newTurnId || newTurnId === ref.turnId) return { status: "failed", reason: "delivery_failed" };
           actorCollaboration.executionStarted(ref.threadId, inputId, newTurnId);
           return { status: "resumed", newTurnId };
@@ -143,12 +144,13 @@ export function platformMaintenanceHost({ conversationExecution, appHost, codexH
           turnId,
         );
         if (receipt?.state === "unknown") throw Error("Maintenance receipt unavailable");
+        if (receipt === null) return undefined; // Host explicitly declined to take custody.
         return receipt?.state === "delivered" ? receipt.turnId : null;
       },
       async maintenanceReceipt(threadId, _turnId, inputId) {
         const receipt = await inputs.receipt(threadId, inputId);
         if (receipt?.state === "delivered" && receipt.turnId) return { state: "accepted", turnId: receipt.turnId };
-        return { state: receipt?.state === "unknown" ? "pending" : "failed" };
+        return { state: receipt?.state === "discarded" ? "failed" : "pending" };
       },
     };
   };

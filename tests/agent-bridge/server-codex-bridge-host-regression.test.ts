@@ -1582,14 +1582,19 @@ test("maintenance reconciles one landed Codex continuation under the recorded Hu
   const original = human("original"), revoked = human("revoked"), operator = human("operator");
   const member = human("member");
   const access = new ThreadAccessStore(join(fixture.root, "maintenance-access.sqlite"), actors);
+  const targets: Array<{ ref: { serverId: string; threadId: string; turnId: string }; native: Frame }> = [];
   const collaboration = new Collaboration(join(fixture.root, "maintenance-collaboration.sqlite"), actors, {
     hostId: "local-codex", serverId,
     async read() { return { entries: [{ role: "user", text: "private result" }] }; },
+    async discoverMetadata() { return { conversations: targets.map(({ ref }) => ({ ref, cwd: null, updatedAt: null })), nextCursor: null }; },
+    directory: () => ({ instanceId: "fixture", servers: [
+      { serverId, engine: "codex", label: "Codex fixture", connectionState: "ready",
+        capabilities: { metadata: true, read: true, queue: true, steer: true, discoverFilters: true } },
+    ] }),
     async validate() {}, async receipt() { return null; },
     async add() { return null; }, async steer() {}, async cancel() { return false; },
   }, Date.now, () => true, undefined, (context, ref) => access.allows(ref.serverId, ref.threadId, context));
   t.after(async () => { await collaboration.close(); access.close(); actors.close(); });
-  const targets = [];
   for (const author of [original, revoked, null]) {
     const index = targets.length;
     const { thread } = await fixture.rpc("new-" + index, "thread/start", { cwd: fixture.root });
@@ -1605,7 +1610,7 @@ test("maintenance reconciles one landed Codex continuation under the recorded Hu
     const native = [...fixture.sessions.values()].find(row => row.turns.some((item: Frame) =>
       item.items.some((item: Frame) => item.clientId === seenInput)))!;
     native.status = { type: "active" };
-    targets.push({ ref: { serverId, threadId: thread.id, turnId: turn.id }, author, native });
+    targets.push({ ref: { serverId, threadId: thread.id, turnId: turn.id }, native });
   }
   const admissions: Array<{ inputId: string; actorId: string }> = [];
   const audits: Array<{ action: string; threadId: string }> = [];
@@ -1626,6 +1631,9 @@ test("maintenance reconciles one landed Codex continuation under the recorded Hu
     await assert.rejects(collaboration.command(member, { action: "read",
       reference: { serverId, threadId: ref.threadId } }), /conversation_action_denied/u);
   }
+  assert.deepEqual(await collaboration.command(operator, { action: "discover", metadataOnly: true, serverId }),
+    { conversations: [], nextCursor: null });
+  let explicitlyDeferred = false, awaitingReceipt = false;
   const service = () => openPlatformMaintenance({
     dataDirectory: fixture.root, instanceId: "test-instance",
     actorStore: actors, actorCollaboration: collaboration,
@@ -1635,6 +1643,10 @@ test("maintenance reconciles one landed Codex continuation under the recorded Hu
         maintenanceObserve: fixture.host.maintenanceObserve,
         async maintenanceStart(threadId: string, turnId: string, inputId: string, context: Parameters<typeof fixture.host.maintenanceStart>[3]) {
           const grant = await collaboration.admittedExecution(threadId, inputId);
+          if (threadId === targets[2]!.ref.threadId && !explicitlyDeferred) {
+            explicitlyDeferred = true;
+            return undefined;
+          }
           assert.equal(context.actorContext?.actorId, grant.actorId);
           admissions.push({ inputId, actorId: grant.actorId });
           assert.equal(collaboration.usageSubmission(threadId, inputId)?.actorId, grant.actorId);
@@ -1642,7 +1654,13 @@ test("maintenance reconciles one landed Codex continuation under the recorded Hu
           if (grant.actorId === original.actorId) throw Error("simulated lost Gateway reply after Bridge accepted the command");
           return newTurnId;
         },
-        maintenanceReceipt: fixture.host.maintenanceReceipt,
+        async maintenanceReceipt(threadId: string, turnId: string, inputId: string) {
+          if (threadId === targets[0]!.ref.threadId && !awaitingReceipt) {
+            awaitingReceipt = true;
+            return { state: "pending" };
+          }
+          return fixture.host.maintenanceReceipt(threadId, turnId, inputId);
+        },
       };
     },
   });
@@ -1660,6 +1678,10 @@ test("maintenance reconciles one landed Codex continuation under the recorded Hu
       socket.send(JSON.stringify({ method: "turn/completed", params: { threadId: native.id, turn: native.turns.at(-1) } }));
   }
   const after = service();
+  await assert.rejects(after.resume(id, targets[0]!.ref, admin), /maintenance_receipt_pending/u);
+  assert.equal((await service().read(id, admin)).entries[0]!.status, "resumed");
+  assert.equal(admissions.length, 1);
+  await assert.rejects(after.resume(id, targets[2]!.ref, admin), /maintenance_receipt_pending/u);
   for (const [index, { ref }] of targets.entries()) {
     const [receipt, duplicate] = await Promise.all([after.resume(id, ref, admin), after.resume(id, ref, admin)]);
     assert.equal(receipt.status, "resumed");
@@ -1672,5 +1694,5 @@ test("maintenance reconciles one landed Codex continuation under the recorded Hu
   assert.equal(admissions.length, 3);
   assert.equal(fixture.requests.filter(frame => frame.method === "turn/start"
     && String(frame.params.clientUserMessageId).startsWith("maintenance:")).length, 3);
-  assert.equal(audits.filter(event => event.action === "maintenance.resume").length, 7);
+  assert.equal(audits.filter(event => event.action === "maintenance.resume").length, 9);
 });

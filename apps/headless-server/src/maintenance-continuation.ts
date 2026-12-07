@@ -70,7 +70,7 @@ export interface MaintenanceExecutionPort {
     admin: MaintenanceAdmin,
   ): Promise<{
     executor: NonNullable<Entry["executor"]>;
-    submit(): Promise<Result>;
+    submit(): Promise<Result | { status: "deferred" }>;
   }>;
   /** Read the original Host command only. Undefined means the Host is still settling it. */
   reconcile(target: InterruptedTarget, inputId: string): Promise<Result | undefined>;
@@ -222,11 +222,17 @@ export function maintenanceContinuation(directory: string, instanceId: string, e
         // Reserve before a native send. Both request retry and Gateway restart
         // must reconcile this identity, never submit it a second time.
         await store.update(key, () => ({ result: undefined, next: journal }));
-        let result: Result;
+        let result: Result | { status: "deferred" };
         try {
           result = await dispatch.submit();
         } catch {
           return reconcile(key, journal, entry, inputId);
+        }
+        if (result.status === "deferred") {
+          // The Host explicitly reports that it did not claim this input.
+          // An absent receipt after losing the response does not prove that.
+          await store.update(key, () => ({ result: undefined, next: window }));
+          throw new MaintenanceConflict(503, "maintenance_receipt_pending");
         }
         return replace(key, journal, entry, result);
       });

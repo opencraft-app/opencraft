@@ -391,14 +391,14 @@ export class Collaboration {
     return this.#platformAdmin?.allows(context) === true;
   }
   conversationAllowed(context: ActorContext, ref: ConversationRef, action: string): boolean {
-    if (!this.#conversationBaseAllowed(context,ref)) return false;
-    return this.#conversationOwnerAllowed(context,ref,action,this.orchestration.relation(ref.threadId));
+    const platform = action !== "conversation.discover" && this.platformAdminAllows(context);
+    if (!this.#conversationBaseAllowed(context, ref, platform)) return false;
+    return platform || this.#conversationOwnerAllowed(context,ref,action,this.orchestration.relation(ref.threadId));
   }
-  #conversationBaseAllowed(context:ActorContext,ref:ConversationRef) {
-    return !this.#closed && this.actors.isCurrent(context) && this.admittedActor(context.actorId) && this.#owns(ref.serverId) && (this.resourceAccess(context,ref) || this.platformAdminAllows(context));
+  #conversationBaseAllowed(context:ActorContext,ref:ConversationRef,platform = false) {
+    return !this.#closed && this.actors.isCurrent(context) && this.admittedActor(context.actorId) && this.#owns(ref.serverId) && (platform || this.resourceAccess(context,ref));
   }
   #conversationOwnerAllowed(context:ActorContext,ref:ConversationRef,action:string,owned:{serverId:string;ownerActorId:string}|null) {
-    if (this.platformAdminAllows(context)) return true;
     if (owned?.serverId === ref.serverId) return owned.ownerActorId === context.actorId || this.actors.can(context, encodeConversationRef(ref), action);
     // Historical conversations retain their explicitly shared instance scope.
     return this.actors.allows(context, 'conversation.shared-history', encodeConversationRef(ref)) || this.actors.can(context, encodeConversationRef(ref), action);
@@ -445,6 +445,7 @@ export class Collaboration {
   }
   async metadata(context: ActorContext, value: unknown) {
     const ref = this.#conversation(context, value, 'conversation.read');
+    if (this.#platformAdmin?.allows(context)) await this.#platformAdmin.audit(context, ref, "metadata");
     if (!this.execution.metadata) throw new CollaborationError(409, 'unsupported_capability');
     const result = await this.execution.metadata(ref);
     this.#conversation(context, ref, 'conversation.read');
@@ -505,6 +506,7 @@ export class Collaboration {
     const ref = this.#conversation(context, value, 'conversation.read');
     if (tail !== undefined && (!bounded || cursor !== null || !Number.isInteger(tail) || tail < 1 || tail > CONVERSATION_TAIL_MAX_TURNS))
       throw new CollaborationError(400, 'invalid_tail');
+    if (this.#platformAdmin?.allows(context)) await this.#platformAdmin.audit(context, ref, "read");
     let result: unknown;
     if (tail === undefined) {
       const read = bounded ? this.execution.readBounded : this.execution.read;
@@ -989,8 +991,9 @@ export class Collaboration {
     const context:ActorContext=Object.freeze({actorId:String(row.actor_id),generation:Number(row.generation),credentialId:row.credential_id as string|null,expiresAt:Number(row.expires_at)});
     const serverId=this.execution.serverForThread?.(threadId)??this.execution.serverId;
     const relation=row.execution_relation as {serverId:string;ownerActorId:string}|null;
-    if(!serverId||!this.#conversationBaseAllowed(context,{serverId,threadId})
-      || !this.#conversationOwnerAllowed(context,{serverId,threadId},'execution.delegate',relation))throw new CollaborationError(403,'conversation_action_denied');
+    const platform = this.platformAdminAllows(context);
+    if(!serverId||!this.#conversationBaseAllowed(context,{serverId,threadId},platform)
+      || !platform && !this.#conversationOwnerAllowed(context,{serverId,threadId},'execution.delegate',relation))throw new CollaborationError(403,'conversation_action_denied');
     return { context, authorityId: String(row.id), turnId: typeof row.turn_id === "string" ? row.turn_id : null,
       directHuman: row.direct_human === true,
       originalTurn: row.original_turn === true,
@@ -1129,7 +1132,10 @@ export class Collaboration {
   }
   /** Current ledger facts, independent of the Native tool receipt's completion. */
   orchestrationView(context: ActorContext, threadId: string, calls: unknown): import('@opencraft/appserver-protocol/collaboration').ThreadOrchestrationView {
-    this.#conversation(context, {serverId:this.execution.serverId,threadId}, 'conversation.read');
+    const source = { serverId: this.execution.serverId!, threadId };
+    const allowsView = (ref: ConversationRef) => this.#conversationBaseAllowed(context, ref)
+      && this.#conversationOwnerAllowed(context, ref, "conversation.read", this.orchestration.relation(ref.threadId));
+    if (!allowsView(source)) throw new CollaborationError(403, "conversation_action_denied");
     if (!Array.isArray(calls) || calls.length > 100) throw new CollaborationError(400,'invalid_orchestration_calls');
     const views: import('@opencraft/appserver-protocol/collaboration').OrchestrationCallView[] = [];
     for (const value of calls) {
@@ -1138,7 +1144,7 @@ export class Collaboration {
       if (!operation) continue;
       const targets = operation.targetThreadId ? [operation.targetThreadId]
         : Array.isArray(operation.arguments.threadIds) ? operation.arguments.threadIds.filter((id): id is string => typeof id === 'string') : [];
-      const visible = targets.filter(id => this.conversationAllowed(context,{serverId:this.execution.serverId!,threadId:id},'conversation.read'));
+      const visible = targets.filter(id => allowsView({serverId:source.serverId,threadId:id}));
       const childRuntimeStatus = Object.fromEntries(visible.map(id => {
         const snapshot = this.orchestration.runtimeSnapshot(id), relation = this.orchestration.relation(id);
         // Runtime facts also cover ordinary authorized Threads without a parent relation.
@@ -1171,7 +1177,7 @@ export class Collaboration {
       return this.#platformAdmin.maintenance(context, args, submission);
     }
     if (typeof action === "string" && args.reference !== undefined && this.#platformAdmin?.allows(context)
-        && PLATFORM_COLLABORATION_ACTIONS.has(action)) {
+        && action !== "read" && action !== "metadata" && PLATFORM_COLLABORATION_ACTIONS.has(action)) {
       await this.#platformAdmin.audit(context, this.#parseConversation(args.reference), action);
       if (!this.#platformAdmin.allows(context)) throw new CollaborationError(403, "platform_admin_required");
     }

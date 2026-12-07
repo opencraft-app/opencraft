@@ -108,3 +108,53 @@ test('HTTP input and ACK wait for durable custody boundaries without executing e
  await begun.promise;assert.equal(submissions,0);begin.release();await finished.promise;assert.equal(submissions,1);assert.equal(returned,false);finish.release();const response=await pending;assert.equal(response.status,200);const body=await response.json();assert.deepEqual(body.ownerReceipt,{id:'one',receipt:'exact'});
  returned=false;const acknowledging=post({action:'ack',ownerReceipt:body.ownerReceipt}).then(r=>{returned=true;return r;});await acking.promise;assert.equal(returned,false);ack.release();assert.equal((await acknowledging).status,200);
 });
+
+test("independent maintenance input passes the real signed admission endpoint only for its authorized thread", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "maintenance-host-input-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const id = "maintenance:" + "a".repeat(64);
+  const serverId = "server:fixture:dsh";
+  let admitted = true;
+  const mcp = new SessionCapabilityMcp(new SessionCapabilities(), await capabilitySigningKey(fileKeyMaterial(directory)), undefined, {
+    descriptorPath: join(directory, "session-capabilities.json"),
+    async authorizeInput(scope, inputId) {
+      return admitted && scope.serverId === serverId && scope.threadId === "same" && inputId === id;
+    },
+  });
+  await mcp.listen();
+  t.after(() => mcp.close());
+  const remote = new RemoteSessionCapabilities(directory, serverId);
+  const deliveries = new Map();
+  let nativeStarts = 0;
+  const inputs = {
+    async receipt(threadId, inputId) { return deliveries.get(JSON.stringify([threadId, inputId])) ?? null; },
+    async submit(threadId, inputId, _text, canAdmit, _permission, _smoke, predecessor) {
+      assert.equal(predecessor, "interrupted-turn");
+      const prior = await inputs.receipt(threadId, inputId);
+      if (prior || !(await canAdmit())) return prior;
+      nativeStarts++;
+      const receipt = { state: "delivered" as const, turnId: "new-turn" };
+      deliveries.set(JSON.stringify([threadId, inputId]), receipt);
+      return receipt;
+    },
+  } satisfies import("@opencraft/appserver-protocol/host-inputs").HostInputPort;
+  const server = createServer((req, res) => {
+    if (req.url === "/health") {
+      res.end(JSON.stringify({ ok: true, engine: "dsh", pid: process.pid, enginePid: process.pid, hostInputs: 1 }));
+    } else void handleHostInput(req, res, "fixture-private-token", inputs, (threadId, inputId) => remote.authorizeInput(threadId, inputId));
+  });
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  t.after(() => new Promise<void>(done => server.close(() => done())));
+  const descriptor = join(directory, "connection.json");
+  await writeFile(descriptor, JSON.stringify({ schemaVersion: 1, pid: process.pid, machineId: "fixture", dataDirectory: directory,
+    websocketUrl: `ws://127.0.0.1:${(server.address() as { port: number }).port}/rpc?token=fixture-private-token` }), { mode: 0o600 });
+  const host = await attachDshHost(descriptor, directory, "fixture");
+  const send = (threadId: string) => host.inputs.submit(threadId, id, "Continue", () => true, undefined, undefined, "interrupted-turn");
+  assert.equal(await send("other"), null);
+  admitted = false;
+  assert.equal(await send("same"), null);
+  admitted = true;
+  assert.deepEqual(await send("same"), { state: "delivered", turnId: "new-turn" });
+  assert.deepEqual(await host.inputs.receipt("same", id), { state: "delivered", turnId: "new-turn" });
+  assert.equal(nativeStarts, 1);
+});
