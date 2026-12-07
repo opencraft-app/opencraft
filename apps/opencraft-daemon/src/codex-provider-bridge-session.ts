@@ -207,7 +207,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
           permissions?: Record<string, unknown>;
           settle(outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string): void;
         }>;
-        notification(method: string, params: Record<string, unknown>): void;
+        notification(method: string, params: Record<string, unknown>, publicThreadId: string): void;
       };
       recordAutomationSmoke?: (threadId: string, inputId: string, shell: Record<string, unknown>) => void;
       /** Optional deployment-owned routing, after existing execution admission. */
@@ -331,7 +331,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         const nativeTurnId = this.nativeTurnOf(threadId, object(params.turn).id ?? params.turnId);
         if (nativeThreadId && nativeTurnId) this.policy.executionGit.notification(frame.method, {
           ...params, threadId: nativeThreadId, turnId: nativeTurnId,
-        });
+        }, threadId);
         if (frame.method === "turn/completed") this.scheduleEnvironmentQueue(threadId);
       }
       if (frame.method === "thread/queue/changed") this.scheduleEnvironmentQueue(threadId);

@@ -496,6 +496,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   await bridgeHost.activate("codex-1", "");
 
   let collabCalls = 0;
+  const scopedSessionInputs = new Map<string, string>();
+  const retiredSessionInputs: [string, string][] = [];
   const openGateway = () => createServerCodexBridgeHost({
     coreEndpoint: coreSock,
     coreAuthToken: "core-token",
@@ -512,14 +514,24 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         execution: { inputId, executionId: `exec:${inputId}` },
       }),
       sign: (s) => JSON.stringify(s),
-      sessionMcp: async (session: { execution?: { inputId?: string } }) => {
+      sessionMcp: async (session) => {
         const inputId = String(session.execution?.inputId ?? "");
         if (inputId === "msg-mcp-fail") throw Error("session_mcp_unavailable");
         if (inputId === "msg-clear-mcp" || inputId.startsWith("schedule:")) return null;
+        if (inputId === "msg-full-mode" || inputId === "msg-bob-1") {
+          const prior = scopedSessionInputs.get(session.threadId);
+          if (prior && prior !== inputId) throw Error("Execution capability reservation is already bound");
+          scopedSessionInputs.set(session.threadId, inputId);
+        }
         return {
           enabled: true,
           url: inputId.includes("bob") ? "http://127.0.0.1:9/bob-session" : "http://127.0.0.1:9/alice-session",
         };
+      },
+      completed: (threadId: string, inputId: string) => {
+        if (scopedSessionInputs.get(threadId) !== inputId) return;
+        scopedSessionInputs.delete(threadId);
+        retiredSessionInputs.push([threadId, inputId]);
       },
       started: () => {},
     },
@@ -879,12 +891,16 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
 
   // In the shared session, Bob's own turn is delivered under Bob's account,
   // not the creator's account.
+  assert.deepEqual(retiredSessionInputs, [[parentId, "msg-full-mode"]],
+    "the settled queued turn retires its exact MCP binding before the next direct input");
   await rpc(
     "env-bob",
     "turn/start",
     { threadId: parentId, clientUserMessageId: "msg-bob-1", input: [{ type: "text", text: "bob" }] },
     bobContext,
   );
+  await until(async () => retiredSessionInputs.length, count => count === 2);
+  assert.deepEqual(retiredSessionInputs.at(-1), [parentId, "msg-bob-1"]);
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(nativeParent.env?.OWNER_KEY?.length, 15);
   assert.equal(nativeParent.env?.BOB_ONLY, "bob-only-value");

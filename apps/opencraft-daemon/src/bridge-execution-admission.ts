@@ -24,7 +24,7 @@ export interface BridgeExecutionAdmissionPort {
   admit(threadId:string,inputId:string,input:unknown[],context:TransportSubmissionContext):Promise<CapabilitySession>;
   sign(session:CapabilitySession):string;
   prepareSessionMcp?(threadId:string):Promise<PreparedBridgeMcp>;
-  completed?(threadId:string):void;
+  completed?(threadId:string,inputId:string):void;
   close?():void;
   rejectedBeforeStart?(threadId:string,inputId:string):void;
   sessionMcp?(session:CapabilitySession):Promise<Record<string,unknown>|null>;
@@ -97,7 +97,7 @@ export class BridgeExecutionAdmissionTransport implements DuplexTransport {
       this.port.started(threadId,input.inputId,turn.id);
     }else if(input.turnId===turn.id){
       this.inputs.delete(threadId);
-      this.port.completed?.(threadId);
+      this.port.completed?.(threadId,input.inputId);
     }
   }
   get status(){return this.inner.status;}
@@ -261,7 +261,8 @@ export function createBridgeSessionMcp(
       pending.get(threadId)?.reservation.resetBeforeStart();boundInputs.delete(threadId);
     },
     close(){for(const entry of pending.values())entry.reservation.cancel();pending.clear();boundInputs.clear();},
-    completed(threadId:string){
+    completed(threadId:string,inputId:string){
+      if(boundInputs.get(threadId)?.session.execution?.inputId!==inputId)return;
       const entry=pending.get(threadId);
       pending.delete(threadId);boundInputs.delete(threadId);entry?.reservation.cancel();
     },
