@@ -17,7 +17,7 @@ import { createPersonalAssistantHost, spawnAssistant } from '@opencraft/personal
 import { LocalAttachmentStagingService } from '@opencraft/local-agent-host/attachments/local-staging';
 import { deploymentOperator } from "@opencraft/access-control/deployment-operator";
 import { localExecutionCli } from "@opencraft/session-capabilities/execution-cli";
-import { readConversationCurrentTurn } from "./conversation-execution.mjs";
+import { readConversationAutomationMode, readConversationCurrentTurn } from "./conversation-execution.mjs";
 import { openAutomationReleaseSmoke } from "./automation-release-smoke.mjs";
 import { createConversationCapability } from "@opencraft/session-capabilities/conversation";
 import { createConversationCommandExecutor } from "./conversation-capability-execution.ts";
@@ -626,7 +626,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         const source = await actorCollaboration.executionContext(session.threadId, session.execution);
         const { context, turnId, directHuman } = source;
         if (!directHuman || !actorCollaboration.actors.allows(context, "automation.manage") || context.actorId !== session.context.actor.id || context.generation !== session.context.actor.generation
-          || !connectorService.prepareAutomation(context)) throw Error("automation_execution_unavailable");
+          || !connectorService.prepareAutomation(context, session)) throw Error("automation_execution_unavailable");
         if (live) {
           const turn = await readConversationCurrentTurn(clientSession.appHost.current(),
             { hostId: session.context.host.id, threadId: session.threadId },
@@ -645,16 +645,22 @@ export async function startHeadlessServer(options = {}, composition = {}) {
           const metadata = await conversationExecution.metadata(session);
           return { serverId: conversationExecution.serverId, cwd: metadata.cwd };
         },
-        approve: async (session, tool, request, signal) => connectorService.approveAutomation(
-          await automationSource(session, true), session,
-          { tool: tool.name, description: tool.description, arguments: request.arguments }, signal,
-        ),
         execute: async (session, request, signal) => {
           const context = await automationSource(session, true);
+          const { host } = session.context;
+          const binding = { hostId: host.id, threadId: session.threadId };
+          const appHost = clientSession.appHost.current();
+          const submission = { sender: null, actorContext: context };
+          const mode = await readConversationAutomationMode(appHost, binding, submission, host.engine).catch(() => undefined);
+          if (mode) {
+            const current = await readConversationCurrentTurn(appHost, binding, submission);
+            const { turnId } = await actorCollaboration.executionContext(session.threadId, session.execution);
+            if (current?.id !== turnId || current?.status !== "inProgress") throw Error("automation_execution_unavailable");
+          }
           return threadOrchestration.conversationAutomation(session, request, () => {
             signal.throwIfAborted();
             if (!connectorService.automationEnabled(context.actorId)) throw Error("automation_connector_disabled");
-          });
+          }, mode);
         },
       }));
     }

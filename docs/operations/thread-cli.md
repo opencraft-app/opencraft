@@ -138,7 +138,7 @@ before authorizing a new task for that conversation.
 When the server offers **OpenCraft Automations**, ask the agent directly.
 For example, “Every morning at 9 Beijing time, open a new conversation,
 summarize yesterday’s changes in this project, and tell me the task ID.”
-Approve the creation in Workbench. The agent uses the built-in
+No separate approval is needed. The agent uses the built-in
 `opencraft_session` connector with this `automation_create_new` request:
 
 ```json
@@ -151,13 +151,20 @@ Approve the creation in Workbench. The agent uses the built-in
 
 Use `schedule.at` with an offset-bearing ISO timestamp for a one-off run.
 The current working directory is the default. Set `projectId` or an absolute
-`cwd` to choose another supported workspace. Each run starts a read-only
-Codex conversation in the originating space. Use `automation_create` to
-put future inputs in the current conversation instead.
+`cwd` to choose another supported workspace. Each run starts a Codex
+conversation in the originating space. By default it inherits the source
+conversation's permission mode at creation. Set `initialPermissionMode` to
+`read-only` or `accept-edits` to narrow a more permissive mode. The server
+rejects higher modes. If the source mode cannot be verified, select
+`read-only` explicitly. The task, grant, and run history retain the selected mode.
+Manage Host scripts and tasks with unrecognized permission profiles through
+the employee CLI. This does
+not change the employee CLI's `--permission-mode` option or its default.
+Use `automation_create` to put future inputs in the current conversation instead.
 
-The Human who approves the write owns the task and its grant. Use
-`automation_list` and `automation_show` to verify the result. Pause,
-resume, edit, run now and delete also ask for approval. Edit with the
+The Human who started the turn owns the task and its grant. Writes use that
+Human's existing permissions and do not open an approval dialog. Use
+`automation_list` and `automation_show` to verify the result. Edit with the
 revision returned by show. Generate a different key for each write. If
 its outcome is uncertain, inspect the task before retrying the identical
 request with the same key. Run now is a separate occurrence, including for
@@ -167,7 +174,7 @@ turn and result.
 If the tools are missing, check **OpenCraft Automations** in Workbench's
 connector directory. Start a Human-initiated turn on the supported server
 after enabling it. The connector switch affects access from conversations,
-not the schedule of a previously approved task. Automated turns cannot
+not the schedule of an existing task. Automated turns cannot
 create or manage tasks. Split-role servers neither install a session shell
 CLI launcher nor require one to start a direct or queued Codex turn. Native
 MCP or execution environment setup can still refuse a turn before sending its
