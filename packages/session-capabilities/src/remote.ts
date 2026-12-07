@@ -8,7 +8,6 @@ import { sessionCapabilityToken } from "./mcp.js";
 import { fileKeyMaterial } from "@opencraft/secret-storage/file";
 import { nativeToolCapabilityToken, hostGitToken, hostEnvironmentToken, signCapabilityClaims, SESSION_CAPABILITY_KEY, type HostGitSource } from './credentials.js';
 import type { CapabilityExecution, CapabilityResult, CapabilityTool, SessionCapabilityPort } from "./index.js";
-import { automationApprovalBudget } from "./automation.js";
 import { capabilityResultFromMcp } from "./content.js";
 
 /** Same-uid independent Host attachment. The descriptor is rediscovered for each
@@ -35,10 +34,10 @@ export class RemoteSessionCapabilities implements SessionCapabilityPort {
     const key = await this.signingKey();
     return { url, headers: { Authorization: "Bearer " + (nativeTool ? nativeToolCapabilityToken : sessionCapabilityToken)(key, { serverId: this.serverId, threadId, execution }) } };
   }
-  private async client<T>(threadId: string, run: (client: Client, transport: StreamableHTTPClientTransport) => Promise<T>, execution?: CapabilityExecution, nativeTool = false, signal?: AbortSignal, timeout = 30_000): Promise<T> {
+  private async client<T>(threadId: string, run: (client: Client, transport: StreamableHTTPClientTransport) => Promise<T>, execution?: CapabilityExecution, nativeTool = false, signal?: AbortSignal): Promise<T> {
     const { url, headers } = await this.connection(threadId, execution, nativeTool);
     const client = new Client({ name: "opencraft-host", version: "1" });
-    const transport = new StreamableHTTPClientTransport(url, { requestInit: { headers, signal: AbortSignal.timeout(timeout) } });
+    const transport = new StreamableHTTPClientTransport(url, { requestInit: { headers, signal: AbortSignal.timeout(30_000) } });
     try {
       signal?.throwIfAborted(); await client.connect(transport, { signal }); signal?.throwIfAborted();
       return await run(client, transport);
@@ -140,7 +139,6 @@ export class RemoteSessionCapabilities implements SessionCapabilityPort {
   }
   async call(threadId: string, name: string, args: unknown, signal: AbortSignal, execution?: CapabilityExecution): Promise<CapabilityResult> {
     signal.throwIfAborted();
-    const timeout = automationApprovalBudget(name);
     const result = await this.client(threadId, async (client, transport) => {
       // SDK cancellation rejects the logical request before the provider has
       // settled. Keep the original JSON HTTP send alive until its terminal
@@ -154,9 +152,9 @@ export class RemoteSessionCapabilities implements SessionCapabilityPort {
         }
         return send(message, options);
       };
-      try { return await client.callTool({ name, arguments: args as Record<string, unknown> }, undefined, { signal, ...(timeout ? { timeout } : {}) }); }
+      try { return await client.callTool({ name, arguments: args as Record<string, unknown> }, undefined, { signal }); }
       finally { await physicalReply?.catch(() => {}); }
-    }, execution, !!execution?.callId, signal, timeout);
+    }, execution, !!execution?.callId, signal);
     signal.throwIfAborted();
     return capabilityResultFromMcp(result);
   }

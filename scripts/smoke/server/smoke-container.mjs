@@ -62,6 +62,11 @@ const topIncludesNativeExecServer = service => {
 
 let passed = false, origin;
 try {
+  if (process.env.OPENCRAFT_CONTAINER_SMOKE_NO_HANDS_APPARMOR === '1') {
+    const overlay = join(directory, 'compose.ci-apparmor.yaml');
+    await writeFile(overlay, 'services:\n  hands:\n    security_opt:\n      - apparmor=unconfined\n');
+    composeFiles.push('-f', overlay);
+  }
   const layout = await prepareLayout(env, { uid: process.getuid(), gid: process.getgid() });
   if (process.getuid() === 0) for (const path of [directory, layout.state, layout.execution, layout.gitCredentials, layout.workspace, layout.logs, ...SERVICES.map(service => join(logs, service))]) await chown(path, deploymentUid, deploymentGid);
   // The Gateway binds this port only after Brain and Hands are healthy, and they share
@@ -130,6 +135,16 @@ try {
     assert.ok(records.length > 0 && records.every(record => record.time && record.stream));
   }
   const handsContainer = compose(['ps', '-q', 'hands']);
+  const handsSecurity = JSON.parse(docker(['inspect', '-f', '{{json .HostConfig.SecurityOpt}}', handsContainer]));
+  const profiles = handsSecurity.filter(option => option.startsWith('seccomp='));
+  const expectedProfile = JSON.parse(await readFile(join(root, 'deploy/docker/seccomp/hands.json'), 'utf8'));
+  assert.equal(profiles.length, 1);
+  assert.deepEqual(JSON.parse(profiles[0].slice('seccomp='.length)), expectedProfile,
+    'the real Hands container must run the shipped seccomp profile even with the CI AppArmor override');
+  const sandboxProbe = await readFile(join(root, 'deploy/docker/seccomp/smoke.sh'), 'utf8');
+  assert.equal(docker(['exec', '-i', handsContainer, '/bin/sh', '-s', '--', workspace], { input: sandboxProbe }),
+    'read-only-ok\nworkspace-write-ok');
+  docker(['exec', handsContainer, '/opt/opencraft/bin/opencraft-health', 'hands']);
   assert.ok(docker(['exec', handsContainer, 'cat', '/var/log/opencraft/brain/service.log']).length > 0);
   const denied = spawnSync('docker', ['exec', handsContainer, 'sh', '-c', 'echo forbidden >> /var/log/opencraft/brain/service.log'], { encoding: 'utf8' });
   assert.notEqual(denied.status, 0, 'Hands must not modify Brain logs');

@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 const sha = 'a'.repeat(40), digest = `sha256:${'b'.repeat(64)}`;
 const workflow = await readFile(new URL('../../.github/workflows/container.yml', import.meta.url), 'utf8');
+const release = await readFile(new URL('../../.github/workflows/server-release.yml', import.meta.url), 'utf8');
 test('build, distribution and promotion cover the same architectures', () => {
   const architectures = section => [...section.matchAll(/- architecture: (\w+)/g)].map(match => match[1]).sort();
   const [build, distribute, promote] = workflow.split(/\n  (?:distribute|promote):/);
@@ -36,6 +37,12 @@ test('distribution installs locked smoke dependencies before the step that recei
   const credential = distribute.indexOf('GH_TOKEN:');
   assert.ok(install >= 0 && credential > install);
 });
+test('both build workflows use the hosted-runner smoke entry point', () => {
+  for (const build of [workflow, release]) {
+    assert.match(build, /run: bash scripts\/ci\/smoke-container\.sh/);
+    assert.doesNotMatch(build, /scripts\/smoke\/server\/smoke-container\.mjs/);
+  }
+});
 async function simulate(t, env = {}, script = 'promote') {
   const dir = await mkdtemp(join(tmpdir(), 'container-publication-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -63,13 +70,22 @@ esac
 `;
   await writeFile(join(dir, 'docker'), fake, { mode: 0o755 });
   await writeFile(join(dir, 'git'), '#!/bin/sh\nprintf "%s\\trefs/heads/main\\n" "$REMOTE_SHA"\n', { mode: 0o755 });
+  await writeFile(join(dir, 'sysctl'), '#!/bin/sh\n[ -n "$USERNS_RESTRICTION" ] && echo "$USERNS_RESTRICTION"\n', { mode: 0o755 });
+  await writeFile(join(dir, 'sudo'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$COMMAND_LOG"\n', { mode: 0o755 });
   const node = process.execPath;
-  await writeFile(join(dir, 'node'), `#!/bin/sh\nif [ "$1" = scripts/smoke/server/smoke-container.mjs ]; then echo smoke >> "$COMMAND_LOG"; exit 0; fi\nexec "${node}" "$@"\n`, { mode: 0o755 });
+  await writeFile(join(dir, 'node'), `#!/bin/sh
+if [ "$1" = scripts/smoke/server/smoke-container.mjs ]; then
+  echo "smoke $OPENCRAFT_IMAGE $OPENCRAFT_CONTAINER_SMOKE_NO_HANDS_APPARMOR" >> "$COMMAND_LOG"
+  exit "$SMOKE_EXIT"
+fi
+exec "${node}" "$@"
+`, { mode: 0o755 });
   const result = spawnSync('bash', [resolve(`scripts/ci/${script}-container.sh`)], {
     encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`,
       COMMAND_LOG: log, GH_TOKEN: 'test-only', GITHUB_ACTOR: 'test', GITHUB_SHA: sha,
       GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_STEP_SUMMARY: join(dir, 'summary'),
-      REMOTE_SHA: sha, ARCH: 'amd64', ARCHITECTURES: 'amd64 arm64', ...env },
+      REMOTE_SHA: sha, ARCH: 'amd64', ARCHITECTURES: 'amd64 arm64',
+      USERNS_RESTRICTION: '1', SMOKE_EXIT: '0', ...env },
   });
   return { ...result, commands: await readFile(log, 'utf8') };
 }
@@ -102,7 +118,24 @@ test('distribution verifies a fresh registry pull of the private package and run
   const removed = r.commands.indexOf('image rm '), pulled = r.commands.indexOf('pull ');
   assert.ok(r.commands.indexOf('push ') < removed && removed < pulled, 'local copies are removed between push and pull');
   assert.doesNotMatch(r.commands, /logout/, 'the private package is pulled with the CI credential');
-  assert.match(r.commands, /smoke/);
+  assert.deepEqual(r.commands.trim().split('\n').slice(-3), [
+    'sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0',
+    `smoke ghcr.io/opencraft-app/opencraft@${digest} 1`,
+    'sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=1',
+  ]);
+});
+test('distribution restores the host restriction and propagates a smoke failure', async t => {
+  const r = await simulate(t, { SMOKE_EXIT: '23' }, 'distribute');
+  assert.equal(r.status, 23);
+  assert.match(r.commands, /smoke [^\n]+\nsysctl -q -w kernel\.apparmor_restrict_unprivileged_userns=1\n$/);
+});
+test('distribution does not write the host sysctl where it is unavailable or already zero', async t => {
+  for (const restriction of ['', '0']) {
+    const r = await simulate(t, { USERNS_RESTRICTION: restriction }, 'distribute');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.commands, /smoke [^\n]+ 1\n$/);
+    assert.doesNotMatch(r.commands, /sysctl -q -w/);
+  }
 });
 test('a failed registry pull fails closed before smoke', async t => {
   const r = await simulate(t, { FAIL_PULL: '1' }, 'distribute'); assert.notEqual(r.status, 0);

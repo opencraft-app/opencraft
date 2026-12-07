@@ -159,10 +159,31 @@ def gateway_artifacts(services, release):
     return artifacts
 
 
+def hands_seccomp_check(service):
+    profiles = [value.partition('=')[2] for value in service.get('security_opt', [])
+                if value.partition('=')[0] == 'seccomp']
+    if len(profiles) != 1 or not profiles[0] or profiles[0] == 'unconfined':
+        raise ValueError('Hands requires exactly one confined seccomp profile')
+    profile_path = ROOT / profiles[0]  # Matches the Compose --project-directory.
+    try:
+        profile = json.loads(profile_path.read_text())
+    except (OSError, ValueError) as error:
+        raise ValueError('Cannot read Hands seccomp profile: ' + str(profile_path)) from error
+    if not isinstance(profile, dict) or profile.get('defaultAction') != 'SCMP_ACT_ERRNO':
+        raise ValueError('Hands seccomp profile must default to SCMP_ACT_ERRNO')
+    rules = profile.get('syscalls')
+    if not isinstance(rules, list) or not any(
+            isinstance(rule, dict) and rule.get('action') == 'SCMP_ACT_ALLOW' and
+            isinstance(rule.get('names'), list) and 'pivot_root' in rule['names'] and
+            not any(rule.get(key) for key in ('args', 'includes', 'excludes')) for rule in rules):
+        raise ValueError('Hands seccomp profile must allow pivot_root')
+
+
 def validate(config, release):
     services = config['services']
     if set(services) != set(ROLES):
         raise ValueError('Exactly gateway, brain, hands and proxy are required')
+    hands_seccomp_check(services['hands'])
     identity = services['gateway']['user']
     if not re.fullmatch(r'[1-9][0-9]*:[1-9][0-9]*', identity) or any(int(v) > 2147483647 for v in identity.split(':')):
         raise ValueError('Use explicit nonroot numeric UID:GID')

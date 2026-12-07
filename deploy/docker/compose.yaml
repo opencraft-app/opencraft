@@ -201,6 +201,9 @@ services:
     # sandbox helper needs instead of disabling Chromium's sandbox.
     cap_drop: [ALL]
     cap_add: [SYS_ADMIN, SETUID, SETGID, SYS_CHROOT]
+    # Codex's inner Linux sandbox needs pivot_root in its child mount namespace.
+    security_opt:
+      - seccomp=${OPENCRAFT_HANDS_SECCOMP_PROFILE:-./seccomp/hands.json}
     volumes:
       - type: volume
         source: hands-link
