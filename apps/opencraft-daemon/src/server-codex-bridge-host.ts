@@ -159,7 +159,8 @@ export interface ServerCodexBridgeHostOptions {
   readonly desktop?: LocalDesktopService;
   readonly projectlessWorkspaceDirectory?: string;
   readonly allocatePrivateWorkspace?: (key: string) => Promise<string>;
-  readonly authorizePrivateWorkspace?: (input: Record<string, unknown>, receipt?: string) => Promise<void>;
+  readonly authorizePrivateWorkspace?: (input: Record<string, unknown>, receipt?: string,
+    readRetainedCwd?: () => Promise<string | undefined>) => Promise<void>;
   readonly storageOpened?: (outcomes: readonly { name: string; outcome: DatabaseOutcome }[]) => void;
 }
 

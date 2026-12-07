@@ -29,7 +29,12 @@ export function isManagedCodexPath(root: string, value: unknown): value is strin
 }
 
 /** An ordinary explicit cwd cannot claim the managed tree or another allocation. */
-export async function authorizeManagedCodexSelection(root: string, input: Record<string, unknown>, receipt?: string) {
+export async function authorizeManagedCodexSelection(
+  root: string,
+  input: Record<string, unknown>,
+  receipt?: string,
+  readRetainedCwd?: () => Promise<string | undefined>,
+) {
   const cwd = input.cwd,
     roots = input.runtimeWorkspaceRoots;
   if (
@@ -54,15 +59,35 @@ export async function authorizeManagedCodexSelection(root: string, input: Record
     object(config.sandbox_workspace_write).writable_roots,
     config["sandbox_workspace_write.writable_roots"],
   ];
-  const check = async (path: unknown, writable: boolean) => {
+  let retained: Promise<string | undefined> | undefined;
+  const check = async (path: unknown, writable: boolean, selectedCwd = cwd, selectedRoots = roots) => {
     if (typeof path !== "string" || path === receipt) return;
     const overlaps = (value: string) => within(root, value) || (writable && within(value, root));
     const absolute = resolve(path);
-    if (overlaps(absolute) || overlaps(await realpath(path).catch(() => absolute)))
-      throw Error("Managed Codex workspaces can only be selected by the allocation owner");
+    if (!overlaps(absolute) && !overlaps(await realpath(path).catch(() => absolute))) return;
+    // Resolve retained custody only for an exact leaf, never for aliases or
+    // ancestors. If explicitly supplied, the runtime roots must be that leaf.
+    if (
+      receipt === undefined &&
+      isManagedCodexPath(root, path) &&
+      (selectedCwd == null || selectedCwd === path) &&
+      (selectedRoots == null ||
+        (Array.isArray(selectedRoots) && selectedRoots.length === 1 && selectedRoots[0] === path)) &&
+      readRetainedCwd &&
+      path === (await (retained ??= readRetainedCwd()))
+    )
+      return;
+    throw Error("Managed Codex workspaces can only be selected by the allocation owner");
   };
   await check(cwd, false);
   for (const paths of writeRootLists) if (Array.isArray(paths)) for (const path of paths) await check(path, true);
+  if (Array.isArray(input.environments))
+    for (const value of input.environments) {
+      const environment = object(value),
+        envRoots = environment.runtimeWorkspaceRoots;
+      await check(environment.cwd, false, environment.cwd, envRoots);
+      if (Array.isArray(envRoots)) for (const path of envRoots) await check(path, true, environment.cwd, envRoots);
+    }
 }
 
 function isPrivateOwnerEntry(info: Stats, mode: number) {

@@ -258,9 +258,10 @@ child there.
 Linux requires `SETFCAP` for parent UID 0 mapping in this mode. If deployment
 policy permits that capability, add it to the opted-in root Hands only and
 retain the shipped seccomp profile. The default composition does not add it.
-Existing workspaces and explicit project paths are not moved or changed. The new
-mount and its allocated leaves cannot be selected as caller-supplied working or
-writable roots. The private directory mode protects against non-root OS
+Existing workspaces and explicit project paths are not moved or changed. An
+authorized thread operation can reuse its stored managed leaf, but cannot select
+the mount or another allocation. For these deployments, select the source thread
+by ID when resuming or forking. The private directory mode protects against non-root OS
 identities. It does not add per-Actor read isolation to the built-in Codex
 profiles on a shared root executor.
 On an opted-in host, `automation create-new --empty-workspace` lets each

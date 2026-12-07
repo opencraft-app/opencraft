@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
+import { authorizeManagedCodexSelection } from '../../apps/headless-server/src/managed-codex-workspaces.js';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { build } from 'esbuild';
 import { BridgeHost } from '../../apps/agent-bridge-host/src/host.js';
@@ -578,7 +579,12 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
   const toolReplies: any[] = [], hostToolCalls: any[] = [];
   let startDynamicTools: any;
   const allocatedKeys: string[] = [], nativeStartCwds: { cwd: string; runtimeWorkspaceRoots?: string[] }[] = [];
-  const allocatedCwd = join(root, 'root-hands-managed');
+  const managedRoot = join(root, 'root-hands-managed');
+  const allocatedCwd = join(managedRoot, 'thread-' + 'a'.repeat(64)), managedAlias = join(root, 'managed-alias');
+  await mkdir(allocatedCwd, { recursive: true });
+  await symlink(allocatedCwd, managedAlias);
+  const authorizePrivateWorkspace = (input: Record<string, unknown>, receipt?: string, readRetainedCwd?: () => Promise<string | undefined>) =>
+    authorizeManagedCodexSelection(managedRoot, input, receipt, readRetainedCwd);
   let failWorkspaceAllocation = false;
   const creationTools = () => [{ type: 'function', name: 'host_declared', description: 'Host tool', inputSchema: { type: 'object' } }];
   const nativeTool = (context: any, tool: any, args: unknown) => tool.name === 'host_tool'
@@ -751,7 +757,7 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
       async admit(threadId,inputId){return {serverId:'server',threadId,execution:{inputId,executionId:inputId}};},
       sign:scope=>'signed:'+scope.execution!.inputId,...(initial?{async prepareSessionMcp(){return {configuration:{url:'http://127.0.0.1:1/mcp',http_headers:{Authorization:'Bearer platform-mcp'}}};}}:{}),sessionMcp:async()=>({url:'http://127.0.0.1:1/mcp',http_headers:{Authorization:'Bearer platform-mcp'}}),started:()=>{serverStarted++;},rejectedBeforeStart:()=>{serverReset++;},
     }, {
-      admissionPaused: () => paused, nativeTool, creationTools,
+      admissionPaused: () => paused, nativeTool, creationTools, authorizePrivateWorkspace,
       ...(git ? { executionGit: {
         async prepare(nativeThreadId, inputId, context) {
           const actor = context.executionPrincipal?.subject;
@@ -767,7 +773,7 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
         },
         notification(method, params) { gitEvents.push([method, params.threadId, params.turnId]); },
       } } : {}),
-    }):new CodexProviderBridge(legacy,options,{admissionPaused:()=>paused,nativeTool,creationTools,
+    }):new CodexProviderBridge(legacy,options,{admissionPaused:()=>paused,nativeTool,creationTools,authorizePrivateWorkspace,
       get readNativeHistory() {
         if (!refuseHistory) return undefined;
         return async (method, params) => {
@@ -827,6 +833,14 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
   const created = await request('thread/start', { cwd: root, approvalPolicy: 'never', sandbox: 'read-only', agentBridge: { threadId: 'bridge:codex:public-new', clientRequestId: 'create' },
     dynamicTools: [{ type: 'function', name: 'client_declared', description: 'Client tool', inputSchema: { type: 'object' } }, { type: 'function', name: 'host_declared', description: 'Shadowed', inputSchema: { type: 'object' } }] }, cli ? undefined : verifiedSender);
   assert.equal(created.thread.id, 'bridge:codex:public-new');
+  if (cli === true) {
+    for (const params of [{ cwd: managedRoot }, { cwd: allocatedCwd }, { cwd: managedAlias },
+      { cwd: root, runtimeWorkspaceRoots: [allocatedCwd] }]) {
+      await assert.rejects(request('thread/start', params), { code: -32602 });
+    }
+    assert.equal(nativeStartCwds.length, 1);
+    assert.equal(forwarded.some(f => f.method === 'thread/start'), false);
+  }
   if (!cli) {
     const threadId = created.thread.id;
     // A renderer that negotiated with the previous Gateway can still read

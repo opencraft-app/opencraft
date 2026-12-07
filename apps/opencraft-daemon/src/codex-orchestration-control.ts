@@ -58,7 +58,8 @@ export class CodexOrchestrationControl {
     if(orchestrationRoot && object(await this.port.request('opencraft/orchestration/private-capability',{})).version!==1)throw new OrchestrationControlError(503,'Engine Host cannot defer private Thread publication');
     const fingerprint=createHash('sha256').update(JSON.stringify(settings)).digest('hex');
     let result:Record<string,unknown>;
-    const creationContext = {sender:null,threadCreator:context.threadCreator};
+    const creationContext = {sender:null,threadCreator:context.threadCreator,orchestrationCanAdmit:admit,
+      ...(!orchestrationRoot && !orchestrationCrossDriver && threadId ? {managedCodexSourceThreadId:threadId} : {})};
     try{result=object(await this.port.request('thread/start',{...start,...(orchestrationRoot?{__opencraftDeferPublication:true}:{}),__opencraftOrchestrationOperation:operationId,...(orchestrationRoot||orchestrationCrossDriver?{}:{__opencraftOrchestrationSourceThreadId:orchestrationSourceThreadId??threadId}),__opencraftOrchestrationFingerprint:fingerprint,...(orchestrationHostIncarnation?{__opencraftOrchestrationIncarnation:orchestrationHostIncarnation}:{})},admit,creationContext));}
     catch(error){if(object(object(error).data).orchestrationRejected===true)return {rejected:{status:Number(object(error).code)||503}};throw error;}
     const thread=object(result.thread),childId=text(thread.id);

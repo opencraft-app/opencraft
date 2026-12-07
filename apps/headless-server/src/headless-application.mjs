@@ -425,8 +425,8 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   const fileSystem = options.fileSystemOwner ? createHostFileSystem(options.fileSystemOwner) : null;
   const allocatePrivateWorkspace = options.managedCodexRoot === undefined ? undefined : key =>
     fileSystem.allocateCodexWorkspace(options.managedCodexRoot, createHash('sha256').update(key).digest('hex'));
-  const authorizePrivateWorkspace = options.managedCodexRoot === undefined ? undefined : (input, receipt) =>
-    authorizeManagedCodexSelection(options.managedCodexRoot, input, receipt);
+  const authorizePrivateWorkspace = options.managedCodexRoot === undefined ? undefined : (input, receipt, readRetainedCwd) =>
+    authorizeManagedCodexSelection(options.managedCodexRoot, input, receipt, readRetainedCwd);
   let personalAssistantHost;
   const capabilities = new SessionCapabilities();
   let capabilitiesReadyResolve;

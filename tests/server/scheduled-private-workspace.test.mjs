@@ -155,6 +155,8 @@ test("caller-selected cwd, aliases and writable roots cannot claim the dedicated
     { cwd: retained, runtimeWorkspaceRoots: [managed] },
     { cwd: retained, runtimeWorkspaceRoots: [directory] },
     { cwd: retained, sandboxPolicy: { writableRoots: [alias] } },
+    { cwd: retained, environments: [{ cwd }] },
+    { cwd: retained, environments: [{ cwd: retained, runtimeWorkspaceRoots: [cwd] }] },
     { cwd: retained, config: { "sandbox_workspace_write.writable_roots": [directory] } },
     { cwd: retained, config: { sandbox_workspace_write: { writable_roots: [cwd] } } },
   ]) {
@@ -173,4 +175,23 @@ test("caller-selected cwd, aliases and writable roots cannot claim the dedicated
     /allocation owner/u,
   );
   await authorizeManagedCodexSelection(managed, { cwd, runtimeWorkspaceRoots: [cwd] }, cwd);
+  let observations = 0;
+  const readRetained = async () => {
+    observations++;
+    return cwd;
+  };
+  await authorizeManagedCodexSelection(managed, { cwd: retained }, undefined, readRetained);
+  assert.equal(observations, 0);
+  await authorizeManagedCodexSelection(managed, { cwd, runtimeWorkspaceRoots: [cwd] }, undefined, readRetained);
+  assert.equal(observations, 1);
+  for (const payload of [
+    { cwd: alias },
+    { cwd: join(managed, "thread-" + "c".repeat(64)) },
+    { cwd, runtimeWorkspaceRoots: [cwd, retained] },
+  ]) {
+    await assert.rejects(
+      authorizeManagedCodexSelection(managed, payload, undefined, readRetained),
+      /allocation owner/u,
+    );
+  }
 });

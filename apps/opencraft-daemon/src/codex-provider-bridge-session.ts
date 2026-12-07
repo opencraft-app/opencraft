@@ -260,7 +260,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       /** A new private directory for a Thread created without a workspace ("temporary workspace"). */
       projectlessWorkspace?: () => Promise<string>;
       allocatePrivateWorkspace?: (key: string) => Promise<string>;
-      authorizePrivateWorkspace?: (input: Record<string, unknown>, receipt?: string) => Promise<void>;
+      authorizePrivateWorkspace?: (input: Record<string, unknown>, receipt?: string,
+        readRetainedCwd?: () => Promise<string | undefined>) => Promise<void>;
       /** Create every new Thread through the bridge, also for clients that do not ask for it. Off by default. */
       newThreads?: boolean;
       /** A request-scoped owner may drive event pulls itself. */
@@ -1178,17 +1179,36 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     )
       p = { ...p, agentBridge: { threadId: randomUUID(), clientRequestId: `implicit:${randomUUID()}` } };
     if (!client) throw Error("Logical client identity required");
-    // A stored managed cwd is selected by the Thread owner. A caller cannot
-    // select the root, another leaf, or a managed writable-root override.
-    if (method && this.policy.authorizePrivateWorkspace &&
-        ["thread/start", "thread/fork", "thread/resume", "thread/settings/update", "turn/start", "turn/steer", "thread/queue/add", "command/exec", "process/spawn"].includes(method)) {
-      try { await this.policy.authorizePrivateWorkspace(p, method === "thread/start" ? context.managedCodexWorkspace : undefined); }
-      catch {
-        if (frame.id !== undefined) this.emit({ id: frame.id, error: { code: -32602, message: "Managed Codex workspace selection rejected" } }, client);
-        return;
-      }
-      context.resourceOwner?.assertCurrent();
+    const authorizeWorkspace = this.policy.authorizePrivateWorkspace;
+    const retainedOrchestrationAdmission = authorizeWorkspace && context.managedCodexSourceThreadId
+      ? context.orchestrationCanAdmit : undefined;
+    const rejectWorkspace = () => {
+      if (frame.id !== undefined) this.emit({ id: frame.id, error: { code: -32602,
+        message: "Managed Codex workspace selection rejected", data: { submissionOutcome: "rejected",
+          ...(context.managedCodexSourceThreadId ? { orchestrationRejected: true } : {}) } } }, client);
+    };
+    // Files or embedded history can select a different source than the admitted Thread ID.
+    if (authorizeWorkspace && method === "thread/fork" &&
+        ((p.path != null && p.path !== "") || p.history != null)) {
+      rejectWorkspace();
+      return;
     }
+    const checkWorkspace = async (sourceThreadId?: string) => {
+      if (!authorizeWorkspace) return true;
+      const readRetainedCwd = sourceThreadId && this.gateway.owns(sourceThreadId) ? async () => {
+        const metadata = object(await this.gateway.observe(sourceThreadId, { view: "thread", includeTurns: false }));
+        const cwd = object(metadata.thread).cwd;
+        return typeof cwd === "string" ? cwd : undefined;
+      } : undefined;
+      try {
+        await authorizeWorkspace(p, method === "thread/start" ? context.managedCodexWorkspace : undefined, readRetainedCwd);
+        if (retainedOrchestrationAdmission && !retainedOrchestrationAdmission()) throw Error("Orchestration delegation was revoked");
+      } catch { rejectWorkspace(); return false; }
+      context.resourceOwner?.assertCurrent();
+      return true;
+    };
+    if (authorizeWorkspace && method && ["thread/start", "command/exec", "process/spawn"].includes(method) &&
+        !await checkWorkspace(method === "thread/start" ? context.managedCodexSourceThreadId : undefined)) return;
     if (method === "initialize") {
       this.revokeClient(client);
       this.clients.set(client, {
@@ -1283,6 +1303,16 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       return this.legacy.sendWithContext ? this.legacy.sendWithContext(raw, context) : this.legacy.send(raw);
     }
     if (!optIn && method !== undefined) await this.prepareRoute(method, threadId, p.watch);
+    const bridged = !optIn && this.gateway.owns(threadId);
+    if (authorizeWorkspace && method === "thread/resume" && !bridged && p.history != null) {
+      rejectWorkspace();
+      return;
+    }
+    // Owned resumes keep the stored cwd and drop all workspace overrides. Other
+    // requests can reuse the exact leaf from the admitted Thread's stored header.
+    if (authorizeWorkspace && method &&
+        (["thread/fork", "thread/settings/update", "turn/start", "turn/steer", "thread/queue/add"].includes(method) ||
+          (method === "thread/resume" && !bridged)) && !await checkWorkspace(bridged ? threadId : undefined)) return;
     // Maintenance pauses new work on bridge threads exactly as on legacy ones;
     // steering, reads and approvals of admitted work continue.
     const admission = (optIn || this.gateway.owns(threadId)) && isCodexAdmission(method, p);
@@ -1318,8 +1348,12 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         throw Error("Bridge thread has no retained owner; native fallback refused");
       if (typeof method === "string" && frame.id !== undefined)
         this.pending.set(JSON.stringify([client, frame.id]), { method, client, params: p });
-      if (this.legacy.sendWithContext) return this.legacy.sendWithContext(raw, context);
-      return this.legacy.send(raw);
+      // Resume coordinators may echo a rollout path from metadata. Keep the
+      // authorized Thread ID as the sole source on opt-in fallback routes.
+      const outgoing = authorizeWorkspace && method === "thread/resume"
+        ? JSON.stringify({ ...frame, params: { ...p, path: null } }) : raw;
+      if (this.legacy.sendWithContext) return this.legacy.sendWithContext(outgoing, context);
+      return this.legacy.send(outgoing);
     }
     if (method === undefined) throw Error("Bridge request method required");
     const identity = this.clients.get(client);
@@ -1441,10 +1475,12 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         // its own project catalog and receives the resolved workspace instead.
         if (context.serverProjectId !== undefined && native.projectId === context.serverProjectId) delete native.projectId;
         try {
-          result = await command("session/create", {
+          result = await this.gateway.command(threadId, commandId, "session/create", {
             native,
             ...(creationEnvironment?.delivery ? { environmentLaunch: creationEnvironment.delivery, environmentLaunchRequired: true } : {}),
-          });
+          }, retainedOrchestrationAdmission ? () => {
+            if (!retainedOrchestrationAdmission()) throw Object.assign(Error("Orchestration delegation was revoked"), { kind: "explicit-reject" });
+          } : undefined);
           const createdNative = this.gateway.nativeThread(threadId);
           if (creationEnvironment?.bind && createdNative) await creationEnvironment.bind(threadId, createdNative);
           void Promise.resolve(creationEnvironment?.settle("launched")).catch(() => {});
