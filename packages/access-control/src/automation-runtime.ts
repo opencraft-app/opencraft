@@ -3,7 +3,7 @@ import type { ActorContext } from '@opencraft/identity-core/actors';
 import type { BoundedThreadDelegation } from './orchestration-authority.js';
 import type { AutomationAuthorityProjection, AutomationCaller, AutomationGrant, AutomationGrantScope } from './automation-ledger.js';
 import type { AutomationInput, AutomationOperation, AutomationResult } from './orchestration-runtime-contract.js';
-import { parseNewConversationTarget, AutomationError, automationOccurrence, importedOccurrence, automationRecord, automationText, automationFields, parseAutomationSchedule, parseAutomationTarget, parseExistingConversationTarget, parseScriptAutomationTarget, type Automation, type AutomationRun } from './automation.js';
+import { parseNewConversationTarget, AutomationError, automationOccurrence, importedOccurrence, automationRecord, automationText, automationFields, parseAutomationSchedule, parseAutomationTarget, parseExistingConversationTarget, parseScriptAutomationTarget, scheduledModesWithin, type Automation, type AutomationRun } from './automation.js';
 export { AutomationError };
 
 export interface AutomationStorage {
@@ -127,8 +127,18 @@ export class ProjectAutomations {
       }
       if (target.kind === 'script' && this.execution.authorizeScript)
         scope = await this.execution.authorizeScript(target, caller.context);
-      else if (serverId !== undefined && target.kind === 'new-conversation' && this.execution.authorizeNew)
+      else if (serverId !== undefined && target.kind === 'new-conversation' && this.execution.authorizeNew) {
+        if (caller.authorityId) {
+          const mode = caller.sourcePermissionMode;
+          if (!mode) throw new AutomationError('automation_permission_inspection_unavailable', 503);
+          // Resolve the default only for a fresh create. Replaying the request
+          // must not create a different grant if the conversation mode changed.
+          if (automationRecord(body.target).initialPermissionMode === undefined) target.initialPermissionMode = mode;
+          if (!scheduledModesWithin(mode).includes(target.initialPermissionMode ?? 'read-only'))
+            throw new AutomationError('automation_permission_exceeds_source', 403);
+        }
         scope = await this.execution.authorizeNew(serverId, target, caller.context, assertCurrent, caller.execution?.spaceId);
+      }
       else if (serverId !== undefined && target.kind === 'existing-conversation' && this.execution.authorizeExisting)
         scope = await this.execution.authorizeExisting(serverId, target, caller.context, assertCurrent);
       else throw new AutomationError('unsupported_capability', 409);

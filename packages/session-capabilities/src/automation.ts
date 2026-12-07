@@ -1,7 +1,8 @@
-import type {
-  AutomationCommand,
-  AutomationSchedule,
-  ConversationRef,
+import {
+  isConversationInitialPermissionMode,
+  type AutomationCommand,
+  type AutomationSchedule,
+  type ConversationRef,
 } from "@opencraft/appserver-protocol/collaboration";
 import type { CapabilitySession, CapabilityTool, SessionCapabilityProvider } from "./index.js";
 
@@ -34,13 +35,12 @@ const tool = (
 ) =>
   ({
     name: "automation_" + suffix,
-    // This is the transport's native approval hint. The connector's one-shot
-    // Host approval still owns every write, including non-Codex calls.
+    // The Host still enforces domain authorization on every call.
     approval: "preauthorized",
     description:
       description +
       (Object.hasOwn(properties, "key")
-        ? " Requires one-time Human approval. Use a distinct key per operation and reuse the exact request and key after an uncertain response."
+        ? " Use a distinct key per operation and reuse the exact request and key after an uncertain response."
         : ""),
     inputSchema: { type: "object", properties, required, additionalProperties: false },
   }) satisfies CapabilityTool;
@@ -48,12 +48,13 @@ const tool = (
 export const AUTOMATION_SESSION_TOOLS = [
   tool(
     "create_new",
-    'Schedule a fresh OpenCraft conversation when the person asks for daily, weekly, timed, or reminder work (每天、每周、定时、提醒). For every morning at 9 Beijing time, use {"prompt":"Summarize recent changes","schedule":{"cron":"0 9 * * *","timezone":"Asia/Shanghai"},"key":"daily-summary-unique"}. Uses the current directory unless a workspace path or project is given. Each run opens a read-only Codex conversation in the originating space.',
+    'Schedule a fresh OpenCraft conversation when the person asks for daily, weekly, timed, or reminder work (每天、每周、定时、提醒). For every morning at 9 Beijing time, use {"prompt":"Summarize recent changes","schedule":{"cron":"0 9 * * *","timezone":"Asia/Shanghai"},"key":"daily-summary-unique"}. Uses the current directory unless a workspace path or project is given. Each run opens a Codex conversation in the originating space. It inherits the source conversation’s current permission mode at creation unless you specify a lower initialPermissionMode.',
     {
       prompt: string,
       schedule: scheduleSchema,
       cwd: string,
       projectId: string,
+      initialPermissionMode: { enum: ["read-only", "accept-edits", "full"] },
       ...key,
     },
     ["prompt", "schedule", "key"],
@@ -103,15 +104,6 @@ export const AUTOMATION_SESSION_TOOLS = [
   tool("delete", "Delete a scheduled task so it cannot run again.", { ...id, ...key }, ["id", "key"]),
 ] as const;
 
-/** Leave time for the existing 60-second Host consent queue and the command. */
-export function automationApprovalBudget(name: string): number | undefined {
-  return AUTOMATION_SESSION_TOOLS.some(
-    (tool) => tool.name === name && Object.hasOwn(tool.inputSchema.properties, "key"),
-  )
-    ? 75_000
-    : undefined;
-}
-
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("invalid_automation_arguments");
   return value as Record<string, unknown>;
@@ -146,12 +138,6 @@ interface AutomationSessionCommands {
   enabled(actorId?: string): boolean;
   refresh?(session: CapabilitySession): Promise<void>;
   destination(session: CapabilitySession): Promise<{ serverId: string; cwd: string | null }>;
-  approve(
-    session: CapabilitySession,
-    tool: CapabilityTool,
-    request: AutomationCommand,
-    signal: AbortSignal,
-  ): Promise<boolean>;
   execute(session: CapabilitySession, request: AutomationCommand, signal: AbortSignal): Promise<unknown>;
 }
 
@@ -168,6 +154,9 @@ async function requestFor(
   };
   switch (name) {
     case "automation_create_new": {
+      const { initialPermissionMode } = input;
+      if (initialPermissionMode !== undefined && !isConversationInitialPermissionMode(initialPermissionMode))
+        throw Error("invalid_automation_permission_mode");
       const resolved = await destination();
       const project = projectId === undefined ? undefined : text(projectId);
       const cwd = input.cwd === undefined ? (project ? undefined : (resolved.cwd ?? undefined)) : text(input.cwd, 4096);
@@ -182,7 +171,7 @@ async function requestFor(
             prompt: text(input.prompt, 16384),
             ...(project ? { projectId: project } : {}),
             ...(cwd ? { cwd } : {}),
-            initialPermissionMode: "read-only",
+            ...(initialPermissionMode === undefined ? {} : { initialPermissionMode }),
           },
           schedule: schedule(input.schedule),
         },
@@ -256,9 +245,6 @@ export function createAutomationCapability(commands: AutomationSessionCommands):
         const code = (error as Error).message;
         return { error: /^automation_|^invalid_automation_/u.test(code) ? code : "automation_destination_unavailable" };
       }
-      signal.throwIfAborted();
-      if ("idempotencyKey" in request && !(await commands.approve(session, tool, request, signal)))
-        return { error: "automation_approval_denied" };
       signal.throwIfAborted();
       if (!commands.enabled(session.context.actor.id)) return { error: "automation_connector_disabled" };
       try {

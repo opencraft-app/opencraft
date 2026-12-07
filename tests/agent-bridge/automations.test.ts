@@ -945,7 +945,7 @@ test('a recovered new conversation receives the first input once, even if enqueu
   assert.deepEqual(await runs(), [completed]);
 });
 
-test('the automation connector schedules fresh conversations under the approving Human and source space', async t => {
+test('the automation connector writes without approval and schedules fresh conversations under the current Human and source space', async t => {
   const { Collaboration } = await import('../../packages/access-control/src/collaboration');
   const { ThreadOrchestrationBroker } = await import('../../packages/access-control/src/thread-orchestration-broker');
   const { conversationCreationReceiptMethods } = await import('../../packages/storage-node/src/server/conversation-creation-receipts');
@@ -969,8 +969,9 @@ test('the automation connector schedules fresh conversations under the approving
   const worker = new OrchestrationRuntimeWorker(join(root, 'opencraft-server.sqlite'));
   await worker.start();
   const serverId = 'server';
-  const sourceSpaces = new Map([['author-thread', 'author-space'], ['other-thread', 'other-space']]);
+  const sourceSpaces = new Map([['author-thread', 'author-space'], ['other-thread', 'author-space'], ['limited-thread', 'author-space']]);
   const allocated: string[] = [];
+  const profiles: unknown[] = [];
   let placeInWrongSpace = false;
   const delivered: { threadId: string; id: string; text: string }[] = [];
   const receipt = (id: string) => {
@@ -984,11 +985,11 @@ test('the automation connector schedules fresh conversations under the approving
     directory: () => ({ instanceId: 'test', servers: [{ serverId, label: 'Codex', engine: 'codex', connectionState: 'ready',
       capabilities: { metadata: true, read: true, boundedRead: true, queue: true, steer: true, create: true } }] }),
     async prepareScheduledCreation(target) {
-      assert.equal(target.initialPermissionMode, 'read-only');
-      return { cwd: root, permissions: ':read-only' };
+      assert.ok(target.initialPermissionMode === 'full' || target.initialPermissionMode === 'read-only');
+      return { cwd: root, permissions: target.initialPermissionMode === 'full' ? ':danger-full-access' : ':read-only' };
     },
     async allocateScheduledConversation(serverId, settings, context, authorize) {
-      assert.equal(settings.permissions, ':read-only');
+      profiles.push(settings.permissions);
       assert.equal(settings.collaborationSpaceId, 'author-space');
       assert.equal(context.actorContext?.actorId, author.actorId);
       await authorize();
@@ -1011,7 +1012,7 @@ test('the automation connector schedules fresh conversations under the approving
     {} as ConstructorParameters<typeof ThreadOrchestrationBroker>[1], Date.now, worker);
   broker.scheduledSpaces = {
     source: (_context, { threadId }) => sourceSpaces.get(threadId),
-    allows: (context, spaceId) => context.actorId === author.actorId ? spaceId === 'author-space' : spaceId === 'other-space',
+    allows: (_context, spaceId) => spaceId === 'author-space',
     placed: (context, { threadId }, spaceId) => context.actorId === author.actorId && sourceSpaces.get(threadId) === spaceId,
   };
   const scheduler = createProjectAutomations(worker, broker, collaboration, undefined);
@@ -1020,6 +1021,7 @@ test('the automation connector schedules fresh conversations under the approving
     new ActorAccess(actors, { authenticateHuman: () => null, administrator: () => false }), { host: serverId }, capabilities);
   connectors.attachAutomation();
   const live = new Map<string, string>();
+  let authorMode: 'read-only' | 'full' = 'full';
   capabilities.resolveContext(async session => {
     if (!session.execution) return { host: { id: 'host', engine: 'codex' } };
     const { context, directHuman } = await collaboration.executionContext(session.threadId, session.execution);
@@ -1030,17 +1032,16 @@ test('the automation connector schedules fresh conversations under the approving
   const source = async (session: import('@opencraft/session-capabilities').CapabilitySession) => {
     const { context, directHuman, turnId } = await collaboration.executionContext(session.threadId, session.execution!);
     if (!directHuman || session.context?.actor?.id !== context.actorId ||
-        !turnId || turnId !== live.get(session.threadId)) throw Error('Automation source ended');
+        !turnId || turnId !== live.get(session.threadId) || !connectors.prepareAutomation(context, session)) throw Error('Automation source ended');
     return context;
   };
   capabilities.register(createAutomationCapability({
     enabled: actorId => connectors.automationEnabled(actorId),
     destination: async () => ({ serverId, cwd: root }),
-    approve: async (s, tool, request, signal) => connectors.approveAutomation(await source(s), s,
-      { tool: tool.name, description: tool.description, arguments: request.arguments }, signal),
     execute: async (s, request, signal) => {
       await source(s);
-      return broker.conversationAutomation(s, request, () => signal.throwIfAborted());
+      const mode = s.threadId === 'limited-thread' ? 'read-only' : authorMode;
+      return broker.conversationAutomation(s, request, () => signal.throwIfAborted(), mode);
     },
   }));
   const mcp = new SessionCapabilityMcp(capabilities, randomBytes(32));
@@ -1097,36 +1098,24 @@ test('the automation connector schedules fresh conversations under the approving
   const state = (actor = author) => connectors.dispatch(actor, 'host', 'state', {}) as Promise<{
     approvals: { id: string; argumentsPreview: string }[];
   }>;
-  const approval = async (actor = author) => {
-    for (let i = 0; i < 100; i++) {
-      const pending = (await state(actor)).approvals[0];
-      if (pending) return pending;
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
-    assert.fail('No one-time connector approval');
-  };
-  const respond = (actor: typeof author, id: string, allow: boolean) =>
-    connectors.dispatch(actor, 'host', 'approval', { id, allow });
-  const denied = main.call('create_new', daily);
-  const deniedApproval = await approval();
-  assert.match(deniedApproval.argumentsPreview, /Asia\/Shanghai/u);
-  assert.deepEqual((await main.call('list')).value.items, []);
-  await assert.rejects(respond(other, deniedApproval.id, true));
-  await respond(author, deniedApproval.id, false);
-  assert.deepEqual(await denied, { isError: true, value: { error: 'automation_approval_denied' } });
-
-  async function write(session: typeof main, tool: string, args: Record<string, unknown>, actor = author) {
-    const request = session.call(tool, args);
-    await respond(actor, (await approval(actor)).id, true);
-    return request;
-  }
-  const task = (await write(main, 'create_new', daily)).value as Automation;
+  // No approval response is sent for any write, including replays.
+  const { isError, value: task } = await main.call('create_new', daily) as { isError: boolean; value: Automation };
+  assert.equal(isError, false);
   assert.equal(task.creatorActorId, author.actorId);
   assert.equal(task.spaceId, 'author-space');
+  assert.equal(task.target.kind, 'new-conversation');
+  assert.equal(task.target.initialPermissionMode, 'full');
+  assert.equal(task.permissionProfile, ':danger-full-access');
   assert.equal((await main.call('show', { id: task.id })).value.grantId, task.grantId);
   assert.deepEqual((await secondary.call('list')).value.items, []);
   assert.equal((await secondary.call('show', { id: task.id })).value.error, 'automation_unavailable');
-  assert.equal((await write(secondary, 'delete', { id: task.id, key: 'other-delete' }, other)).value.error, 'automation_unavailable');
+  assert.equal((await secondary.call('delete', { id: task.id, key: 'other-delete' })).value.error, 'automation_unavailable');
+  const limited = await open(author, 'limited-thread', 'limited');
+  assert.deepEqual(await limited.call('create_new', { ...daily, initialPermissionMode: 'full', key: 'exceeds-source' }),
+    { isError: true, value: { error: 'automation_permission_exceeds_source' } });
+  assert.deepEqual((await limited.call('list')).value.items, []);
+  assert.deepEqual(await limited.call('run_now', { id: task.id, key: 'limited-run' }),
+    { isError: true, value: { error: 'automation_unavailable' } });
   const generated = await open(author, 'author-thread', 'system', true);
   assert.equal((await generated.call('create_new', daily)).isError, true);
   assert.deepEqual((await state()).approvals, []);
@@ -1134,16 +1123,28 @@ test('the automation connector schedules fresh conversations under the approving
   await assert.rejects(main.client.listTools());
 
   const later = await open(author, 'author-thread', 'later');
-  assert.equal((await write(later, 'create_new', daily)).value.id, task.id);
-  assert.equal((await write(later, 'pause', { id: task.id, key: 'pause' })).value.enabled, false);
-  assert.equal((await write(later, 'resume', { id: task.id, key: 'resume' })).value.enabled, true);
+  assert.deepEqual(await later.call('create_new', daily), { isError: false, value: task });
+  assert.deepEqual(await later.call('create_new', { ...daily, prompt: 'A different prompt' }),
+    { isError: true, value: { error: 'automation_idempotency_conflict' } });
+  assert.equal((await later.call('pause', { id: task.id, key: 'pause' })).value.enabled, false);
+  assert.equal((await later.call('resume', { id: task.id, key: 'resume' })).value.enabled, true);
   const { revision } = (await later.call('show', { id: task.id })).value;
-  const changed = (await write(later, 'edit', { id: task.id, revision, prompt: 'Summarize the changes', key: 'edit' })).value;
+  const changed = (await later.call('edit', { id: task.id, revision, prompt: 'Summarize the changes', key: 'edit' })).value;
   assert.equal(changed.id, task.id);
   assert.notEqual(changed.grantId, task.grantId);
-  assert.equal((await write(later, 'run_now', { id: task.id, key: 'manual' })).isError, false);
+  assert.equal((await later.call('run_now', { id: task.id, key: 'manual' })).isError, false);
+  authorMode = 'read-only';
+  assert.deepEqual(await later.call('create_new', daily),
+    { isError: true, value: { error: 'automation_unavailable' } });
+  assert.deepEqual(await later.call('run_now', { id: task.id, key: 'manual' }),
+    { isError: true, value: { error: 'automation_unavailable' } });
+  authorMode = 'full';
   const at = new Date(Date.now() + 2_000).toISOString();
-  const once = (await write(later, 'create_new', { prompt: 'Read at the due time', schedule: { at }, key: 'once' })).value;
+  const once = (await later.call('create_new', {
+    prompt: 'Read at the due time', schedule: { at }, initialPermissionMode: 'read-only', key: 'once',
+  })).value;
+  assert.equal(once.target.initialPermissionMode, 'read-only');
+  assert.equal(once.permissionProfile, ':read-only');
   const completed = async (id: string) => {
     for (let attempt = 0; attempt < 150; attempt++) {
       await scheduler.tick(); await collaboration.pump();
@@ -1171,17 +1172,23 @@ test('the automation connector schedules fresh conversations under the approving
   }
   assert.ok(second, 'at occurrence still completes after employee run-now');
   assert.match(first.occurrenceId, /^manual-/u);
+  assert.equal(first.initialPermissionMode, 'full');
+  assert.equal(second.initialPermissionMode, 'read-only');
+  const grant = await worker.automation('runGrant', { key: first.key }, Date.now());
+  assert.equal(grant.target.kind, 'new-conversation');
+  assert.equal(grant.target.initialPermissionMode, 'full');
+  assert.equal(JSON.parse(grant.permissionSnapshot).permissions, ':danger-full-access');
   assert.equal(second.occurrenceId, 'utc-' + Date.parse(at));
   assert.notEqual(first.result.threadId, second.result.threadId);
   assert.equal(first.result.targetTurnId, receipt(first.result.requestId).targetTurnId);
   assert.equal(second.result.targetTurnId, receipt(second.result.requestId).targetTurnId);
   assert.deepEqual(delivered.map(row => row.text.split('\n').at(-1)), ['Summarize the changes', 'Read at the due time', 'Read at the due time']);
-  assert.equal((await write(later, 'delete', { id: task.id, key: 'delete' })).isError, false);
+  assert.equal((await later.call('delete', { id: task.id, key: 'delete' })).isError, false);
   assert.deepEqual((await later.call('list')).value.items.map((value: Automation) => value.id), [once.id]);
 
   placeInWrongSpace = true;
-  const misplaced = (await write(later, 'create_new', { ...daily, key: 'misplaced' })).value;
-  await write(later, 'run_now', { id: misplaced.id, key: 'manual-misplaced' });
+  const misplaced = (await later.call('create_new', { ...daily, key: 'misplaced' })).value;
+  await later.call('run_now', { id: misplaced.id, key: 'manual-misplaced' });
   let mismatch;
   for (let i = 0; i < 100; i++) {
     await scheduler.tick(); await collaboration.pump();
@@ -1193,13 +1200,16 @@ test('the automation connector schedules fresh conversations under the approving
   assert.equal(mismatch.result.reason, 'automation_resource_denied');
   assert.equal(delivered.length, 3, 'nothing is delivered in the wrong space');
   assert.equal(allocated.length, 4, 'the denied placement does not create or resume a second run');
+  assert.deepEqual(profiles, [':danger-full-access', ':read-only', ':read-only', ':danger-full-access']);
 
-  const awaiting = later.call('pause', { id: once.id, key: 'disabled' });
-  await approval();
   await connectors.dispatch(author, 'host', 'connectors/managed/setEnabled', {
     id: 'opencraft.automation', enabled: false, revision: 0,
   });
-  assert.equal((await awaiting).isError, true);
+  assert.equal((await later.call('delete', { id: once.id, key: 'disabled' })).isError, true);
+  assert.equal((await collaboration.command(author, { action: 'automation', command: 'show',
+    arguments: { id: once.id } }) as Automation).id, once.id);
+  assert.deepEqual((await state()).approvals, []);
+  assert.deepEqual((await state(other)).approvals, []);
   await assert.rejects(connectors.dispatch(author, 'host', 'connect', { id: 'opencraft.automation' }));
   assert.equal((await later.client.listTools()).tools.length, 0);
   assert.equal((await secondary.client.listTools()).tools.length, 10);

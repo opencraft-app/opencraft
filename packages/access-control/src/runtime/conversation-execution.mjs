@@ -4,7 +4,7 @@ import { normalize, isAbsolute, relative, sep } from 'node:path';
 import { realpath, stat } from 'node:fs/promises';
 import { APP_HOST_PROTOCOL_VERSION } from '@opencraft/app-host-protocol/version';
 import { projectConversationMetadata, readConversationPage, readConversationTail, readConversationProjectPage, readConversationModelPage, readConversationOptions, readConversationPermissionModes } from './conversation-projections.mjs';
-import { OPENCRAFT_THREAD_LIFECYCLE_EXTENSION, parseThreadLifecycleCapability, parseTurnRecoveryNotice, permissionModeProfileId, threadDirectoryIncomplete } from '@opencraft/appserver-protocol';
+import { codexPermissionMode, dshPermissionMode, OPENCRAFT_THREAD_LIFECYCLE_EXTENSION, parseThreadLifecycleCapability, parseTurnRecoveryNotice, permissionModeProfileId, threadDirectoryIncomplete } from '@opencraft/appserver-protocol';
 import { executionEngineExtension } from '@opencraft/appserver-client';
 
 /** Resource identity is broader than delegated execution support. The Host is
@@ -174,6 +174,23 @@ export async function readConversationCurrentTurn(appHost, binding, submissionCo
   if (!turn || typeof turn.id !== 'string' || !turn.id || turn.id.length > 1024
     || typeof turn.status !== 'string' || !turn.status || turn.status.length > 128) throw Error('Invalid current execution identity');
   return { id: turn.id, status: turn.status };
+}
+
+/** An override-free resume reads the owning engine's effective Thread settings.
+ * A custom profile is not interchangeable with an OpenCraft permission mode. */
+export async function readConversationAutomationMode(appHost, binding, submissionContext, engine, timeoutMs = 2000) {
+  const settings = await callConversationHost(appHost, binding, 'automation-source-permissions',
+    'thread/resume', { excludeTurns: true }, submissionContext, timeoutMs);
+  if (settings?.thread?.id !== binding.threadId) return undefined;
+  if (engine === 'pi' || engine === 'dsh') return dshPermissionMode(settings.dshPermissions) ?? undefined;
+  if (engine !== 'codex') return undefined;
+  const sandbox = settings.sandbox?.type;
+  const profile = settings.activePermissionProfile?.id;
+  const mode = typeof profile === 'string' ? codexPermissionMode(profile) : undefined;
+  if (sandbox === 'readOnly' && (mode === 'read-only' || profile == null)) return 'read-only';
+  if (sandbox === 'workspaceWrite' && mode === 'accept-edits' && settings.approvalPolicy === 'on-request') return 'accept-edits';
+  if (sandbox === 'dangerFullAccess' && (mode === 'full' || profile == null) && settings.approvalPolicy === 'never') return 'full';
+  return undefined;
 }
 const fault = (status, code) => Object.assign(new Error(code === 'model_catalog_unavailable'
   ? 'Models are temporarily unavailable. Try again later.' : code), { status, code });

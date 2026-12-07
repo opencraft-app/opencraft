@@ -1,7 +1,7 @@
 /** Server-owned automation semantics. Persistence and execution are asynchronous ports. */
 import { sha256Hex } from './portable-crypto.js';
 import { nextCalendarRun, nextIntervalRun } from '@opencraft/appserver-protocol';
-import { isConversationInitialPermissionMode, type AutomationSchedule, type ImportedAutomationSchedule, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget, type ScriptAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
+import { isConversationInitialPermissionMode, type AutomationSchedule, type ConversationInitialPermissionMode, type ImportedAutomationSchedule, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget, type ScriptAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 export type { AutomationSchedule };
 export type AutomationTarget =
   | ((ExistingConversationAutomationTarget | NewConversationAutomationTarget) & { environment: string })
@@ -22,6 +22,11 @@ export type AutomationRunState = 'planned' | 'admitted' | 'running' | 'completed
 export interface AutomationRun {
   key: string; automationId: string; revision: number; occurrenceId: string; state: AutomationRunState;
   at: number; grantId?: string; result?: unknown; reviewedAt?: number;
+  initialPermissionMode?: ConversationInitialPermissionMode;
+}
+const scheduledModeOrder = ['read-only', 'accept-edits', 'full'] as const;
+export function scheduledModesWithin(mode: ConversationInitialPermissionMode | undefined): readonly ConversationInitialPermissionMode[] {
+  return scheduledModeOrder.slice(0, scheduledModeOrder.indexOf(mode ?? 'read-only') + 1);
 }
 export class AutomationError extends Error {
   constructor(readonly code: string, readonly status = 400) { super(code); }

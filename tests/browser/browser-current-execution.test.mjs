@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readConversationCurrentTurn } from '../../apps/headless-server/src/conversation-execution.mjs';
+import { readConversationAutomationMode, readConversationCurrentTurn } from '../../apps/headless-server/src/conversation-execution.mjs';
 
 function fixture({ providers = [], global = {}, result, error } = {}) {
   const sent = [], contexts = []; let closed = 0;
@@ -24,6 +24,28 @@ function fixture({ providers = [], global = {}, result, error } = {}) {
 }
 const binding = { hostId: 'host', threadId: 'bridge_thread' };
 const declared = [{ threadPrefix: 'bridge_', extensions: { 'opencraft/execution-current': { version: 1 } } }];
+
+test('scheduled creation reads the exact source Thread mode without applying permission overrides', async () => {
+  const context = { sender: null, actorContext: { actorId: 'human', generation: 1 } };
+  const read = async (settings, engine = 'codex', threadId = binding.threadId) => {
+    const f = fixture({ result: { thread: { id: threadId }, ...settings } });
+    const mode = await readConversationAutomationMode(f.host, binding, context, engine);
+    assert.deepEqual(f.contexts, [context]);
+    assert.deepEqual(f.sent[1], { id: 'operation', method: 'thread/resume',
+      params: { threadId: binding.threadId, excludeTurns: true } });
+    return mode;
+  };
+  const full = { sandbox: { type: 'dangerFullAccess' }, activePermissionProfile: { id: ':danger-full-access' }, approvalPolicy: 'never' };
+  assert.equal(await read(full), 'full');
+  assert.equal(await read(full, 'codex', 'different-source'), undefined);
+  assert.equal(await read({ ...full, activePermissionProfile: { id: 'custom' } }), undefined);
+  assert.equal(await read({ ...full, sandbox: { type: 'readOnly' } }), undefined);
+  assert.equal(await read({ ...full, approvalPolicy: 'on-request' }), undefined);
+  assert.equal(await read({ sandbox: { type: 'readOnly' }, activePermissionProfile: { id: ':read-only' } }), 'read-only');
+  assert.equal(await read({ sandbox: { type: 'workspaceWrite' }, activePermissionProfile: { id: ':workspace_roots' },
+    approvalPolicy: 'on-request' }), 'accept-edits');
+  assert.equal(await read({ dshPermissions: { mode: 'workspace-write', approval: 'ask' } }, 'dsh'), 'accept-edits');
+});
 
 test('current execution uses the exact provider declaration and preserves Actor context without a history read', async () => {
   const f = fixture({ providers: declared, result: { turn: { id: 'canonical', status: 'inProgress' } } });

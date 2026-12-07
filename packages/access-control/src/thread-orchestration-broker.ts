@@ -10,7 +10,7 @@ import type { AutomationDelivery, AutomationDeliveryIntent, AutomationGrant, Aut
 import type { OrchestrationRuntimeStorage } from './orchestration-runtime-store.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { conversationRef, encodeConversationRef, parseConversationRef, parseThreadTitle, type AutomationCommand, type ConversationRef, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
+import { conversationRef, encodeConversationRef, parseConversationRef, parseThreadTitle, type AutomationCommand, type ConversationInitialPermissionMode, type ConversationRef, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 import { ACTOR_INPUT_PREFIX, Collaboration, CollaborationError } from './collaboration.js';
 import type { BoundedThreadDelegation, OrchestrationMessageOrigin } from './orchestration-authority.js';
 import { canonical,type ChildOutcome,type ToolOperation } from './orchestration-ledger.js';
@@ -219,10 +219,11 @@ export class ThreadOrchestrationBroker {
     if(key)mapped.idempotencyKey=key;
     return this.invoke(session.threadId,turnId,JSON.stringify(['cli',delegation.id,command,key??randomUUID()]),name,mapped,delegation.id);
   }
-  /** Entry point for the host-owned automation connector, after its per-call consent. */
+  /** Entry point for the host-owned automation connector, bound to a live Human turn. */
   async conversationAutomation(
     session: ConversationRef & { execution?: { inputId?: string; turnId?: string } },
     request: AutomationCommand, assertToolCurrent: () => void,
+    sourcePermissionMode?: ConversationInitialPermissionMode,
   ) {
     const automations = this.automations;
     if (!automations) throw new CollaborationError(503, 'automation_unavailable');
@@ -241,8 +242,7 @@ export class ThreadOrchestrationBroker {
     if (request.command === 'create') {
       const { target } = request.arguments;
       if (!('serverId' in request.arguments) ||
-        (target.kind === 'new-conversation' && (request.arguments.serverId !== scheduledServerId ||
-          (target.initialPermissionMode ?? 'read-only') !== 'read-only')) ||
+        (target.kind === 'new-conversation' && request.arguments.serverId !== scheduledServerId) ||
         (target.kind === 'existing-conversation' && (request.arguments.serverId !== serverId || target.threadId !== threadId)))
         throw new CollaborationError(403, 'automation_resource_denied');
     }
@@ -256,7 +256,7 @@ export class ThreadOrchestrationBroker {
         throw new CollaborationError(403, 'automation_resource_denied');
     };
     assertCurrent();
-    return automations.command({ context, authorityId, execution: { source, scheduledServerId, spaceId } },
+    return automations.command({ context, authorityId, sourcePermissionMode, execution: { source, scheduledServerId, spaceId } },
       request.command, { ...args }, 'idempotencyKey' in request ? request.idempotencyKey : undefined, assertCurrent);
   }
   private assertAutomationAccess(context: ActorContext, ref: ConversationRef, existing: boolean): void {

@@ -175,13 +175,17 @@ DSH 模型工具层将这三个身份投影为 `connectors__search_tools` / `con
 
 支持调度的 Headless Host 在目录中提供 **OpenCraft Automations**。它默认启用，
 开关按 Human 保存，不需要接入账户、外部 MCP 凭据或每个会话单独连接。停用会
-关闭会话内自动化入口并拒绝待批写入，已有计划仍由调度器按 Human grant 执行。
+关闭会话内自动化入口，已有计划仍由调度器按 Human grant 执行。
 如需停止计划，请暂停或删除该计划。
 
 `opencraft_session` 提供按当前轮次绑定的自动化工具。Host 从受信执行上下文解析
-Human 和来源会话，模型不能传入 Human、轮次或来源空间。写操作经过已有的逐次审批，
-再调用同一套 `AutomationCommand`。原生 MCP 的工具审批提示不会替代 Host 审批。
+Human 和来源会话，模型不能传入 Human、轮次或来源空间。写操作通过服务端的轮次、
+身份、权限和资源检查后直接调用同一套 `AutomationCommand`，不进入逐次人工审批队列。
+原生 MCP 的工具审批提示不授予领域权限。
 新会话的 grant 绑定来源空间，调度时重新检查空间访问，并在首次输入投递前归入该空间。
+新会话默认继承创建任务时来源会话的权限模式，也可显式选择更低的模式。Host 从来源
+会话的实际设置验证上限，保存所选模式和目标执行策略快照，调度时复核目标策略。
+权限较低的会话不能列出或触发以更高权限运行的任务。外部员工 CLI 独立按原规则授权。
 在分离部署中，自动化授权不经 Hands shell launcher 传递。
 参见[会话用法](../../operations/thread-cli.md#schedule-work-from-a-conversation)。
 

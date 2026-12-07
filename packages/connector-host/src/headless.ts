@@ -6,7 +6,6 @@ import type { ActorAccess } from "@opencraft/access-control/actor-access";
 import type { ActorContext } from "@opencraft/identity-core/actors";
 import type { CapabilitySession, SessionCapabilities } from "@opencraft/session-capabilities";
 import { AUTOMATION_CONNECTOR_ID, connectorDefinition, type ConnectorHostSnapshot, type ConnectorInstance } from "@opencraft/connector-core";
-import type { ConnectorWriteRequest } from "@opencraft/connector-runtime";
 import { ConnectorRuntime, ConnectorCapabilityRuntime, ConnectorApprovalQueue, ConnectorError, objectInput, CONNECTOR_SESSION_TOOLS, callConnectorTool } from "@opencraft/connector-runtime";
 import { periodicOwnerWork, timeoutOwnerWake, type OwnerWake, type PeriodicOwnerWork } from "@opencraft/owner-wake";
 import { ManagedConnectorService } from "./service";
@@ -66,18 +65,10 @@ export class HeadlessConnectors {
   automationEnabled(actorId?: string): boolean {
     return this.automationSupported && !this.closed && (this.owners.get(actorId ?? "")?.automation?.enabled ?? true);
   }
-  prepareAutomation(context: ActorContext): boolean {
-    return this.automationSupported && this.current(context) && (this.owner(context).automation?.enabled ?? true);
-  }
-  async approveAutomation(context: ActorContext, session: CapabilitySession, request: Pick<ConnectorWriteRequest, "tool" | "description" | "arguments">,
-    signal: AbortSignal): Promise<boolean> {
+  prepareAutomation(context: ActorContext, session: CapabilitySession): boolean {
     const hostId = session.context?.host.id;
-    if (!hostId || !Object.hasOwn(this.hosts, hostId) || this.server(hostId, session.threadId) !== session.serverId
-      || !this.prepareAutomation(context)) return false;
-    const owner = this.owner(context);
-    const allowed = await owner.approvals.request({ ...request, hostId, threadId: session.threadId,
-      connectionId: automationId, connectorId: automationId, connectorTitle: defaultAutomation.title }, signal);
-    return allowed && this.prepareAutomation(context);
+    return !!hostId && Object.hasOwn(this.hosts, hostId) && this.server(hostId, session.threadId) === session.serverId
+      && this.automationSupported && this.current(context) && (this.owner(context).automation?.enabled ?? true);
   }
   private granted() {
     if (this.grants.size && !this.closed) this.grantCheck ??= periodicOwnerWork(this.wake, 500, () => {
@@ -153,9 +144,6 @@ export class HeadlessConnectors {
           ? owner.physical.database.save({ id: automationId, definitionId: automationId, title: previous.title,
             expectedRevision: 0, values: {}, secrets: {} }, input.enabled)
           : owner.physical.database.setEnabled(automationId, previous.revision, input.enabled);
-        if (!owner.automation.enabled)
-          for (const pending of owner.approvals.getSnapshot().filter(row => row.connectorId === automationId))
-            owner.approvals.respond(pending.id, false);
         return owner.automation;
       }
       if (input.definitionId === automationId) throw new ConnectorError("unavailable");
@@ -222,8 +210,7 @@ export class HeadlessConnectors {
     if (method === "approval") {
       const id = text(input.id), pending = owner.approvals.getSnapshot().find(a => a.id === id && a.hostId === hostId);
       if (!pending || typeof input.allow !== "boolean" ||
-        (pending.connectorId === automationId ? !this.prepareAutomation(context)
-          : !this.grant({ serverId: this.server(hostId, pending.threadId), threadId: pending.threadId })))
+        !this.grant({ serverId: this.server(hostId, pending.threadId), threadId: pending.threadId }))
         throw new ConnectorError("authorization-required");
       owner.approvals.respond(id, input.allow); return this.state(context, hostId);
     }
