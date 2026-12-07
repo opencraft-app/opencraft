@@ -12,6 +12,7 @@ export const coreComposeFiles = Object.fromEntries(
   ['compose.yaml', 'compose.role-images.yaml', 'compose.gateway-composition.yaml', 'compose.gateway-web-release.yaml']
     .map(file => [file, join(dockerDirectory, file)]),
 );
+export const coreSeccompFiles = ['hands.json', 'LICENSE', 'NOTICE'];
 export const templateFiles = ['compose.portable.yaml', 'compose.root-hands.yaml', 'compose.personal-git.yaml', 'deploy.py', 'files-smoke.mjs', 'workspace-preflight.mjs', 'site.env.example', 'README.md'];
 export function imageReferences(snapshot) {
   const source = snapshot.images ?? snapshot;
@@ -39,7 +40,7 @@ export function exportDeployment(snapshot, output, { template = defaultTemplate,
   assert.equal(typeof template, 'string', 'Template directory must be a path');
   for (const file of include) {
     assert.ok(typeof file === 'string' && file && basename(file) === file && file !== '..' && file !== '.', 'Extra deployment file must be a plain file name: ' + file);
-    assert.ok(![...templateFiles, ...Object.keys(coreComposeFiles), 'images.env', 'release.json'].includes(file), 'Extra deployment file is already exported: ' + file);
+    assert.ok(![...templateFiles, ...Object.keys(coreComposeFiles), 'seccomp', 'images.env', 'release.json'].includes(file), 'Extra deployment file is already exported: ' + file);
   }
   assert.equal(new Set(include).size, include.length, 'Duplicate extra deployment file');
   for (const file of Object.keys(coreComposeFiles))
@@ -47,6 +48,8 @@ export function exportDeployment(snapshot, output, { template = defaultTemplate,
   // Exclusive directory creation: never overwrite an operator's site.env/data.
   mkdirSync(output, { mode: 0o700 });
   for (const [file, source] of Object.entries(coreComposeFiles)) cpSync(source, join(output, file));
+  mkdirSync(join(output, 'seccomp'));
+  for (const file of coreSeccompFiles) cpSync(join(dockerDirectory, 'seccomp', file), join(output, 'seccomp', file));
   for (const file of [...templateFiles, ...include]) cpSync(join(template, file), join(output, file));
   const environment = roles.map(role => `OPENCRAFT_${role.toUpperCase()}_IMAGE=${refs[role]}`);
   if (artifacts) environment.push('OPENCRAFT_GATEWAY_COMPOSITION_SHA256=' + artifacts.compositionSha256);

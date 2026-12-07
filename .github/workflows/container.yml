@@ -68,7 +68,8 @@ jobs:
       - name: Build identified container candidate
         run: bash scripts/ci/build-container.sh "${{ matrix.architecture }}"
       - run: node --test tests/tooling/container-publication.test.mjs
-      - run: node scripts/smoke/server/smoke-container.mjs
+      - name: Smoke the four Compose roles and the Hands sandbox
+        run: bash scripts/ci/smoke-container.sh
       - name: Export the tested image (main only)
         if: github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: docker save opencraft:local | gzip -1 > "/tmp/image.tar.gz"
