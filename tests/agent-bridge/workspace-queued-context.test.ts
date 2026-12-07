@@ -57,8 +57,14 @@ test("message-scoped queue recovery refuses replaced authority and personal subm
   assert.equal(saved.personalCredentials, false);
   assert.equal(saved.principal, null);
   assert.equal(restoreManagedOrchestrationQueueContext(saved, current)?.actorContext?.actorId, f.context.actorId);
-  assert.throws(() => restoreManagedOrchestrationQueueContext({ ...saved, personalCredentials: true }, current),
-    /authority changed/);
+  const changed = [
+    { ...saved, personalCredentials: true },
+    { ...saved, principal: { provider: "local", subject: "alice" } },
+    { ...saved, human: { actorId: "human://fixture/bob", generation: f.context.generation } },
+    { ...saved, human: { actorId: f.context.actorId, generation: f.context.generation + 1 } },
+  ];
+  for (const submission of changed)
+    assert.throws(() => restoreManagedOrchestrationQueueContext(submission, current), /authority changed/);
   allowed = false;
   assert.throws(() => restored.resourceOwner?.assertCurrent(), /authority changed/);
 });

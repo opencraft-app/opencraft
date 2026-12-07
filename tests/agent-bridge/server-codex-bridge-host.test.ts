@@ -16,7 +16,7 @@ import { Collaboration } from "@opencraft/access-control/collaboration";
 import { OrchestrationRuntimeWorker } from "@opencraft/access-control/orchestration-runtime-store";
 import { ThreadOrchestrationBroker } from "@opencraft/access-control/thread-orchestration-broker";
 import { createThreadOrchestrationExecution } from "@opencraft/access-control/thread-orchestration-execution";
-import { restoreManagedOrchestrationQueueContext, restoreWorkspaceQueuedContext } from "../../apps/opencraft-daemon/src/workspace-queued-context.js";
+import { createWorkspaceQueueRestorer } from "../../apps/opencraft-daemon/src/workspace-queued-context.js";
 import { COLLABORATION_METHOD, encodeConversationRef } from "@opencraft/appserver-protocol/collaboration";
 import { OPENCRAFT_THREAD_LIFECYCLE_EXTENSION } from "@opencraft/appserver-protocol";
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
@@ -524,6 +524,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
 
   let collabCalls = 0;
   let managedCollaboration: Collaboration | undefined;
+  let managedRestore: ReturnType<typeof createWorkspaceQueueRestorer> | undefined;
+  let beforeManagedRestore: ((threadId: string, inputId: string, submission: ExecutionSubmission | undefined) => void) | undefined;
   const scopedSessionInputs = new Map<string, string>();
   const retiredSessionInputs: [string, string][] = [];
   const mcpPreparedInputs = new Set<string>();
@@ -608,18 +610,9 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         return { sender: null, actorContext, validUntil: actorContext.expiresAt, automatedExecution: true };
       },
       restoreWorkspaceSubmission: async (threadId: string, inputId: string, submission: ExecutionSubmission | undefined) => {
-        const collaboration = managedCollaboration;
-        if (collaboration) {
-          const delivery = restoreManagedOrchestrationQueueContext(submission,
-            () => collaboration.managedOrchestrationQueueContext(threadId, inputId));
-          if (delivery) return delivery;
-          const admitted = submission === undefined && collaboration.authorizeInput(threadId, inputId, "queue");
-          if (admitted) await collaboration.admittedExecution(threadId, inputId);
-          return restoreWorkspaceQueuedContext(threadId, inputId, submission, {
-            actors: collaboration.actors,
-            executionContext: (thread, source) => collaboration.executionContext(thread, source),
-            authority: (thread, input) => collaboration.modelExecutionAuthority(thread, input),
-          }, admitted);
+        if (managedRestore) {
+          beforeManagedRestore?.(threadId, inputId, submission);
+          return managedRestore(threadId, inputId, submission);
         }
         const context = submission?.human?.actorId === "human://fixture/bob" ? bobContext : aliceContext;
         return {
@@ -1077,7 +1070,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     new AppHostServer({ physicalHostLifetime: "server", logicalClientRouting: true, createTransport: () => host });
   let appHost = openAppHost();
   t.after(() => appHost.close());
-  await t.test("split managed queue delivers an orchestration tell without granting credentials or a delegation", async rt => {
+  await t.test("split managed queue delivers authorized tells, rejects revoked inputs and never replays unknown handoffs", async rt => {
     const managedRoot = join(root, "managed-collaboration");
     await mkdir(managedRoot);
     const actorStore = new ActorStore(join(managedRoot, "actors.sqlite"));
@@ -1090,14 +1083,18 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     const execution = createRoutedConversationExecution(() => appHost, { machineId: "test", engines: [] });
     let offset = 0;
     const now = () => Date.now() + offset;
+    const deniedThreads = new Set<string>([child1.threadId]);
     const service = managedCollaboration = new Collaboration(join(managedRoot, "collaboration.sqlite"), actorStore,
-      execution, now, () => true, undefined, (_actor, ref) => ref.threadId !== child1.threadId);
+      execution, now, () => true, undefined, (_actor, ref) => !deniedThreads.has(ref.threadId));
+    managedRestore = createWorkspaceQueueRestorer(service, true);
     const runtime = new OrchestrationRuntimeWorker(join(managedRoot, "collaboration.sqlite"));
     await runtime.start();
     const broker = new ThreadOrchestrationBroker(service, createThreadOrchestrationExecution(() => appHost, {
       prepared: id => service.spawnPreparation(id),
     }), now, runtime);
     rt.after(async () => {
+      beforeManagedRestore = undefined;
+      managedRestore = undefined;
       managedCollaboration = undefined;
       await broker.close();
       await runtime.close();
@@ -1152,6 +1149,80 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     }, values => values.some(turn => turn.status === "completed"));
     await broker.reconcile();
     assert.equal(notices().length, 1);
+    const revokedMarker = "managed input revoked after Host queue admission";
+    let revokedInputId: string | undefined;
+    let queuedRestoreAttempts = 0;
+    beforeManagedRestore = (threadId, id, saved) => {
+      if (threadId !== child.threadId || !saved) return;
+      queuedRestoreAttempts++;
+      revokedInputId ??= id;
+      deniedThreads.add(threadId);
+    };
+    const revoked = await broker.cli(scope, { command: "tell", idempotencyKey: "managed-revoked",
+      arguments: { reference: encodeConversationRef(ref), message: revokedMarker } }) as { operationId: string };
+    const revokedOperation = service.orchestration.operationById(revoked.operationId)!;
+    const revokedRequestId = revokedOperation.clientMessageId!.replace(/^actor-input:/, "");
+    const request = await until(async () => {
+      await service.pump();
+      return service.getRequest(owner, revokedRequestId);
+    }, row => revokedInputId !== undefined && ["rejected", "unknown"].includes(String(row.state)));
+    assert.equal(revokedInputId, revokedOperation.clientMessageId);
+    assert.equal(request.turn_id, null);
+    assert.equal(hasInput(revokedMarker), undefined);
+    assert.throws(() => service.managedOrchestrationQueueContext(child.threadId, revokedInputId!),
+      { code: "execution_delegation_revoked" });
+    deniedThreads.delete(child.threadId);
+    const attemptsBeforeReconciliation = queuedRestoreAttempts;
+    await service.pump();
+    await service.pump();
+    assert.equal(queuedRestoreAttempts, attemptsBeforeReconciliation);
+    assert.equal(hasInput(revokedMarker), undefined);
+    assert.throws(() => service.managedOrchestrationQueueContext(child.threadId, revokedInputId!),
+      { code: "execution_delegation_revoked" });
+
+    // Expire only the source delegation as the next message reaches the Host,
+    // leaving the original Human, target access and exact queue request intact.
+    const sourceAuthority = service.delegation(managedParentId, "managed-parent-turn");
+    using collaborationDb = new DatabaseSync(join(managedRoot, "collaboration.sqlite"));
+    const sourceExpiry = collaborationDb.prepare("UPDATE conversation_authorities SET expires_at=? WHERE id=?");
+    let unknownInputId: string | undefined;
+    let unknownRestoreAttempts = 0;
+    beforeManagedRestore = (threadId, id) => {
+      if (threadId !== child.threadId) return;
+      unknownRestoreAttempts++;
+      unknownInputId ??= id;
+      sourceExpiry.run(Date.now() - 1, sourceAuthority.id);
+    };
+    const unknownMarker = "managed input with an expired source delegation";
+    const unknown = await broker.cli(scope, { command: "tell", idempotencyKey: "managed-unknown",
+      arguments: { reference: encodeConversationRef(ref), message: unknownMarker } }) as { operationId: string };
+    const unknownOperation = service.orchestration.operationById(unknown.operationId)!;
+    const unknownRequestId = unknownOperation.clientMessageId!.replace(/^actor-input:/, "");
+    const ambiguous = await until(async () => {
+      await service.pump();
+      return service.getRequest(owner, unknownRequestId);
+    }, row => row.state === "unknown");
+    assert.equal(unknownInputId, unknownOperation.clientMessageId);
+    assert.equal(ambiguous.turn_id, null);
+    assert.equal(ambiguous.queue_id, null);
+    assert.equal(unknownRestoreAttempts, 1);
+    assert.equal(hasInput(unknownMarker), undefined);
+    beforeManagedRestore = (threadId) => { if (threadId === child.threadId) unknownRestoreAttempts++; };
+    sourceExpiry.run(sourceAuthority.expiresAtMs, sourceAuthority.id);
+    assert.equal(service.authorizeInput(child.threadId, unknownInputId!, "queue"), true);
+    assert.throws(() => service.managedOrchestrationQueueContext(child.threadId, unknownInputId!),
+      { code: "execution_delegation_revoked" });
+    const mismatchedInputId = "actor-input:different-request";
+    service.recordInputOrigin(child.threadId, mismatchedInputId, {
+      ...service.inputOrigin(child.threadId, unknownInputId!)!, clientMessageId: mismatchedInputId,
+    });
+    assert.equal(service.managedOrchestrationQueueContext(child.threadId, mismatchedInputId), null);
+    assert.throws(() => service.managedOrchestrationQueueContext(child.threadId, inputId),
+      { code: "execution_delegation_revoked" });
+    await service.pump();
+    assert.equal(service.getRequest(owner, unknownRequestId).state, "unknown");
+    assert.equal(unknownRestoreAttempts, 1);
+    assert.equal(hasInput(unknownMarker), undefined);
   });
   await t.test("heartbeat detach and a lost private start reply preserve one queued execution", async rt => {
     const { thread } = await rpc("resume-queue-thread", "thread/start", { cwd: root }, aliceContext);
