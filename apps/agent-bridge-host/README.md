@@ -331,7 +331,8 @@ The Web label describes the admitted same-origin WebSocket entry, not proof of
 a physical click. The CLI label identifies the SSH native RPC entry. The
 operator comes from verified request context, never the original input author
 or client-supplied RPC params. An unclassified product ingress is `api`, and
-an unauthenticated operator is `unknown`, not a system action. Internal discards
+an unauthenticated operator or an older Gateway without attribution is
+`unknown`, not a system action. Internal discards
 identify the system with `automation` or `maintenance` as appropriate. No
 historical attribution is synthesized for rows discarded before schema v9.
 

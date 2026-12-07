@@ -9,6 +9,7 @@ import {
   BRIDGE_ERROR_CODES, BRIDGE_THREAD_NOTIFICATIONS, isSuccess, isTerminalInteraction, parseThreadDeltaParams,
 } from '@opencraft/agent-bridge-protocol';
 import { ThreadQueueStore } from '@opencraft/thread-queue';
+import { parseQueueDiscardOrigin } from './queue-discard-origin.js';
 import { threadCatalogEntry, type QueueDiscardOrigin, type ThreadCatalogEntry } from '@opencraft/appserver-protocol';
 import { migrations } from './migrations.js';
 import { queuedCommandId, queuedTurnAcknowledgement } from './queue.js';
@@ -345,9 +346,11 @@ const operations: Record<string, (args: any) => any> = {
       const [route, id] = args;
       const changed = method === 'delete' ? queue!.delete(route, id) : queue!.discardUnknown(route, id, args[2]);
       if (changed) {
-        const origin: QueueDiscardOrigin | undefined = args[method === 'delete' ? 2 : 3];
-        // All Bridge delete requests (including direct maintenance) are stamped by the Host.
-        if (!origin) throw Error('Missing queue discard origin');
+        // Internal storage callers may discard directly as maintenance.
+        const supplied = args[method === 'delete' ? 2 : 3];
+        const origin: QueueDiscardOrigin = supplied === undefined
+          ? { subjectKind: 'system', subjectId: null, source: 'maintenance', requestId: randomUUID() }
+          : parseQueueDiscardOrigin(supplied);
         recordQueueDiscard(route, id, method === 'delete' ? 'delete' : 'discard-unknown', origin, Date.now());
       }
       return changed;

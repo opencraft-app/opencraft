@@ -1126,8 +1126,8 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       } }) as { queuedSubmission: { id: string } };
       return result.queuedSubmission.id;
     };
-    const [uiRow, cliRow, bulkRow1, bulkRow2] = await Promise.all(
-      ["audit-ui", "audit-cli", "audit-bulk-1", "audit-bulk-2"].map(enqueue),
+    const [uiRow, cliRow, bulkRow1, bulkRow2, automationRow, oldGatewayRow] = await Promise.all(
+      ["audit-ui", "audit-cli", "audit-bulk-1", "audit-bulk-2", "audit-automation", "audit-old-gateway"].map(enqueue),
     );
 
     const web = await createWorkbenchWebServer({
@@ -1177,6 +1177,12 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       threadId: ref.threadId, queuedSubmissionId: cliRow,
     })).result, { deleted: true });
 
+    assert.deepEqual(await rpc("audit-automated-discard", "thread/queue/delete", {
+      threadId: ref.threadId, queuedSubmissionId: automationRow,
+    }, { ...aliceAltBindingContext, automatedExecution: true }), { deleted: true });
+    assert.deepEqual(await bridgeHost.queueRequest({ ...ref, method: "thread/queue/delete",
+      params: { queuedSubmissionId: oldGatewayRow },
+    }), { deleted: true });
     assert.deepEqual((await webRpc("audit-delete-again", "thread/queue/delete", {
       threadId: ref.threadId, queuedSubmissionId: uiRow,
     })).result, { deleted: false });
@@ -1199,6 +1205,13 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       );
       assert.ok(Number(row.occurred_at_ms) >= before && Number(row.occurred_at_ms) <= Date.now());
     }
+    const automated = query.get(automationRow!);
+    assert.deepEqual([automated?.subject_kind, automated?.subject_id, automated?.source, automated?.request_id],
+      ["system", null, "automation", "audit-automated-discard"]);
+    const legacy = query.get(oldGatewayRow!);
+    assert.deepEqual([legacy?.subject_kind, legacy?.subject_id, legacy?.source], ["unknown", null, "api"]);
+    assert.ok(legacy?.request_id);
+    assert.equal(query.get(bulkRow1!)?.occurred_at_ms, query.get(bulkRow2!)?.occurred_at_ms);
     assert.equal(query.get("missing-row"), undefined);
   });
   const execution = createRoutedConversationExecution(() => appHost, { machineId: "test", engines: [] });

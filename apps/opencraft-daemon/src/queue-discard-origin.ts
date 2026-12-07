@@ -7,9 +7,12 @@ export function queueDiscardOrigin(context: TransportSubmissionContext, id: unkn
   const requestId = typeof id === "string" || typeof id === "number" ? id : randomUUID();
   if (context.collaborationRequestId && !context.actorContext)
     return { subjectKind: "system", subjectId: null, source: "maintenance", requestId: context.collaborationRequestId };
+  // A scheduler may carry its sponsor's authority, but the sponsor did not initiate this request.
+  if (context.automatedExecution)
+    return { subjectKind: "system", subjectId: null, source: "automation", requestId };
   const actor = context.actorContext;
   const principal = context.executionPrincipal;
-  const source = context.queueDiscardSource ?? (context.automatedExecution ? "automation" : "api");
+  const source = context.queueDiscardSource ?? "api";
   if (actor) return {
     subjectKind: actor.actorId.startsWith("human://") ? "human" : "actor",
     subjectId: actor.actorId, source, requestId,
@@ -20,5 +23,5 @@ export function queueDiscardOrigin(context: TransportSubmissionContext, id: unkn
   if (context.sender?.kind === "employee") return {
     subjectKind: "human", subjectId: context.sender.loginName, source, requestId,
   };
-  return { subjectKind: context.automatedExecution ? "system" : "unknown", subjectId: null, source, requestId };
+  return { subjectKind: "unknown", subjectId: null, source, requestId };
 }

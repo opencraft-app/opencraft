@@ -4,7 +4,7 @@ import type { QueueDiscardOrigin } from "@opencraft/appserver-protocol";
 /** The authenticated Gateway-to-Host lane is the only wire source of this metadata. */
 export function parseQueueDiscardOrigin(raw: unknown, fallbackId?: string): QueueDiscardOrigin {
   if (raw === undefined) return {
-    subjectKind: "system", subjectId: null, source: "maintenance", requestId: fallbackId ?? randomUUID(),
+    subjectKind: "unknown", subjectId: null, source: "api", requestId: fallbackId ?? randomUUID(),
   };
   const origin = raw as QueueDiscardOrigin | null;
   if (!origin || !["human", "actor", "system", "unknown"].includes(origin.subjectKind)

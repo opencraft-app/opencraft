@@ -998,7 +998,11 @@ test("Bridge queue shares history within reconciliation and reads again after id
   assert.equal((await store("find", first)).delivery.context, "recorded");
   assert.equal((await store("find", second)).delivery.context, "recorded");
   assert.equal((await store("find", missing)).state, "unknown");
-  await store("discardUnknown", missing, "first");
+  assert.equal(await store("discardUnknown", missing, "first"), true);
+  using auditReader = new DatabaseSync(join(root, "host.db"), { readOnly: true });
+  const audit = auditReader.prepare("SELECT * FROM queue_discard_audit WHERE queue_row_id=?").get(missing);
+  assert.deepEqual([audit?.operation, audit?.subject_kind, audit?.source], ["discard-unknown", "system", "maintenance"]);
+  assert.ok(audit?.request_id);
 
   const late = await stage("late", "second");
   await store("requestRetry", late, "second");
