@@ -259,6 +259,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       resolvePermissions?: (selection: string, cwd: unknown) => Promise<Record<string, unknown>>;
       /** A new private directory for a Thread created without a workspace ("temporary workspace"). */
       projectlessWorkspace?: () => Promise<string>;
+      allocatePrivateWorkspace?: (key: string) => Promise<string>;
       /** Create every new Thread through the bridge, also for clients that do not ask for it. Off by default. */
       newThreads?: boolean;
       /** A request-scoped owner may drive event pulls itself. */
@@ -1371,6 +1372,13 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       else context.resourceOwner?.assertCurrent();
       if (!context.commitExecution && ["turn/start", "turn/steer", "turn/interrupt"].includes(method))
         this.policy.beforeUserInput?.(method, threadId);
+      if (optIn && p.cwd == null && p.projectId == null && context.serverProjectId === undefined && this.policy.allocatePrivateWorkspace) {
+        if (!threadId || typeof requestKey !== "string" || !requestKey)
+          throw Error("Bridge thread and client request identities required");
+        const cwd = await this.policy.allocatePrivateWorkspace(commandId);
+        context.resourceOwner?.assertCurrent();
+        p = { ...p, cwd, runtimeWorkspaceRoots: [cwd] };
+      }
       if (typeof p.permissions === "string" && this.policy.resolvePermissions && !method.startsWith("thread/queue/")) {
         try {
           p = { ...p, ...(await this.policy.resolvePermissions(p.permissions, p.cwd)) };

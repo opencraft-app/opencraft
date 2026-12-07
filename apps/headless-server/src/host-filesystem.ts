@@ -10,12 +10,15 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileDescriptorPath, isScopedFilePath, withScopedFilePath } from './scoped-file-path.js';
 
+import { allocateManagedCodexWorkspace, assertManagedCodexRoot, isManagedCodexPath } from './managed-codex-workspaces.js';
+
 export const HOST_FILESYSTEM_METHODS = new Set(['fs/readDirectory', 'fs/getMetadata', 'fs/readFile', 'fs/writeFile', 'fs/createDirectory']);
 const MAX_BYTES = 32 * 1024 * 1024;
 const SCOPED_MAX_BYTES = 512 * 1024;
 export interface HostFileStream { size: number; body: Readable; dispose(): Promise<void> }
 export interface HostFileSystem {
   probe(signal?: AbortSignal): Promise<void>;
+  allocateCodexWorkspace(root: string, key: string, signal?: AbortSignal): Promise<string>;
   request(method: string, params: unknown, signal?: AbortSignal): Promise<unknown>;
   openFile(path: string, head: boolean, signal: AbortSignal, root?: string): Promise<HostFileStream>;
   prepareArtifact(artifact: Artifact, owner: string, signal?: AbortSignal): Promise<Artifact>;
@@ -85,10 +88,11 @@ async function writeScopedFile(path: string, parent: FileHandle, contents: Uint8
 }
 
 /** Files belong to Hands. No shell execution, Native environment or engine lease. */
-export async function startHostFileSystem(options: FileSystemEndpoint & { concurrency?: number; queue?: number; scopedRoot?: string }) {
+export async function startHostFileSystem(options: FileSystemEndpoint & { concurrency?: number; queue?: number; scopedRoot?: string; managedCodexRoot?: string }) {
   for (const path of [options.endpoint, options.tokenFile]) filePath(path);
   if (options.scopedRoot !== undefined &&
     (process.platform !== 'linux' || !isScopedFilePath(options.scopedRoot, options.scopedRoot))) throw Error('Invalid scoped file root');
+  if (options.managedCodexRoot !== undefined) await assertManagedCodexRoot(options.managedCodexRoot);
   await mkdir(dirname(options.endpoint), { recursive: true, mode: 0o700 });
   const parent = await lstat(dirname(options.endpoint));
   if (!parent.isDirectory() || parent.isSymbolicLink() || parent.uid !== process.getuid?.() || parent.mode & 0o077) throw Error('File owner directory must be private');
@@ -210,10 +214,20 @@ export async function startHostFileSystem(options: FileSystemEndpoint & { concur
     if (closed || controllers.size >= capacity) { res.writeHead(503).end(); return; }
     const controller = new AbortController(); controllers.add(controller);
     const abort = () => controller.abort(); res.once('close', abort); req.once('aborted', abort);
-    const timeout = setTimeout(abort, req.url === '/rpc' || req.url === '/workspace/rpc' ? 60_000 : 30 * 60_000);
+    const timeout = setTimeout(abort, req.url === '/internal/codex-workspace' ? 5000 : req.url === '/rpc' || req.url === '/workspace/rpc' ? 60_000 : 30 * 60_000);
     try {
       const url = new URL(req.url ?? '/', 'http://files');
       if (url.pathname === '/health' && req.method === 'GET') { res.writeHead(200).end('{"ok":true,"protocol":1}'); return; }
+      if (url.pathname === '/internal/codex-workspace' && req.method === 'POST' && options.managedCodexRoot !== undefined) {
+        const value = await bodyJson(req, 256);
+        if (!value || Object.keys(value).length !== 1 || !Object.hasOwn(value, 'key')) throw Error('Invalid workspace allocation');
+        await enter(controller.signal);
+        try {
+          const cwd = await allocateManagedCodexWorkspace(options.managedCodexRoot, token, value.key, controller.signal);
+          res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ cwd }));
+          return;
+        } finally { leave(); }
+      }
       if (url.pathname === '/rpc' && req.method === 'POST') {
         const value = await bodyJson(req), result = await rpc(value.method, value.params, controller.signal);
         controller.signal.throwIfAborted();
@@ -346,6 +360,15 @@ export function createHostFileSystem(options: FileSystemEndpoint): HostFileSyste
       const response = await send('/health', 'GET', signal ?? AbortSignal.timeout(5000));
       try { const value = await bodyJson(response, 1024); if (!value.ok || value.protocol !== 1) throw Error('File owner protocol unavailable'); }
       finally { response.destroy(); }
+    },
+    async allocateCodexWorkspace(root, key, signal) {
+      const response = await send('/internal/codex-workspace', 'POST',
+        AbortSignal.any([signal ?? lifetime.signal, AbortSignal.timeout(5000)]), { key });
+      try {
+        const value = await bodyJson(response, 4096);
+        if (!isManagedCodexPath(root, value?.cwd)) throw Error('Invalid Hands workspace allocation receipt');
+        return value.cwd;
+      } finally { response.destroy(); }
     },
     async request(method, params, signal) {
       if (!HOST_FILESYSTEM_METHODS.has(method)) throw Error('Unsupported file request');

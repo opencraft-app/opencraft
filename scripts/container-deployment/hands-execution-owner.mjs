@@ -9,14 +9,14 @@ const required = name => {
   return value;
 };
 const tokenFile = required('OPENCRAFT_HANDS_EXECUTION_TOKEN');
-const projectlessWorkspace = deploymentPaths().codexProjectlessDirectory;
+const { codexProjectlessDirectory: projectlessWorkspace, managedCodexRoot } = deploymentPaths();
 await mkdir(projectlessWorkspace, { recursive: true, mode: 0o700 });
 const owner = await startHandsExecutionOwner({
   endpoint: required('OPENCRAFT_HANDS_EXECUTION_SOCKET'),
   tokenFile,
   executable: required('OPENCRAFT_CODEX_EXECUTABLE'),
   workspace: required('OPENCRAFT_WORKSPACE_DIR'),
-  projectlessWorkspace,
+  projectlessWorkspace, managedCodexRoot,
   resources: handsResources(),
   verifyCgroup: true,
 });

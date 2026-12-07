@@ -129,7 +129,7 @@ export async function handsUnixSandboxBackend(options: HandsUnixBackendOptions):
   };
 }
 
-export interface HandsExecutionOwnerOptions { endpoint: string; tokenFile: string; executable: string; workspace: string; projectlessWorkspace?: string; resources: SandboxResources; verifyCgroup?: boolean }
+export interface HandsExecutionOwnerOptions { endpoint: string; tokenFile: string; executable: string; workspace: string; projectlessWorkspace?: string; managedCodexRoot?: string; resources: SandboxResources; verifyCgroup?: boolean }
 /**
  * cgroup v1 mounts the CPU controller either co-mounted with cpuacct (named
  * "cpu,cpuacct" or "cpuacct,cpu") or on its own ("cpu"). Fails closed when no
@@ -169,9 +169,9 @@ export async function verifyHandsCgroup(resources: SandboxResources, root = "/sy
 export async function startHandsExecutionOwner(options: HandsExecutionOwnerOptions) {
   if (![options.endpoint, options.tokenFile, options.executable, options.workspace].every(isAbsolute)) throw Error("Invalid Hands owner configuration");
   const [workspace, executable] = await Promise.all([realpath(options.workspace), realpath(options.executable)]);
-  const projectless = options.projectlessWorkspace;
   const roots = [workspace];
-  if (projectless !== undefined) {
+  for (const projectless of [options.projectlessWorkspace, options.managedCodexRoot]) {
+    if (projectless === undefined) continue;
     if (!isAbsolute(projectless)) throw Error("Invalid Hands projectless workspace");
     // A deployment can alias its data mount. Resolve the trusted parent but
     // reject a projectless root that redirects elsewhere.

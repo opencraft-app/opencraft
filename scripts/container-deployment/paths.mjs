@@ -88,8 +88,14 @@ export function deploymentPaths(env = process.env) {
     dataDirectory, executionDirectory, browserDirectory, logDirectory, agentRunDirectory,
     ...(agentLinkDirectory ? [agentLinkDirectory] : []),
   ]);
+  const managedCodexRoot = env.OPENCRAFT_HANDS_NEW_SESSION_ROOT || undefined;
+  if (managedCodexRoot !== undefined && (!isAbsolute(managedCodexRoot) || resolve(managedCodexRoot) !== managedCodexRoot ||
+    [dataDirectory, runtimeDirectory, executionDirectory, agentRunDirectory, logDirectory,
+      ...(agentLinkDirectory ? [agentLinkDirectory] : [])].some(root => pathsOverlap(root, managedCodexRoot))))
+    throw new Error('OPENCRAFT_HANDS_NEW_SESSION_ROOT must be a dedicated absolute workspace mount');
   return {
     dataDirectory, runtimeDirectory, executionDirectory, executionContext, ...proxyConfiguration(env),
+    managedCodexRoot,
     environmentDelivery: delivery.environmentDelivery ?? null, environmentIssuerFile,
     terminalWorkspaceRoots,
     terminalDirectory: join(executionDirectory, 'terminal'),

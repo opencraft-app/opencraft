@@ -296,6 +296,9 @@ try {
   await ready();
   await smokeCodexAppHost(origin, null, { legacyScheduleProbeOnly: true });
   assert.equal(await fingerprint(), beforeImport);
+  execFileSync('bash', [join(root, 'scripts/smoke/server/smoke-container-root-hands.sh')], {
+    cwd: root, env, timeout: 120_000, stdio: 'inherit',
+  });
   passed = true;
   console.log(JSON.stringify({ ok: true, origin, services, persistence: true, legacyImport: receipt.plans.imported,
     gatewayRestartKeepsBrain: true, gatewayRestartKeepsHands: true, brainUnavailable: 503, brainRecovery: true, handsRecovery: true,

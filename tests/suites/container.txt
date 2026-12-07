@@ -9,5 +9,6 @@ tests/server/hands-owner-roles.test.mjs
 tests/server/model-proxy-service.test.mjs
 tests/server/root-hands.test.mjs
 tests/server/runtime-plugin-executor.test.mjs
+tests/server/scheduled-private-workspace.test.mjs
 tests/server/upgrade-environment.test.mjs
 tests/server/workspace-agent.test.mjs

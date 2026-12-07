@@ -39,6 +39,8 @@ export interface ExistingConversationAutomationTarget {
 }
 export interface NewConversationAutomationTarget {
   kind: 'new-conversation'; projectId?: string; cwd?: string; prompt: string;
+  /** Opt in to a fresh private directory on each run, instead of choosing a project or cwd. */
+  workspace?: 'empty';
   model?: string; reasoningEffort?: string; initialPermissionMode?: ConversationInitialPermissionMode;
 }
 export interface ScriptAutomationTarget {

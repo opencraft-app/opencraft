@@ -577,6 +577,9 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
   const permissionAnswers: unknown[] = [];
   const toolReplies: any[] = [], hostToolCalls: any[] = [];
   let startDynamicTools: any;
+  const allocatedKeys: string[] = [], nativeStartCwds: { cwd: string; runtimeWorkspaceRoots?: string[] }[] = [];
+  const allocatedCwd = join(root, 'root-hands-managed');
+  let failWorkspaceAllocation = false;
   const creationTools = () => [{ type: 'function', name: 'host_declared', description: 'Host tool', inputSchema: { type: 'object' } }];
   const nativeTool = (context: any, tool: any, args: unknown) => tool.name === 'host_tool'
     ? (hostToolCalls.push({ context, tool, args }), Promise.resolve({ success: true, contentItems: [{ type: 'inputText', text: 'host answered' }] })) : null;
@@ -617,7 +620,7 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
         else reply({});
         if (f.method === 'thread/archive') event('thread/archived', { threadId: f.params.threadId });
       }
-      if (f.method === 'thread/start') {if (git) assert.equal(f.params.historyMode, 'paginated');initialConfig=f.params.config;startDynamicTools=f.params.dynamicTools;reply({sandbox:{type:'readOnly'},approvalPolicy:'never',approvalsReviewer:'user',thread: { id: 'native-new', cwd: root, createdAt: 10, updatedAt: 10, turns: [] }});}
+      if (f.method === 'thread/start') {nativeStartCwds.push({cwd:f.params.cwd,runtimeWorkspaceRoots:f.params.runtimeWorkspaceRoots});if (git) assert.equal(f.params.historyMode, 'paginated');initialConfig=f.params.config;startDynamicTools=f.params.dynamicTools;reply({sandbox:{type:'readOnly'},approvalPolicy:'never',approvalsReviewer:'user',thread: { id: 'native-new', cwd: root, createdAt: 10, updatedAt: 10, turns: [] }});}
       if(f.method==='turn/start'&&f.params.clientUserMessageId==='initial-invalid'){socket.send(JSON.stringify({id:f.id,error:{code:-32602,message:'invalid input'}}));return;}
       if (f.method === 'turn/start' && f.params.clientUserMessageId === 'unknown-start') { socket.send(JSON.stringify({ id: f.id, error: { code: -32000, message: 'Opaque native failure' } })); return; }
       if (f.method === 'turn/start') {
@@ -786,6 +789,11 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
       observeIdentityResult: (method, params, result, sender) => {
         identityCalls.push({method,threadId:params.threadId,createdId:(result as any).thread?.id,inputId:params.clientUserMessageId,sender});
       },
+      async allocatePrivateWorkspace(key) {
+        allocatedKeys.push(key);
+        if (failWorkspaceAllocation) throw Error('fixture allocation failed');
+        return allocatedCwd;
+      },
       adoptExisting:true,newThreads:true,releaseForAdoption:async threadId=>{releaseCalls.push(threadId);return releaseAnswer;},
       queueGuard:async(threadId,method,params,_context,find)=>{
         guarded.push([threadId,method]);
@@ -842,10 +850,17 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
   if(!cli){
     // With newThreads, a client that does not ask for the bridge still creates its Thread there.
     // (The fixture native has one session, so the Host refuses binding a second; the creation still went to the bridge.)
+    assert.equal(allocatedKeys.length, 0, 'the explicit workspace did not allocate');
+    assert.equal(nativeStartCwds[0].cwd, root);
     const id = ++sequence;
-    await transport.send(JSON.stringify({ id, method: 'thread/start', params: { cwd: root }, [LOGICAL_CLIENT_FIELD]: 'client' }));
+    await transport.send(JSON.stringify({ id, method: 'thread/start', params: {}, [LOGICAL_CLIENT_FIELD]: 'client' }));
     const plain = await until(() => frames.find(f => f.id === id), Boolean);
     assert.match(plain.error?.data?.bridgeCommandId ?? '', /^bridge-mutation:/);
+    assert.equal(allocatedKeys.length, 1);
+    assert.deepEqual(nativeStartCwds[1], { cwd: allocatedCwd, runtimeWorkspaceRoots: [allocatedCwd] });
+    failWorkspaceAllocation = true;
+    await assert.rejects(request('thread/start', {}), /fixture allocation failed/u);
+    assert.equal(nativeStartCwds.length, 2, 'a missing receipt must not start the thread');
     assert.equal(forwarded.some(f => f.method === 'thread/start'), false);
   }
   if(String(cli).includes('contradiction')){

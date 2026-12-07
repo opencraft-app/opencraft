@@ -66,9 +66,9 @@ export interface ConversationExecutionPort {
   read?(ref: ConversationRef, cursor: string | null): Promise<unknown>;
   readBounded?(ref: ConversationRef, cursor: string | null): Promise<unknown>;
   readTail?(ref: ConversationRef, limit: number): Promise<ConversationHistory>;
-  prepareScheduledCreation?(target: ConversationCreateTarget, context: TransportSubmissionContext): Promise<Record<string, unknown>>;
+  prepareScheduledCreation?(target: ConversationCreateTarget & { workspace?: 'empty' }, context: TransportSubmissionContext): Promise<Record<string, unknown>>;
   allocateScheduledConversation?(serverId: string, settings: Record<string, unknown>, context: TransportSubmissionContext,
-    authorize: () => Promise<void>): Promise<ConversationRef | null>;
+    authorize: () => Promise<void>, runKey: string): Promise<ConversationRef | null>;
   create?(target: ConversationCreateTarget, content: string, operationKey: string, context: TransportSubmissionContext, rememberThread?: (ref: ConversationRef) => Promise<void>): Promise<ConversationCreation>;
   validate(binding: RunBinding): Promise<void>;
   receipt(binding: RunBinding, requestId: string, options?: { includeCompletion: true }): Promise<ExecutionReceipt | null>;
@@ -683,7 +683,7 @@ export class Collaboration {
     if (claim.kind !== 'fresh') return null;
     let ref;
     try {
-      ref = await allocate(serverId, settings, trusted, authorize);
+      ref = await allocate(serverId, settings, trusted, authorize, runKey);
     } catch (error) {
       const fault = error as { status?: number; code?: unknown };
       if ([400, 403, 404].includes(fault.status ?? 0)) {

@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { parseNewConversationTarget } from '../../packages/access-control/src/automation.ts';
+import { createConversationExecution } from '../../packages/access-control/src/runtime/conversation-execution.mjs';
+
+const context = { actorContext: { actorId: 'actor-a' }, resourceOwner: { assertCurrent() {} } };
+const root = '/managed/thread-test';
+const target = { serverId: 'server-a', workspace: 'empty' };
+function fixture({ enabled = true, allowFresh = true, allocationUnavailable = false } = {}) {
+  const calls = [], allocations = [];
+  const host = {
+    accept(channel) {
+      channel.subscribe(message => {
+        const { hostId } = message;
+        if (message.type === 'hello') return channel.postMessage({ type: 'ready' });
+        if (message.type === 'host/connect') return channel.postMessage({
+          type: 'response', requestId: 'connect', ok: true, result: { generation: 1 },
+        });
+        const request = JSON.parse(message.frame);
+        calls.push(request);
+        let result;
+        switch (request.method) {
+          case 'initialize': result = {}; break;
+          case 'configRequirements/read': result = { requirements: null }; break;
+          case 'permissionProfile/list':
+            result = { data: [{ id: ':read-only', allowed: request.params.cwd !== root || allowFresh }], nextCursor: null };
+            break;
+          case 'thread/start':
+            result = { thread: { id: 'bridge:codex:thread-test', cwd: request.params.cwd } }; break;
+          default: assert.fail(request.method);
+        }
+        channel.postMessage({ type: 'host/frame', generation: 1, hostId, frame: JSON.stringify({ id: request.id, result }) });
+      });
+      return { close() {} };
+    },
+  };
+  const port = createConversationExecution(() => host, { serverId: target.serverId, hostId: 'local-codex',
+    ...(enabled ? { async allocatePrivateWorkspace(key) {
+      allocations.push(key);
+      if (allocationUnavailable) throw Error('uncertain allocation');
+      return root;
+    } } : {}),
+  });
+  return { port, calls, allocations };
+}
+
+test('empty scheduled workspace is explicit and mutually exclusive with a retained destination', () => {
+  const value = { kind: 'new-conversation', prompt: 'test' };
+  assert.equal(parseNewConversationTarget({ ...value, workspace: 'empty' }).workspace, 'empty');
+  assert.equal(parseNewConversationTarget({ ...value, cwd: '/retained' }).workspace, undefined);
+  for (const more of [{}, { workspace: 'empty', cwd: '/retained' }, { workspace: 'empty', projectId: 'project' }, { workspace: 'other' }]) {
+    assert.throws(() => parseNewConversationTarget({ ...value, ...more }), /invalid_creation_target/u);
+  }
+});
+
+test('scheduled plan validation is read-only, then an authorized run binds the fresh cwd and original mode', async () => {
+  const { port, calls, allocations } = fixture();
+  const settings = await port.prepareScheduledCreation(target, context);
+  assert.deepEqual(settings, { workspace: 'empty', permissions: ':read-only', approvalPolicy: 'on-request' });
+  assert.deepEqual(allocations, []);
+  let authorizations = 0;
+  const ref = await port.allocateScheduledConversation(settings, context, async () => { authorizations++; }, 'run-a');
+  assert.deepEqual(ref, { serverId: target.serverId, threadId: 'bridge:codex:thread-test' });
+  assert.equal(allocations.length, 1);
+  assert.equal(authorizations, 2);
+  assert.deepEqual(calls.find(call => call.method === 'thread/start').params,
+    { cwd: root, runtimeWorkspaceRoots: [root], permissions: ':read-only', approvalPolicy: 'on-request' });
+  assert.ok(calls.some(call => call.method === 'permissionProfile/list' && call.params.cwd === root));
+});
+
+test('an unsupported host, revoked grant, changed policy, or unknown allocation cannot submit a fresh thread', async () => {
+  const unsupported = fixture({ enabled: false });
+  await assert.rejects(unsupported.port.prepareScheduledCreation(target, context), { code: 'unsupported_capability' });
+  for (const row of [
+    { options: {}, authorize: async () => { throw Object.assign(Error('revoked'), { status: 403 }); }, count: 0 },
+    { options: { allowFresh: false }, authorize: async () => {}, count: 1 },
+    { options: { allocationUnavailable: true }, authorize: async () => {}, count: 1 },
+  ]) {
+    const { port, calls, allocations } = fixture(row.options);
+    const settings = await port.prepareScheduledCreation(target, context);
+    await assert.rejects(port.allocateScheduledConversation(settings, context, row.authorize, 'run-a'));
+    assert.equal(allocations.length, row.count);
+    assert.equal(calls.filter(call => call.method === 'thread/start').length, 0);
+  }
+});

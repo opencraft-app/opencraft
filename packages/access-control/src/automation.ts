@@ -133,14 +133,17 @@ function automationPrompt(prompt: unknown): string {
 }
 export function parseNewConversationTarget(value: unknown): NewConversationAutomationTarget {
   const body = automationRecord(value);
-  automationFields(body, ['kind', 'projectId', 'cwd', 'prompt', 'model', 'reasoningEffort', 'initialPermissionMode']);
+  automationFields(body, ['kind', 'projectId', 'cwd', 'workspace', 'prompt', 'model', 'reasoningEffort', 'initialPermissionMode']);
   if (body.kind !== 'new-conversation') throw new AutomationError('invalid_target_kind');
   const projectId = body.projectId === undefined ? undefined : automationText(body.projectId);
   const cwd = body.cwd === undefined ? undefined : automationText(body.cwd, 4096);
-  if ((!projectId && !cwd) || (cwd && !cwd.startsWith('/'))) throw new AutomationError('invalid_creation_target');
+  if (body.workspace === 'empty' ? projectId !== undefined || cwd !== undefined
+    : body.workspace !== undefined || (!projectId && !cwd) || (cwd && !cwd.startsWith('/')))
+    throw new AutomationError('invalid_creation_target');
   const initialPermissionMode = body.initialPermissionMode ?? 'read-only';
   if (!isConversationInitialPermissionMode(initialPermissionMode)) throw new AutomationError('invalid_permission_mode');
-  return { kind: body.kind, projectId, cwd, prompt: automationPrompt(body.prompt), initialPermissionMode,
+  return { kind: body.kind, projectId, cwd, ...(body.workspace === 'empty' ? { workspace: 'empty' } : {}),
+    prompt: automationPrompt(body.prompt), initialPermissionMode,
     model: body.model === undefined ? undefined : automationText(body.model),
     reasoningEffort: body.reasoningEffort === undefined ? undefined : automationText(body.reasoningEffort) };
 }
