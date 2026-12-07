@@ -1,6 +1,51 @@
+import type { Collaboration } from "@opencraft/access-control/collaboration";
 import type { TransportExecutionBinding, TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 import type { ActorContext } from "@opencraft/identity-core/actors";
 import type { ExecutionSubmission } from "./execution-lease-store";
+
+/** Existing Host custody, with a message-scoped model authority only. */
+export function restoreManagedOrchestrationQueueContext(
+  submission: ExecutionSubmission | undefined,
+  current: () => ActorContext | null,
+): TransportSubmissionContext | null {
+  const resolved = current();
+  if (!resolved) return null;
+  const actorContext = Object.freeze({ ...resolved });
+  if (submission && (submission.ownership !== "human" || submission.personalCredentials !== false
+    || submission.principal !== null || submission.human?.actorId !== actorContext.actorId
+    || submission.human?.generation !== actorContext.generation))
+    throw Error("Workspace queued execution authority changed");
+  const assertCurrent = () => {
+    const next = current();
+    if (!next || next.actorId !== actorContext.actorId || next.generation !== actorContext.generation
+      || next.credentialId !== null || next.expiresAt !== actorContext.expiresAt)
+      throw Error("Workspace queued execution authority changed");
+  };
+  assertCurrent();
+  return Object.freeze({ sender: null, actorContext, automatedExecution: true, validUntil: actorContext.expiresAt,
+    resourceOwner: Object.freeze({ id: actorContext.actorId, assertCurrent }) });
+}
+
+/** Compose the Host queue's managed delivery and direct-Human restoration. */
+export function createWorkspaceQueueRestorer(collaboration: Pick<Collaboration,
+  "actors" | "admittedExecution" | "authorizeInput" | "executionContext" | "managedOrchestrationQueueContext" | "modelExecutionAuthority"
+>, managed: boolean) {
+  return async (threadId: string, inputId: string, submission: ExecutionSubmission | undefined) => {
+    if (managed) {
+      const delivery = restoreManagedOrchestrationQueueContext(submission,
+        () => collaboration.managedOrchestrationQueueContext(threadId, inputId));
+      if (delivery) return delivery;
+    }
+    const admitted = submission === undefined && inputId.startsWith("actor-input:")
+      && collaboration.authorizeInput(threadId, inputId, "queue");
+    if (admitted) await collaboration.admittedExecution(threadId, inputId);
+    return restoreWorkspaceQueuedContext(threadId, inputId, submission, {
+      actors: collaboration.actors,
+      executionContext: (id, execution) => collaboration.executionContext(id, execution),
+      authority: (id, input) => collaboration.modelExecutionAuthority(id, input),
+    }, admitted);
+  };
+}
 
 /** Restore the exact admitted Human delegation and its original expiry. */
 export async function restoreWorkspaceQueuedContext(

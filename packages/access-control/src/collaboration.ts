@@ -942,6 +942,39 @@ export class Collaboration {
     return {authorizer:String(row.actor_id),executor:binding?String(binding.actor_id):null,expiresAt:Number(row.expires_at),
       authorityId:String(row.id),parentAuthorityId:root?String(root.root_authority_id):undefined};
   }
+  /** Restore the model authority of one orchestration message for managed
+   * queue delivery. This lookup never creates a target execution delegation. */
+  managedOrchestrationQueueContext(threadId: string, inputId: string): ActorContext|null {
+    if (!inputId.startsWith(ACTOR_INPUT_PREFIX)) return null;
+    const origin=this.inputOrigin(threadId,inputId);
+    if (!origin?.delegationId || !origin.operationId || origin.usageSourceKind!=='system') return null;
+    let sourceThread: string;
+    if (origin.kind==='agent' && origin.senderConversation && origin.senderTurnId) {
+      const operation=this.orchestration.operationById(origin.operationId);
+      if (!operation || operation.kind!=='tell' || operation.mode!=='queue' || operation.targetThreadId!==threadId
+        || operation.clientMessageId!==inputId || operation.senderThreadId!==origin.senderConversation.threadId
+        || operation.delegationId!==origin.delegationId) return null;
+      sourceThread=operation.senderThreadId;
+    } else if (origin.kind==='parent_system_notice' && origin.senderConversation===null && origin.senderTurnId===null
+      && origin.replyExpectation==='none' && origin.operationId.startsWith('notice:')) {
+      sourceThread=threadId;
+    } else return null;
+
+    const request=this.#request(inputId.slice(ACTOR_INPUT_PREFIX.length));
+    if (!request || request.target_kind!=='conversation' || request.credential_id!==null
+      || !['transferring','queued'].includes(String(request.state))
+      || !this.authorizeInput(threadId,inputId,'queue',undefined,this.execution.serverForThread?.(threadId)??this.execution.serverId))
+      throw new CollaborationError(403,'execution_delegation_revoked');
+    const authority=this.modelExecutionAuthority(threadId,inputId);
+    if (authority.authorityId) return null;
+    const source=this.delegation(sourceThread,origin.senderTurnId??'',origin.delegationId);
+    if (authority.authorizer!==source.context.actorId || origin.delegatorActorId!==source.context.actorId
+      || request.requester_generation!==source.context.generation
+      || this.actors.get(authority.authorizer)?.kind!=='human'
+      || !this.conversationAllowed(source.context,{serverId:String(request.server_id),threadId},'message.send'))
+      throw new CollaborationError(403,'execution_delegation_revoked');
+    return {...source.context,expiresAt:Math.min(source.expiresAtMs,authority.expiresAt)};
+  }
   #validDelegation(row: Row): boolean {
     return this.actors.isCurrent({actorId:String(row.actor_id),generation:Number(row.generation),credentialId:row.credential_id as string|null,expiresAt:Number(row.expires_at)})
       && this.admittedActor(String(row.actor_id));

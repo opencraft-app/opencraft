@@ -8,7 +8,7 @@ import { openHumanAssets } from '@opencraft/plugin-local-account/assets-server';
 import { externalConversationPort, openServiceIngress } from './service-ingress.mjs';
 import { readPublishedEnvironmentIssuer } from '@opencraft/execution-environment/environment-issuer-publication';
 import {workspaceTurnOutputContext} from './workspace-turn-output-context.mjs';
-import { restoreWorkspaceQueuedContext } from '@opencraft/opencraft-daemon/workspace-queued-context';
+import { createWorkspaceQueueRestorer, restoreWorkspaceQueuedContext } from '@opencraft/opencraft-daemon/workspace-queued-context';
 import { HostWorkspaceCatalogTransport } from './host-workspace-catalog-transport.ts';
 import { createCodexWorkspaceHooks, validateCodexWorkspaceHooks, hasCodexWorkspaceHooks, configuredWorkspaceExecution } from './codex-workspace-hooks.mjs';
 import { configuredModelGatewayPath, CodexCoreControlClient } from "@opencraft/account-pool-host";
@@ -988,16 +988,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
                   resourceOwner: { id: actorContext.actorId, assertCurrent } };
               },
               scheduledInputPermissions: (threadId, inputId) => actorCollaboration.scheduledInputPermissions(threadId, inputId),
-              restoreWorkspaceSubmission: async (thread, inputId, submission) => {
-                const admitted = submission === undefined && inputId.startsWith('actor-input:')
-                  && actorCollaboration.authorizeInput(thread, inputId, 'queue');
-                if (admitted) await actorCollaboration.admittedExecution(thread, inputId);
-                return restoreWorkspaceQueuedContext(thread, inputId, submission, {
-                  actors: actorStore,
-                  executionContext: (id, execution) => actorCollaboration.executionContext(id, execution),
-                  authority: (id, input) => actorCollaboration.modelExecutionAuthority(id, input),
-                }, admitted);
-              },
+              restoreWorkspaceSubmission: createWorkspaceQueueRestorer(actorCollaboration, Boolean(codexEnvironmentLaunch)),
             },
             collaborationInput: {
               mode: id => actorCollaboration.inputMode(id),
