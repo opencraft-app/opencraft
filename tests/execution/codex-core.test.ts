@@ -101,9 +101,9 @@ for (const split of [false, true]) test(`stock Native defers an active Goal duri
   const f = await fixture(async options => ({ ...options,
     executable: process.env.OPENCRAFT_TEST_NATIVE_CLI!,
     ...(split ? { appServerEndpoint: join(options.runtimeDirectory, "app.sock") } : {}),
+    // This fixture has a synthetic model; the stock plugin marketplace can
+    // otherwise clone in the background while the private test tree is removed.
     spawnAppServer: ({ args, cwd, env }) => spawn(process.env.OPENCRAFT_TEST_NATIVE_CLI!,
-      // Marketplace sync can still be cloning after Native exits. The fixture
-      // needs only the stock Goal feature and its synthetic model upstream.
       [...args, "-c", "features.goals=true", "-c", "features.plugins=false"], { cwd, env, stdio: ["pipe", "pipe", "pipe"] }),
     fetch: async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input));

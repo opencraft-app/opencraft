@@ -19,6 +19,7 @@
     "./native-invocation": "./src/native-invocation.ts",
     "./execution-tools": "./src/execution-tools.ts",
     "./thread-cli-instruction": "./src/thread-cli-instruction.ts",
+    "./conversation": "./src/conversation.ts",
     "./automation": "./src/automation.ts",
     "./automation-smoke": "./src/automation-smoke.ts"
   },

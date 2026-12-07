@@ -20,6 +20,7 @@
     "src/environment-metadata-transport.ts",
     "src/environment-admission-handoff.ts",
     "src/capability-execution-context.ts",
+    "src/conversation-capability-execution.ts",
     "src/git-status-capability.ts",
     "src/execution-admission.worker.ts",
     "src/account-model-defaults-http.ts",
