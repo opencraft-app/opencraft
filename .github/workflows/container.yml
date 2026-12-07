@@ -2,7 +2,7 @@ name: Docker Compose
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'release/join-*']
   pull_request:
   merge_group:
 permissions:
@@ -31,6 +31,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
       - id: select
         run: node scripts/ci/ci-plan.mjs
 
@@ -55,7 +56,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
-          cache: npm
+          package-manager-cache: false
       - run: npm ci --no-audit --no-fund
       - run: node --import tsx --test tests/server/container-deployment.test.mjs tests/server/environment-issuer-supervision.test.mjs tests/browser/remote-browser-owner.test.mjs tests/server/upgrade-environment.test.mjs tests/server/workspace-agent.test.mjs tests/server/root-hands.test.mjs
       - run: node --test tests/browser/remote-browser-artifact.test.mjs tests/browser/install-owned-browser-runtime.test.mjs tests/browser/owned-electron-packaging.test.mjs
@@ -70,11 +71,18 @@ jobs:
       - run: node --test tests/tooling/container-publication.test.mjs
       - name: Smoke the four Compose roles and the Hands sandbox
         run: bash scripts/ci/smoke-container.sh
-      - name: Export the tested image (main only)
-        if: github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      # A new Join branch starts at an already published, locked SHA.
+      - name: Export the tested image
+        if: >-
+          github.repository == 'opencraft-app/opencraft' && github.ref_protected && !github.event.deleted
+          && ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+          || (github.event_name == 'push' && !github.event.created && startsWith(github.ref, 'refs/heads/release/join-')))
         run: docker save opencraft:local | gzip -1 > "/tmp/image.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: >-
+          github.repository == 'opencraft-app/opencraft' && github.ref_protected && !github.event.deleted
+          && ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+          || (github.event_name == 'push' && !github.event.created && startsWith(github.ref, 'refs/heads/release/join-')))
         with:
           name: container-${{ matrix.architecture }}
           path: /tmp/image.tar.gz
@@ -84,10 +92,12 @@ jobs:
 
   distribute:
     needs: docker-compose
-    # The PR-only plan is skipped on main. Use the direct build result.
+    # The PR-only plan is skipped on publication runs.
     if: >-
       !cancelled() && needs.docker-compose.result == 'success'
-      && github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && github.repository == 'opencraft-app/opencraft' && github.ref_protected && !github.event.deleted
+      && ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+      || (github.event_name == 'push' && !github.event.created && startsWith(github.ref, 'refs/heads/release/join-')))
     permissions:
       contents: read
       packages: write
@@ -108,6 +118,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
       - name: Install locked post-pull smoke dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -124,14 +135,18 @@ jobs:
     needs: distribute
     if: >-
       !cancelled() && needs.distribute.result == 'success'
-      && github.repository == 'opencraft-app/opencraft' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && github.repository == 'opencraft-app/opencraft' && github.ref_protected && !github.event.deleted
+      && ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+      || (github.event_name == 'push' && !github.event.created && startsWith(github.ref, 'refs/heads/release/join-')))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
       packages: write
     concurrency:
-      group: container-ghcr-promotion
+      # Serialize writes to the same immutable SHA across branches. The
+      # workflow-level main group still serializes all edge writers.
+      group: container-ghcr-promotion-${{ github.sha }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -14,22 +14,31 @@ test('build, distribution and promotion cover the same architectures', () => {
   assert.deepEqual(architectures(distribute), architectures(build));
   assert.deepEqual(promote.match(/ARCHITECTURES: (.+)/)?.[1].trim().split(/\s+/).sort(), architectures(build));
 });
-test('publication is main-only, dependent on every built architecture, with isolated write permissions', () => {
+test('only official main runs and protected Join branch updates can export or publish', () => {
   const [build, distribute, promote] = workflow.split(/\n  (?:distribute|promote):/);
-  assert.doesNotMatch(build, /packages: write/);
-  assert.match(build, /docker save opencraft:local/);
+  const policy = [
+    "github.repository == 'opencraft-app/opencraft' && github.ref_protected && !github.event.deleted",
+    "&& ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))",
+    "|| (github.event_name == 'push' && !github.event.created && startsWith(github.ref, 'refs/heads/release/join-')))",
+  ].join(' ');
+  const conditions = (section, indentation) => [...section.matchAll(
+    new RegExp(`^ {${indentation}}if: >-\\n((?: {${indentation + 2}}[^\\n]+\\n)+)`, 'gm'),
+  )].map(([, lines]) => lines.trim().replace(/\s+/g, ' '));
+  assert.match(workflow, /branches: \[main, 'release\/join-\*'\]/);
   assert.doesNotMatch(workflow, /paths:|pull_request_target/);
-  for (const section of [distribute, promote]) {
-    assert.match(section, /github.repository == 'opencraft-app\/opencraft'/);
-    assert.match(section, /github.ref == 'refs\/heads\/main'/);
-    assert.match(section, /github.event_name != 'pull_request'/);
+  assert.doesNotMatch(build, /packages: write/);
+  const exportAndUpload = build.slice(build.indexOf('- name: Export the tested image'));
+  assert.match(exportAndUpload, /docker save opencraft:local/);
+  assert.match(exportAndUpload, /actions\/upload-artifact@/);
+  assert.deepEqual(conditions(exportAndUpload, 8), [policy, policy]);
+  for (const [section, prerequisite] of [[distribute, 'docker-compose'], [promote, 'distribute']]) {
     assert.match(section, /packages: write/);
+    assert.ok(section.includes(`needs: ${prerequisite}\n`));
+    assert.deepEqual(conditions(section, 4), [
+      `!cancelled() && needs.${prerequisite}.result == 'success' && ${policy}`,
+    ]);
   }
-  assert.match(distribute, /needs: docker-compose/);
-  assert.match(promote, /needs: distribute/);
-  assert.match(distribute, /if: >-\s+!cancelled\(\) && needs\.docker-compose\.result == 'success'/);
-  assert.match(promote, /if: >-\s+!cancelled\(\) && needs\.distribute\.result == 'success'/);
-  assert.match(promote, /group: container-ghcr-promotion/);
+  assert.ok(promote.includes('group: container-ghcr-promotion-${{ github.sha }}'));
 });
 test('distribution installs locked smoke dependencies before the step that receives the registry token', () => {
   const [, distribute] = workflow.split(/\n  (?:distribute|promote):/);
@@ -83,7 +92,7 @@ exec "${node}" "$@"
   const result = spawnSync('bash', [resolve(`scripts/ci/${script}-container.sh`)], {
     encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`,
       COMMAND_LOG: log, GH_TOKEN: 'test-only', GITHUB_ACTOR: 'test', GITHUB_SHA: sha,
-      GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_STEP_SUMMARY: join(dir, 'summary'),
+      GITHUB_REF: 'refs/heads/main', GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_STEP_SUMMARY: join(dir, 'summary'),
       REMOTE_SHA: sha, ARCH: 'amd64', ARCHITECTURES: 'amd64 arm64',
       USERNS_RESTRICTION: '1', SMOKE_EXIT: '0', ...env },
   });
@@ -103,6 +112,12 @@ test('an index missing a built architecture fails closed', async t => {
 });
 test('old main run cannot move edge backwards', async t => {
   const r = await simulate(t, { REMOTE_SHA: 'c'.repeat(40) }); assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.commands, /create --tag .*:edge/);
+});
+test('a Join release publishes its SHA without moving edge, even if the SHA matches main', async t => {
+  const r = await simulate(t, { ARCHITECTURES: 'amd64', GITHUB_REF: 'refs/heads/release/join-drill' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.commands, /create --tag .*:sha-/);
   assert.doesNotMatch(r.commands, /create --tag .*:edge/);
 });
 for (const existing of ['error', 'conflict']) test(`existing SHA ${existing} fails closed`, async t => {
