@@ -12,7 +12,7 @@ import { ActorStore } from "@opencraft/access-control/actors";
 import { Collaboration, type ConversationExecutionPort, type ExecutionReceipt } from "../../packages/access-control/src/collaboration.js";
 import { ExecutionLeaseStore, snapshotExecutionSubmission, type ExecutionSubmission } from "../../apps/opencraft-daemon/src/execution-lease-store.js";
 import { OpenCraftHostStateDatabase } from "../../apps/opencraft-daemon/src/opencraft-host-state-database.js";
-import { restoreWorkspaceQueuedContext } from "../../apps/opencraft-daemon/src/workspace-queued-context.js";
+import { restoreManagedOrchestrationQueueContext, restoreWorkspaceQueuedContext } from "../../apps/opencraft-daemon/src/workspace-queued-context.js";
 
 function fixture() {
   const context = {
@@ -45,6 +45,21 @@ test("a queued automation uses its Human authority and cannot inherit personal c
   assert.equal(submission.personalCredentials, false);
   restored.resourceOwner?.assertCurrent();
   f.replaceAuthority();
+  assert.throws(() => restored.resourceOwner?.assertCurrent(), /authority changed/);
+});
+
+test("message-scoped queue recovery refuses replaced authority and personal submissions", () => {
+  const f = fixture();
+  let allowed = true;
+  const current = () => allowed ? f.context : null;
+  const restored = restoreManagedOrchestrationQueueContext(undefined, current)!;
+  const saved = snapshotExecutionSubmission(restored);
+  assert.equal(saved.personalCredentials, false);
+  assert.equal(saved.principal, null);
+  assert.equal(restoreManagedOrchestrationQueueContext(saved, current)?.actorContext?.actorId, f.context.actorId);
+  assert.throws(() => restoreManagedOrchestrationQueueContext({ ...saved, personalCredentials: true }, current),
+    /authority changed/);
+  allowed = false;
   assert.throws(() => restored.resourceOwner?.assertCurrent(), /authority changed/);
 });
 

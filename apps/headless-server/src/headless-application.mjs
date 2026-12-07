@@ -8,7 +8,7 @@ import { openHumanAssets } from '@opencraft/plugin-local-account/assets-server';
 import { externalConversationPort, openServiceIngress } from './service-ingress.mjs';
 import { readPublishedEnvironmentIssuer } from '@opencraft/execution-environment/environment-issuer-publication';
 import {workspaceTurnOutputContext} from './workspace-turn-output-context.mjs';
-import { restoreWorkspaceQueuedContext } from '@opencraft/opencraft-daemon/workspace-queued-context';
+import { restoreManagedOrchestrationQueueContext, restoreWorkspaceQueuedContext } from '@opencraft/opencraft-daemon/workspace-queued-context';
 import { HostWorkspaceCatalogTransport } from './host-workspace-catalog-transport.ts';
 import { createCodexWorkspaceHooks, validateCodexWorkspaceHooks, hasCodexWorkspaceHooks, configuredWorkspaceExecution } from './codex-workspace-hooks.mjs';
 import { configuredModelGatewayPath, CodexCoreControlClient } from "@opencraft/account-pool-host";
@@ -933,6 +933,11 @@ export async function startHeadlessServer(options = {}, composition = {}) {
               },
               scheduledInputPermissions: (threadId, inputId) => actorCollaboration.scheduledInputPermissions(threadId, inputId),
               restoreWorkspaceSubmission: async (thread, inputId, submission) => {
+                if (codexEnvironmentLaunch) {
+                  const delivery = restoreManagedOrchestrationQueueContext(submission,
+                    () => actorCollaboration.managedOrchestrationQueueContext(thread, inputId));
+                  if (delivery) return delivery;
+                }
                 const admitted = submission === undefined && inputId.startsWith('actor-input:')
                   && actorCollaboration.authorizeInput(thread, inputId, 'queue');
                 if (admitted) await actorCollaboration.admittedExecution(thread, inputId);

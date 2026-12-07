@@ -11,11 +11,17 @@ import { APP_HOST_PROTOCOL_VERSION } from "@opencraft/app-host-protocol/version"
 import { AppHostServer } from "@opencraft/app-host-server";
 import { createRoutedConversationExecution } from "@opencraft/access-control/conversation-execution";
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
-import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboration";
+import { ActorStore } from "@opencraft/access-control/actors";
+import { Collaboration } from "@opencraft/access-control/collaboration";
+import { OrchestrationRuntimeWorker } from "@opencraft/access-control/orchestration-runtime-store";
+import { ThreadOrchestrationBroker } from "@opencraft/access-control/thread-orchestration-broker";
+import { createThreadOrchestrationExecution } from "@opencraft/access-control/thread-orchestration-execution";
+import { restoreManagedOrchestrationQueueContext, restoreWorkspaceQueuedContext } from "../../apps/opencraft-daemon/src/workspace-queued-context.js";
+import { COLLABORATION_METHOD, encodeConversationRef } from "@opencraft/appserver-protocol/collaboration";
 import { OPENCRAFT_THREAD_LIFECYCLE_EXTENSION } from "@opencraft/appserver-protocol";
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
 import { createServerCodexBridgeHost } from "../../apps/opencraft-daemon/src/codex-bridge-host.js";
-import { ExecutionLeaseStore } from "../../apps/opencraft-daemon/src/execution-lease-store.js";
+import { ExecutionLeaseStore, type ExecutionSubmission } from "../../apps/opencraft-daemon/src/execution-lease-store.js";
 import { localTestBackend } from "./fixtures/local-backend.js";
 import { EnvironmentLaunchIssuer } from "@opencraft/execution-environment/environment-delivery";
 import { createCodexEnvironmentLaunch } from "../../apps/codex-core/src/environment-launch.js";
@@ -517,6 +523,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   await bridgeHost.activate("codex-1", "");
 
   let collabCalls = 0;
+  let managedCollaboration: Collaboration | undefined;
   const scopedSessionInputs = new Map<string, string>();
   const retiredSessionInputs: [string, string][] = [];
   const mcpPreparedInputs = new Set<string>();
@@ -567,7 +574,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         scopedSessionInputs.delete(threadId);
         retiredSessionInputs.push([threadId, inputId]);
       },
-      started: () => {},
+      started: (threadId, inputId, turnId) => managedCollaboration?.executionStarted(threadId, inputId, turnId),
     },
     codexDataDirectory: join(root, "codex"),
     createThreadMetadata: createThreadParticipantsMetadata(),
@@ -583,8 +590,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       close: async () => {},
     }),
     collaborationInput: {
-      mode: id => id === 'actor-input:offline-request' ? 'queue' : null,
-      authorize: (_thread, id, mode) => id === 'actor-input:offline-request' && mode === 'queue',
+      mode: id => managedCollaboration?.inputMode(id) ?? (id === 'actor-input:offline-request' ? 'queue' : null),
+      authorize: (threadId, id, mode, expectedTurnId) => managedCollaboration
+        ? managedCollaboration.authorizeInput(threadId, id, mode, expectedTurnId)
+        : id === 'actor-input:offline-request' && mode === 'queue',
     },
     collaboration: {
       command: async (_actor, body) => {
@@ -598,7 +607,20 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         assert.equal(actorContext.actorId, "human://fixture/alice");
         return { sender: null, actorContext, validUntil: actorContext.expiresAt, automatedExecution: true };
       },
-      restoreWorkspaceSubmission: async (_thread: string, _inputId: string, submission: { human?: { actorId: string } } | undefined) => {
+      restoreWorkspaceSubmission: async (threadId: string, inputId: string, submission: ExecutionSubmission | undefined) => {
+        const collaboration = managedCollaboration;
+        if (collaboration) {
+          const delivery = restoreManagedOrchestrationQueueContext(submission,
+            () => collaboration.managedOrchestrationQueueContext(threadId, inputId));
+          if (delivery) return delivery;
+          const admitted = submission === undefined && collaboration.authorizeInput(threadId, inputId, "queue");
+          if (admitted) await collaboration.admittedExecution(threadId, inputId);
+          return restoreWorkspaceQueuedContext(threadId, inputId, submission, {
+            actors: collaboration.actors,
+            executionContext: (thread, source) => collaboration.executionContext(thread, source),
+            authority: (thread, input) => collaboration.modelExecutionAuthority(thread, input),
+          }, admitted);
+        }
         const context = submission?.human?.actorId === "human://fixture/bob" ? bobContext : aliceContext;
         return {
           ...context,
@@ -1055,6 +1077,82 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     new AppHostServer({ physicalHostLifetime: "server", logicalClientRouting: true, createTransport: () => host });
   let appHost = openAppHost();
   t.after(() => appHost.close());
+  await t.test("split managed queue delivers an orchestration tell without granting credentials or a delegation", async rt => {
+    const managedRoot = join(root, "managed-collaboration");
+    await mkdir(managedRoot);
+    const actorStore = new ActorStore(join(managedRoot, "actors.sqlite"));
+    const owner = actorStore.resolveHuman({ provider: "local", subject: "managed", displayName: "Managed test", expiresAt: Date.now() + 60_000 })!;
+    {
+      using projection = new DatabaseSync(join(root, "opencraft-server.sqlite"));
+      projection.prepare("INSERT INTO actors VALUES (?,?,?,?)").run(owner.actorId, "human", 1, owner.generation);
+      projection.prepare("INSERT INTO actor_members VALUES (?,?)").run(owner.actorId, 1);
+    }
+    const execution = createRoutedConversationExecution(() => appHost, { machineId: "test", engines: [] });
+    let offset = 0;
+    const now = () => Date.now() + offset;
+    const service = managedCollaboration = new Collaboration(join(managedRoot, "collaboration.sqlite"), actorStore,
+      execution, now, () => true, undefined, (_actor, ref) => ref.threadId !== child1.threadId);
+    const runtime = new OrchestrationRuntimeWorker(join(managedRoot, "collaboration.sqlite"));
+    await runtime.start();
+    const broker = new ThreadOrchestrationBroker(service, createThreadOrchestrationExecution(() => appHost, {
+      prepared: id => service.spawnPreparation(id),
+    }), now, runtime);
+    rt.after(async () => {
+      managedCollaboration = undefined;
+      await broker.close();
+      await runtime.close();
+      await service.close();
+      actorStore.close();
+    });
+    const serverId = "server:test:codex";
+    const { thread: managedParent } = await rpc("create-managed-parent", "thread/start", { cwd: root }, aliceContext);
+    const managedParentId = managedParent.id as string;
+    service.authorizeExecution(owner, managedParentId, "managed-parent-input");
+    service.executionStarted(managedParentId, "managed-parent-input", "managed-parent-turn");
+    const scope = { serverId, threadId: managedParentId, execution: { inputId: "managed-parent-input" } };
+    await assert.rejects(broker.cli(scope, { command: "tell", idempotencyKey: "denied",
+      arguments: { reference: encodeConversationRef({ serverId, threadId: child1.threadId }), message: "forbidden" } }),
+    { code: "conversation_action_denied" });
+
+    const child = await broker.cli(scope, { command: "spawn", idempotencyKey: "spawn-managed",
+      arguments: { title: "Managed collaboration child", prompt: "managed child initial input" } }) as { threadId: string };
+    const ref = { serverId, threadId: child.threadId };
+    const childNative = () => sessions.get(bridgeIdentities.toNative(child.threadId) ?? "");
+    const hasInput = (marker: string) => childNative()?.turns.find(turn => turn.items?.some((item: any) =>
+      item.type === "userMessage" && item.content?.some((part: any) => part.text.includes(marker))));
+    await until(async () => hasInput("managed child initial input")?.status, status => status === "completed");
+    const tell = await broker.cli(scope, { command: "tell", idempotencyKey: "managed-tell",
+      arguments: { reference: encodeConversationRef(ref), message: "managed child follow-up" } }) as { operationId: string };
+    const turn = await until(async () => {
+      await service.pump();
+      return hasInput("managed child follow-up");
+    }, turn => turn?.status === "completed");
+    const op = service.orchestration.operationById(tell.operationId)!;
+    const inputId = op.clientMessageId!;
+    await assert.rejects(service.admittedExecution(child.threadId, inputId), { code: "execution_delegation_revoked" });
+    await assert.rejects(service.executionContext(child.threadId, { inputId }), { code: "execution_delegation_revoked" });
+    const nativeId = bridgeIdentities.toNative(child.threadId)!;
+    using leasesDb = new DatabaseSync(join(root, "codex", "opencraft-host-state.sqlite"), { readOnly: true });
+    const lease = new ExecutionLeaseStore(leasesDb).getSubmission(nativeId, inputId);
+    assert.equal(lease?.human?.actorId, owner.actorId);
+    assert.equal(lease?.personalCredentials, false);
+    assert.equal(lease?.principal, null);
+    assert.equal(service.usageSubmission(child.threadId, inputId)?.sourceKind, "system");
+    assert.equal(service.usageSubmission(child.threadId, inputId)?.actorId, null);
+    await broker.observe({ threadId: child.threadId, turnId: turn.id, rootTurnId: turn.id, state: "completed",
+      summary: "Managed child completion notice" });
+    offset += 5500;
+    const managedParentNative = () => sessions.get(bridgeIdentities.toNative(managedParentId) ?? "");
+    const notices = () => (managedParentNative()?.turns ?? []).filter(turn => turn.items?.some((item: any) => item.type === "userMessage"
+      && item.content?.some((part: any) => part.text.includes("Managed child completion notice"))));
+    await until(async () => {
+      await broker.reconcile();
+      await service.pump();
+      return notices();
+    }, values => values.some(turn => turn.status === "completed"));
+    await broker.reconcile();
+    assert.equal(notices().length, 1);
+  });
   await t.test("heartbeat detach and a lost private start reply preserve one queued execution", async rt => {
     const { thread } = await rpc("resume-queue-thread", "thread/start", { cwd: root }, aliceContext);
     const threadId = thread.id as string, inputId = "msg-resume-queue";
