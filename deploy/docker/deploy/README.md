@@ -260,10 +260,11 @@ policy permits that capability, add it to the opted-in root Hands only and
 retain the shipped seccomp profile. The default composition does not add it.
 Existing workspaces and explicit project paths are not moved or changed. An
 authorized thread operation can reuse its stored managed leaf, but cannot select
-the mount or another allocation. For these deployments, select the source thread
-by ID when resuming or forking. The private directory mode protects against non-root OS
-identities. It does not add per-Actor read isolation to the built-in Codex
-profiles on a shared root executor.
+the mount or another allocation. Forks from or into a managed workspace use the
+admitted thread ID, not a rollout path or embedded history. Ordinary project
+forks can still use the admitted thread's rollout path or history. The private
+directory mode protects against non-root OS identities. It does not add
+per-Actor read isolation to the built-in Codex profiles on a shared root executor.
 On an opted-in host, `automation create-new --empty-workspace` lets each
 occurrence use a fresh private workspace without providing a project or cwd.
 

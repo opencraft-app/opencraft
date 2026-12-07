@@ -80,6 +80,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   let staleActiveReads = 0;
   let pauseNativeMetadata: (() => Promise<void>) | undefined;
   const lifecycleRequests: string[] = [];
+  const forkSelectors: { path: unknown; history: unknown }[] = [];
   const sideChatInstructions = "Side chat fixture";
   const sideChatSettingsRequests: { threadId: string; collaborationMode: unknown }[] = [];
   let unarchiveFault: "before" | "after" | "after-confirmed" | undefined;
@@ -143,6 +144,7 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         const source = frame.method === "thread/fork" ? sessions.get(frame.params.threadId) : undefined;
         if (frame.method === "thread/fork") {
           lifecycleRequests.push(frame.method);
+          forkSelectors.push({ path: frame.params.path, history: frame.params.history });
           if (!source?.loaded) {
             socket.send(JSON.stringify({ id: frame.id, error: { code: -32600, message: "Fork source is not loaded" } }));
             return;
@@ -769,7 +771,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     }, aliceActorOnly);
     assert.equal(resumed.thread.cwd, ordinaryCwd);
     await assert.rejects(rpc("managed-fork-by-path", "thread/fork", {
-      threadId, path: join(root, "unsupported-rollout-selector.jsonl"),
+      threadId, path: header.thread.path,
+    }, aliceActorOnly), { code: -32602 });
+    await assert.rejects(rpc("managed-fork-by-history", "thread/fork", {
+      threadId, history: [],
     }, aliceActorOnly), { code: -32602 });
     await assert.rejects(rpc("managed-fork-other", "thread/fork", {
       threadId, cwd: scheduledCwd,
@@ -785,6 +790,24 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     const submitted = await rpc("managed-turn-own", "turn/start", { threadId, cwd: ordinaryCwd,
       clientUserMessageId: "managed-retained-input", input }, aliceActorOnly);
     assert.ok(submitted.turn.id);
+  });
+
+  await t.test("opted-in Hands preserves full-access project forks by path or history", async () => {
+    const metadata = await rpc("project-fork-header", "thread/read", { threadId: parentId, includeTurns: false }, aliceActorOnly);
+    assert.equal(typeof metadata.thread.path, "string");
+    const selectors = [{ path: metadata.thread.path }, { history: [] }];
+    for (const [index, selector] of selectors.entries()) {
+      const reply = await rpc(`project-fork-selector-${index}`, "thread/fork", {
+        threadId: parentId, sandbox: "danger-full-access", ...selector,
+      }, aliceActorOnly);
+      assert.notEqual(reply.thread.id, parentId);
+      assert.equal(reply.thread.cwd, root);
+      assert.equal(reply.sandbox.type, "dangerFullAccess");
+      assert.deepEqual(forkSelectors.at(-1), { path: undefined, history: selector.history });
+    }
+    await assert.rejects(rpc("project-fork-managed-destination", "thread/fork", {
+      threadId: parentId, path: metadata.thread.path, cwd: ordinaryCwd,
+    }, aliceActorOnly), { code: -32602 });
   });
 
   await t.test("recoverable side chats apply their settings and resume through a new client", async () => {

@@ -1,6 +1,8 @@
 import { ThreadCatalogPublisher } from "@opencraft/app-host-server/thread-catalog";
 import { HostInteractions, InteractionFault, InteractionResponseNotDispatched } from "@opencraft/app-host-server/interactions";
 import { createHash, randomUUID } from "node:crypto";
+import { realpath } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { OPENCRAFT_DESKTOP_ATTACH } from "@opencraft/appserver-protocol/desktop";
 import { COLLABORATION_METHOD } from "@opencraft/appserver-protocol/collaboration";
 import {
@@ -160,6 +162,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       projectHistory?: (method: string, params: Record<string, unknown>, result: unknown) => unknown;
       /** Local projection; archive authority and public identities remain with the Bridge Host. */
       readNativeHistory?: (method: string, params: Record<string, unknown>) => Promise<unknown>;
+      /** Read the admitted native Thread header if this bridge has not adopted it. */
+      readUnbridgedForkSource?: (threadId: string) => Promise<unknown>;
       /**
        * Trusted Host dispatcher for dynamic tools (as the local Host's nativeTool). Null leaves a
        * tool to the clients; domain authorization and effect receipts belong to the dispatcher.
@@ -1187,12 +1191,6 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         message: "Managed Codex workspace selection rejected", data: { submissionOutcome: "rejected",
           ...(context.managedCodexSourceThreadId ? { orchestrationRejected: true } : {}) } } }, client);
     };
-    // Files or embedded history can select a different source than the admitted Thread ID.
-    if (authorizeWorkspace && method === "thread/fork" &&
-        ((p.path != null && p.path !== "") || p.history != null)) {
-      rejectWorkspace();
-      return;
-    }
     const checkWorkspace = async (sourceThreadId?: string) => {
       if (!authorizeWorkspace) return true;
       const readRetainedCwd = sourceThreadId && this.gateway.owns(sourceThreadId) ? async () => {
@@ -1304,6 +1302,31 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     }
     if (!optIn && method !== undefined) await this.prepareRoute(method, threadId, p.watch);
     const bridged = !optIn && this.gateway.owns(threadId);
+    const usesForkPath = method === "thread/fork" && p.path != null && p.path !== "";
+    let checkedForkPath = false;
+    if (authorizeWorkspace && method === "thread/fork" && (usesForkPath || p.history != null)) {
+      try {
+        const header = object(object(bridged
+          ? await this.gateway.observe(threadId, { view: "thread", includeTurns: false })
+          : await this.policy.readUnbridgedForkSource?.(threadId)).thread);
+        if (typeof header.cwd !== "string" || !isAbsolute(header.cwd)) throw Error("Fork source is unavailable");
+        // Alternative history selectors stay available to ordinary Threads.
+        // They cannot transfer custody of a managed cwd or override the admitted source.
+        await authorizeWorkspace({ cwd: header.cwd });
+        if (usesForkPath) {
+          const requested = p.path, source = header.path;
+          if (typeof requested !== "string" || typeof source !== "string" || !isAbsolute(source))
+            throw Error("Fork rollout is unavailable");
+          if (requested !== source && await realpath(requested) !== await realpath(source))
+            throw Error("Fork rollout is not the admitted Thread");
+          // It names the same authorized rollout. Fork by ID so the native
+          // request and environment delivery cannot reselect the source.
+          checkedForkPath = true;
+          const { path: _verifiedPath, ...byThread } = p;
+          p = byThread;
+        }
+      } catch { rejectWorkspace(); return; }
+    }
     if (authorizeWorkspace && method === "thread/resume" && !bridged && p.history != null) {
       rejectWorkspace();
       return;
@@ -1351,7 +1374,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       // Resume coordinators may echo a rollout path from metadata. Keep the
       // authorized Thread ID as the sole source on opt-in fallback routes.
       const outgoing = authorizeWorkspace && method === "thread/resume"
-        ? JSON.stringify({ ...frame, params: { ...p, path: null } }) : raw;
+        ? JSON.stringify({ ...frame, params: { ...p, path: null } })
+        : checkedForkPath ? JSON.stringify({ ...frame, params: p }) : raw;
       if (this.legacy.sendWithContext) return this.legacy.sendWithContext(outgoing, context);
       return this.legacy.send(outgoing);
     }

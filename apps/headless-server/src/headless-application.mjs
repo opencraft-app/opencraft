@@ -1137,6 +1137,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
           ...(codexEngineHost&&codexReader?{adoptExisting:true,newThreads:true,
             resolvePermissions:(selection,cwd)=>resolveCodexPermissions(codexReader,selection,cwd),
             allocatePrivateWorkspace, authorizePrivateWorkspace,
+            readUnbridgedForkSource:threadId=>codexReader.request('thread/read',{threadId,includeTurns:false}),
             projectlessWorkspace:async()=>{
               const projectless=process.env.OPENCRAFT_CODEX_PROJECTLESS_DIR||join(dataDirectory,'codex','projectless-workspaces');
               await mkdir(projectless,{recursive:true,mode:0o700});

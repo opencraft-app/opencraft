@@ -545,6 +545,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
   const bridge = new CodexProviderBridge(statefulFallback, options.bridge, {
     exclusive: true,
     readNativeHistory: (method, params) => readTranscript(method, params),
+    readUnbridgedForkSource: threadId => readTranscript("thread/read", { threadId, includeTurns: false }),
     admissionPaused: paused,
     resolvePermissions: (selection, cwd) => resolveCodexPermissions(reader, selection, cwd),
     allocatePrivateWorkspace: options.allocatePrivateWorkspace,
