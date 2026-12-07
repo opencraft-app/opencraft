@@ -336,6 +336,10 @@ export class ThreadOrchestrationBroker {
   }
   async authorizeNewAutomation(serverId: string, target: NewConversationAutomationTarget, context: ActorContext,
     assertCurrent: () => void, spaceId?: string): Promise<AutomationGrantScope> {
+    // A fresh cwd cannot select a space. Only an authenticated source
+    // conversation supplies the durable space used when the schedule fires.
+    if (target.workspace === 'empty' && spaceId === undefined)
+      throw new CollaborationError(409, 'automation_space_required');
     const execution = this.collaboration.execution;
     const trusted = this.collaboration.scheduledCreationContext(context, serverId, () => {
       assertCurrent();

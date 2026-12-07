@@ -1106,6 +1106,16 @@ test('the automation connector writes without approval and schedules fresh conve
   assert.equal(task.target.kind, 'new-conversation');
   assert.equal(task.target.initialPermissionMode, 'full');
   assert.equal(task.permissionProfile, ':danger-full-access');
+  await assert.rejects(collaboration.command(author, {
+    action: 'automation', command: 'create', idempotencyKey: 'unbound-empty',
+    arguments: { serverId, target: { kind: 'new-conversation', workspace: 'empty', prompt: daily.prompt },
+      schedule: { kind: 'once', at: Date.now() + 86_400_000 } },
+  }), { code: 'automation_space_required' });
+  const scopedEmpty = await main.call('create_new', { ...daily, workspace: 'empty', key: 'scoped-empty' });
+  assert.equal(scopedEmpty.isError, false);
+  assert.equal(scopedEmpty.value.spaceId, 'author-space');
+  assert.equal(scopedEmpty.value.target.workspace, 'empty');
+  assert.equal((await main.call('delete', { id: scopedEmpty.value.id, key: 'delete-scoped-empty' })).isError, false);
   assert.equal((await main.call('show', { id: task.id })).value.grantId, task.grantId);
   assert.deepEqual((await secondary.call('list')).value.items, []);
   assert.equal((await secondary.call('show', { id: task.id })).value.error, 'automation_unavailable');

@@ -10,7 +10,7 @@ import { CliError } from "./errors";
 
 export const automationHelp = `  automation create <ref-or-link> <prompt> --key <key>
     (--at <RFC3339> | --cron <expression> --timezone <IANA-zone>)
-  automation create-new <prompt> --key <key> (--project <id> | --cwd <absolute-path> | --empty-workspace)
+  automation create-new <prompt> --key <key> (--project <id> | --cwd <absolute-path>)
     [--server <id>] [--model <model>] [--reasoning-effort <effort>]
     [--permission-mode <read-only|accept-edits|full>]
     (--at <RFC3339> | --cron <expression> --timezone <IANA-zone>)
@@ -130,10 +130,11 @@ export function automationRequest(
     }
     const prompt = readPrompt(command === "create" ? args[3]! : id);
     if (command === "create-new") {
-      const empty = options["empty-workspace"] === true;
-      if (empty ? options.project !== undefined || options.cwd !== undefined
-        : (!options.project && !options.cwd) || options.project === "" || options.cwd === "")
-        throw new CliError(2, "AUTOMATION_DESTINATION_REQUIRED", "Choose --project, --cwd or --empty-workspace.");
+      if (options["empty-workspace"])
+        throw new CliError(2, "AUTOMATION_SPACE_REQUIRED",
+          "To schedule a new empty workspace, ask OpenCraft in the conversation whose space should own the schedule.");
+      if ((!options.project && !options.cwd) || options.project === "" || options.cwd === "")
+        throw new CliError(2, "AUTOMATION_DESTINATION_REQUIRED", "Choose --project or --cwd.");
       if (options.cwd !== undefined && !options.cwd.startsWith("/"))
         throw new CliError(2, "INVALID_ARGUMENTS", "--cwd must be absolute on the Server.");
       const initialPermissionMode = options["permission-mode"];
@@ -145,7 +146,6 @@ export function automationRequest(
           serverId: resolveServer(servers),
           target: {
             kind: "new-conversation", prompt, projectId: options.project, cwd: options.cwd,
-            ...(empty ? { workspace: "empty" as const } : {}),
             model: options.model, reasoningEffort: options["reasoning-effort"], initialPermissionMode,
           },
           schedule,
