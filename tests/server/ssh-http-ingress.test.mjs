@@ -82,7 +82,8 @@ test('dynamic SSH keys retain trusted submission context and retire when their a
     ws.on('error', () => {});
     await once(ws, 'open');
     const message = once(ws, 'message'); ws.send(JSON.stringify({ id: 1, method: 'initialize', params: {} })); await message;
-    assert.equal(contexts.length, 1); assert.deepEqual(contexts[0], submissionContext);
+    assert.equal(contexts.length, 1);
+    assert.deepEqual(contexts[0], { ...submissionContext, queueDiscardSource: 'cli' });
     const intruder = new WebSocket(`ws://127.0.0.1:${scoped.port}/rpc`);
     intruder.on('error', () => {});
     await assert.rejects(once(intruder, 'open'), /socket hang up/);
