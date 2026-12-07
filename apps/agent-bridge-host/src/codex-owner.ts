@@ -1,12 +1,14 @@
 import { refreshCodexExecutionConfiguration, type CodexExecutionEnvironmentLaunch } from "@opencraft/codex-execution";
 import WebSocket from 'ws';
 import { stat } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { CodexCoreControlClient, openCodexNativeSocket } from '@opencraft/account-pool-host';
 import { CodexCoreReadIsolation } from '@opencraft/account-pool-host/codex-core-read-isolation';
 import { BRIDGE_MAX_FRAME_BYTES } from '@opencraft/agent-bridge-protocol';
 import { codexDeclaration } from './codex-declaration.js';
-import { CodexBridgeError, type CodexOwnerPort } from './codex.js';
+import { CodexBridgeError, NativeConfigurationFailure, NativePreparationFault, type CodexOwnerPort } from './codex.js';
+import { nativeConfigurationStatus, type NativeConfigurationDiagnostic } from './codex-configuration-diagnostic.js';
 import { nativeCreateDiagnostic } from './codex-create-diagnostic.js';
 
 type InitialConfiguration = {
@@ -100,9 +102,53 @@ export class CodexOwnerConnection implements CodexOwnerPort {
   private readonly pendingSettings = new Map<string, Record<string, any>>();
   private initialAuthFresh = false;
   async configureExecution(threadId:string,environment:Readonly<Record<string,string>>,preparationDeadlineMs=Date.now()+25000,sessionMcp?:Record<string,unknown>|null,environmentLaunch?:CodexExecutionEnvironmentLaunch):Promise<void> {
-    if(!Number.isSafeInteger(preparationDeadlineMs)||preparationDeadlineMs<=Date.now())throw new CodexBridgeError('unsupported','cliUnavailable');
-    const deadline=performance.now()+Math.min(25000,preparationDeadlineMs-Date.now());
-    const current=()=>{if(this.failed||performance.now()>=deadline)throw new CodexBridgeError('unsupported','cliUnavailable');};
+    const progress: Omit<NativeConfigurationDiagnostic, 'category'> = { stage: 'begin', nativeStatus: 'not-observed' };
+    try {
+      await this.prepareExecution(threadId, environment, preparationDeadlineMs, progress, sessionMcp, environmentLaunch);
+    } catch (error) {
+      const category = error instanceof NativePreparationFault ? error.category
+        : error instanceof CodexBridgeError
+          ? error.kind === 'unsupported' ? 'unsupported' : 'rpc-rejected'
+          : progress.stage === 'preserve-permissions' ? 'permissions-unavailable'
+          : progress.stage === 'check-idle' ? 'invalid-native-state' : 'unexpected';
+      throw new NativeConfigurationFailure({ ...progress, category },
+        error instanceof CodexBridgeError ? error.kind : undefined);
+    }
+  }
+
+  private async prepareExecution(threadId: string, environment: Readonly<Record<string,string>>, preparationDeadlineMs: number,
+    progress: Omit<NativeConfigurationDiagnostic, 'category'>, sessionMcp?: Record<string,unknown> | null,
+    environmentLaunch?: CodexExecutionEnvironmentLaunch): Promise<void> {
+    const remaining = preparationDeadlineMs - Date.now();
+    if (!Number.isSafeInteger(preparationDeadlineMs) || remaining <= 0)
+      throw new NativePreparationFault('unsupported', 'Preparation deadline expired', 'deadline');
+    const deadline = performance.now() + Math.min(25000, remaining);
+    const current = () => {
+      if (this.failed) throw new NativePreparationFault('unsupported', 'Core connection unavailable', 'connection-unavailable');
+      if (performance.now() >= deadline) throw new NativePreparationFault('unsupported', 'Preparation deadline expired', 'deadline');
+    };
+    const readThread = async (readDeadline = deadline) => {
+      current();
+      const snapshot = await this.request('thread/read', { threadId, includeTurns: false }, Math.max(1, readDeadline - performance.now())) as any;
+      progress.nativeStatus = nativeConfigurationStatus(snapshot?.thread?.status?.type);
+      current();
+      return snapshot;
+    };
+    // Only poll the metadata read before changing configuration. Never retry a
+    // configuration mutation or a turn/start whose outcome might be unknown.
+    const readForRefresh = async () => {
+      let snapshot = await readThread();
+      if (initial || progress.nativeStatus !== 'active' || snapshot?.thread?.ephemeral === true) return snapshot;
+      progress.stage = 'wait-for-idle';
+      const idleDeadline = Math.min(deadline, performance.now() + 1000);
+      for (let pollMs = 10; progress.nativeStatus === 'active' && snapshot?.thread?.ephemeral !== true; pollMs = Math.min(2 * pollMs, 100)) {
+        const remaining = idleDeadline - performance.now();
+        if (remaining <= 0) throw new NativePreparationFault('unsupported', 'Native thread stayed active', 'native-busy');
+        await delay(Math.min(pollMs, remaining));
+        snapshot = await readThread(idleDeadline);
+      }
+      return snapshot;
+    };
     const desiredEnvironmentKey = environmentLaunch?.key ?? null;
     if(this.uncertainConfigurations.has(threadId)){this.initialConfigurations.delete(threadId);this.appliedConfigurations.delete(threadId);this.appliedEnvironmentKeys.delete(threadId);}
     const desiredConfig: Record<string, unknown> = {
@@ -112,10 +158,13 @@ export class CodexOwnerConnection implements CodexOwnerPort {
     const initial=this.initialConfigurations.get(threadId);
     let initialSettings: Record<string, unknown> | undefined;
     if(initial) {
-      current();
-      const read=await this.request('thread/read',{threadId,includeTurns:false},Math.max(1,deadline-performance.now())) as any;
-      current();
-      if(read?.thread?.status?.type!=='idle'||read.thread.ephemeral===true)throw new CodexBridgeError('unsupported','cliUnavailable');
+      progress.stage = 'initial-read';
+      const read = await readThread();
+      if (read?.thread?.ephemeral === true)
+        throw new NativePreparationFault('unsupported', 'Ephemeral thread', 'ephemeral');
+      if (progress.nativeStatus !== 'idle')
+        throw new NativePreparationFault('unsupported', 'Native thread is not idle', progress.nativeStatus === 'active' ? 'native-busy' : 'invalid-native-state');
+      progress.stage = 'initial-history';
       try {
         await initial.historyProof;
         current();
@@ -161,19 +210,21 @@ export class CodexOwnerConnection implements CodexOwnerPort {
             // Native section IDs are UUIDs. This impossible destination is
             // rejected after the flush, without changing a concurrently pinned
             // section. Native has no separate materialization RPC.
+            progress.stage = 'materialize';
             try {
               await this.request('thread/section/move', { threadId, sectionId: 'opencraft:materialize-only' }, Math.max(1, deadline - performance.now()));
-              throw new CodexBridgeError('unsupported', 'cliUnavailable');
+              throw new NativePreparationFault('unsupported', 'Unverified native allocation', 'unverified-initial-configuration');
             } catch (error) {
               if (!(error instanceof CodexBridgeError) || error.kind !== 'explicit-reject') throw error;
             }
             current();
           }
+          progress.stage = 'verify-rollout';
           const persisted = typeof path === 'string'
             && await stat(path).then(value => value.isFile() && value.size > 0, () => false);
           current();
           if (!persisted || this.initialConfigurations.get(threadId) !== initial)
-            throw new CodexBridgeError('unsupported', 'cliUnavailable');
+            throw new NativePreparationFault('unsupported', 'Unverified native allocation', 'unverified-initial-configuration');
           // A live resume can still try to read unindexed history. The Native
           // creation reply already attested these settings on this empty Thread.
           initialSettings = initial.settings;
@@ -182,10 +233,9 @@ export class CodexOwnerConnection implements CodexOwnerPort {
     } else {
       const applied = this.appliedConfigurations.get(threadId);
       if (applied && isDeepStrictEqual(applied, desiredConfig) && (this.appliedEnvironmentKeys.get(threadId) ?? null) === desiredEnvironmentKey) {
-        current();
-        const read = await this.request('thread/read', { threadId, includeTurns: false }, Math.max(1, deadline - performance.now())) as any;
-        current();
-        if (read?.thread?.ephemeral === true) throw new CodexBridgeError('unsupported', 'cliUnavailable');
+        progress.stage = 'verify-installed';
+        const read = await readThread();
+        if (read?.thread?.ephemeral === true) throw new NativePreparationFault('unsupported', 'Ephemeral thread', 'ephemeral');
         if (read?.thread?.status?.type === 'idle' && this.appliedConfigurations.get(threadId) === applied) {
           return;
         }
@@ -194,11 +244,12 @@ export class CodexOwnerConnection implements CodexOwnerPort {
     }
     await refreshCodexExecutionConfiguration(threadId,desiredConfig,{
       request:async(method,params)=>{
+        if (method === 'thread/read') return progress.stage === 'read-thread' ? readForRefresh() : readThread();
         current();
         try {return await this.request(method,params,Math.max(1,deadline-performance.now()));}
         catch(error){
           const readOnlyResume=method==='thread/resume'&&params.config===undefined;
-          if(method!=='thread/read'&&!readOnlyResume&&error instanceof CodexBridgeError&&error.kind==='unknown-outcome'){
+          if(!readOnlyResume&&error instanceof CodexBridgeError&&error.kind==='unknown-outcome'){
             this.initialConfigurations.delete(threadId);
             this.appliedConfigurations.delete(threadId);this.appliedEnvironmentKeys.delete(threadId);
             this.uncertainConfigurations.add(threadId);
@@ -207,9 +258,10 @@ export class CodexOwnerConnection implements CodexOwnerPort {
         }
       },current,
       initialSettings: initialSettings ?? this.pendingSettings.get(threadId),
-      stage:()=>{},nativeStatus:()=>{},ephemeral:()=>{throw new CodexBridgeError('unsupported','cliUnavailable');},
+      stage:stage=>{progress.stage=stage;},nativeStatus:status=>{progress.nativeStatus=nativeConfigurationStatus(status);},
+      ephemeral:()=>{throw new NativePreparationFault('unsupported', 'Ephemeral thread', 'ephemeral');},
       cancelRelease:()=>{},retirement:()=>this.retirements.get(threadId),waitForRetirement:true,retirementTimeoutMs:Math.max(1,deadline-performance.now()),
-      pending:()=>new CodexBridgeError('unsupported','cliUnavailable: native runtime has not retired'),invalidate:()=>{this.initialConfigurations.delete(threadId);this.appliedConfigurations.delete(threadId);this.appliedEnvironmentKeys.delete(threadId);},
+      pending:()=>new NativePreparationFault('unsupported', 'Native runtime has not retired', 'retirement-pending'),invalidate:()=>{this.initialConfigurations.delete(threadId);this.appliedConfigurations.delete(threadId);this.appliedEnvironmentKeys.delete(threadId);},
       retire:live=>{this.retirements.set(threadId,live);this.pendingSettings.set(threadId,live);},unsubscribed:()=>{},clearRetirement:()=>{this.retirements.delete(threadId);},
     }, environmentLaunch);
     this.appliedConfigurations.set(threadId, structuredClone(desiredConfig));
@@ -276,7 +328,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
       return;
     }
     if (error?.code === -32084) {
-      pending.reject(new CodexBridgeError('explicit-reject', 'Execution environment unavailable'));
+      pending.reject(new NativePreparationFault('explicit-reject', 'Execution environment unavailable', 'environment-rejected'));
       return;
     }
     const message = typeof error?.message === 'string' ? error.message : '';
@@ -302,7 +354,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
     pending.reject(new CodexBridgeError(kind, stale ? 'Target turn is no longer active' : createFailure?.reason === 'model-catalog-unavailable' ? 'Models are temporarily unavailable. Try again later.' : 'Native request refused; query its outcome',unmaterialized?'unmaterialized':turnsUnavailable?'turns-unavailable':undefined,createFailure));
   }
   private write(value: unknown): void {
-    if (this.failed || this.socket?.readyState !== WebSocket.OPEN) throw new CodexBridgeError('unknown-outcome', 'Core connection unavailable');
+    if (this.failed || this.socket?.readyState !== WebSocket.OPEN) throw new NativePreparationFault('unknown-outcome', 'Core connection unavailable', 'connection-unavailable');
     this.socket.send(JSON.stringify(value));
   }
   private async turnHeaderIds(threadId: string, timeoutMs: number): Promise<string[]> {
@@ -322,7 +374,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
   }
   readHistory(method: string, params: Record<string, unknown>, timeoutMs = 30_000): Promise<unknown> {
     if (!this.historyReads || this.failed)
-      return Promise.reject(new CodexBridgeError('unknown-outcome', 'History read connection is unavailable'));
+      return Promise.reject(new NativePreparationFault('unknown-outcome', 'History read connection is unavailable', 'connection-unavailable'));
     return this.requestNative(method, params, timeoutMs, this.historyReads, AbortSignal.timeout(Math.max(1, Math.ceil(timeoutMs))));
   }
   request(method: string, params: Record<string, unknown>, timeoutMs = 30_000): Promise<unknown> {
@@ -330,7 +382,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
   }
   private requestNative(method: string, params: Record<string, unknown>, timeoutMs: number, historyReads?: CodexCoreReadIsolation, signal?: AbortSignal): Promise<unknown> {
     if (method === 'thread/resume' || method === 'thread/fork') params = { ...params, excludeTurns: true };
-    if (this.pending.size >= 256) return Promise.reject(new CodexBridgeError('explicit-reject', 'Native request capacity reached'));
+    if (this.pending.size >= 256) return Promise.reject(new NativePreparationFault('explicit-reject', 'Native request capacity reached', 'rpc-capacity'));
     const initial=method==='turn/start'&&typeof params.threadId==='string'?this.initialConfigurations.get(params.threadId):undefined;
     if(method==='turn/start'&&typeof params.threadId==='string')this.initialConfigurations.delete(params.threadId);
     if((method==='thread/unsubscribe'||method==='thread/delete'||(method==='thread/resume'&&params.config!==undefined))&&typeof params.threadId==='string'){
@@ -347,7 +399,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
       :null;
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {
-      const timer = historyReads ? undefined : setTimeout(() => { this.pending.delete(id); reject(new CodexBridgeError('unknown-outcome', 'Native request outcome unknown')); }, timeoutMs);
+      const timer = historyReads ? undefined : setTimeout(() => { this.pending.delete(id); reject(new NativePreparationFault('unknown-outcome', 'Native request outcome unknown', 'rpc-timeout')); }, timeoutMs);
       this.pending.set(id, { resolve:value=>{
         if((method==='thread/unsubscribe'||method==='thread/delete')&&typeof params.threadId==='string'){
           this.initialConfigurations.delete(params.threadId);
@@ -378,7 +430,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
       if (historyReads) {
         // The dedicated reader owns this read's deadline and frame failure.
         void historyReads.read(message, signal).then(reply => this.receive(JSON.parse(reply))).catch(() => {
-          if (this.pending.delete(id)) reject(new CodexBridgeError('unknown-outcome', 'History read connection is unavailable'));
+          if (this.pending.delete(id)) reject(new NativePreparationFault('unknown-outcome', 'History read connection is unavailable', 'connection-unavailable'));
         });
       } else {
         try { this.write(message); }
@@ -392,7 +444,7 @@ export class CodexOwnerConnection implements CodexOwnerPort {
     if (this.failed) return;
     this.failed = true;
     this.historyReads?.close();
-    for (const request of this.pending.values()) { clearTimeout(request.timer); request.reject(new CodexBridgeError('unknown-outcome', 'Native connection lost')); }
+    for (const request of this.pending.values()) { clearTimeout(request.timer); request.reject(new NativePreparationFault('unknown-outcome', 'Native connection lost', 'connection-unavailable')); }
     this.pending.clear(); this.initialConfigurations.clear(); this.appliedConfigurations.clear(); this.appliedEnvironmentKeys.clear(); this.socket?.terminate(); this.lost(fault ?? { method: 'unknown', reason: 'connection' });
   }
   close(): void { this.fail(); }

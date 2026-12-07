@@ -1,5 +1,6 @@
 import type { QueueDiscardOrigin } from "@opencraft/appserver-protocol";
 import { parseQueueDiscardOrigin } from "./queue-discard-origin.js";
+import { readNativeConfigurationDiagnostic } from "./codex-configuration-diagnostic.js";
 import { isAbsolute } from "node:path";
 import { readFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
@@ -1139,7 +1140,7 @@ export class BridgeHost {
         ...(retainedNativeSessionId !== undefined ? { retainedNativeSessionId } : {}),
         ...(cliEnvironment ? { cliEnvironment } : {}),
         ...(environmentLaunch !== undefined ? { environmentLaunch } : {}),
-        ...(cliEnvironment || command.params.sessionMcp !== undefined
+        ...(cliEnvironment || command.params.sessionMcp !== undefined || environmentLaunch !== undefined
           ? {
               cliPreparationDeadlineMs: (() => {
                 const requestTimeoutMs = this.options.requestTimeoutMs ?? 30000;
@@ -1155,17 +1156,25 @@ export class BridgeHost {
         threadId: receipt.route,
         executionEpoch: receipt.epoch,
       });
-      if (command.method === "turn/start" && "error" in response && response.error.message === "cliUnavailable") {
-        // The Codex provider historically uses cliUnavailable for every failed
-        // native configuration refresh, including MCP or required ENV only.
-        // With no launcher lease, this is not a CLI refusal even when an older
-        // provider generation uses the old error text.
-        if (issuedTurnCli) {
-          const cliStage: CliFailureStage = "native-configuration";
-          response = { ...response, error: { ...response.error, data: { cliStage } } };
-        } else {
-          const { data: _legacyCliDetail, ...failure } = response.error;
-          response = { ...response, error: { ...failure, message: "Execution configuration unavailable" } };
+      if (command.method === "turn/start" && "error" in response) {
+        const legacyCliError = response.error.message === "cliUnavailable";
+        const data = response.error.data;
+        const nativeConfiguration = this.generations.get(receipt.generation)?.provider.providerId === "codex" &&
+          (legacyCliError || response.error.code === -32084) &&
+          data && typeof data === "object" && "nativeConfiguration" in data
+          ? readNativeConfigurationDiagnostic(data.nativeConfiguration) : undefined;
+        if (legacyCliError || nativeConfiguration) {
+          const { data: _raw, ...error } = response.error;
+          const cliStage: CliFailureStage | undefined = legacyCliError && issuedTurnCli ? "native-configuration" : undefined;
+          response = { ...response, error: {
+            ...error,
+            message: legacyCliError && !issuedTurnCli ? "Execution configuration unavailable" : error.message,
+            ...(cliStage || nativeConfiguration ? { data: {
+              ...(cliStage ? { cliStage } : {}), ...(nativeConfiguration ? { nativeConfiguration } : {}),
+            } } : {}),
+          } };
+          if (nativeConfiguration)
+            console.warn("[codex-native]", JSON.stringify({ event: "turn-configuration-rejected", ...nativeConfiguration }));
         }
       }
       let state = dispatchSettlement(response);

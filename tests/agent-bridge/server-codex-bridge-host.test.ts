@@ -67,7 +67,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const sessions = new Map<string, { id: string; cwd: string; loaded: boolean; archived: boolean; name?: string; turns: any[]; env?: Record<string, string>; mcp?: { url?: string; enabled?: boolean }; permissions?: string | null; approvalPolicy?: string | null }>();
   let pauseUnarchive = async () => {};
   let pauseNativeResume: (() => Promise<void>) | undefined;
-  let refuseNativeConfiguration = false;
+  let refuseNativeConfiguration: number | undefined;
+  let staleActiveReadAfter: string | undefined;
+  let staleActiveThread: string | undefined;
+  let staleActiveReads = 0;
   let pauseNativeMetadata: (() => Promise<void>) | undefined;
   const lifecycleRequests: string[] = [];
   const sideChatInstructions = "Side chat fixture";
@@ -180,8 +183,9 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
       }
       if (frame.method === "thread/resume") {
         if (refuseNativeConfiguration && frame.params.config) {
-          refuseNativeConfiguration = false;
-          socket.send(JSON.stringify({ id: frame.id, error: { code: -32600, message: "Native tool configuration refused" } }));
+          const code = refuseNativeConfiguration;
+          refuseNativeConfiguration = undefined;
+          socket.send(JSON.stringify({ id: frame.id, error: { code, message: "Refused /private/synthetic-path" } }));
           return;
         }
         if (pauseNativeResume) {
@@ -228,12 +232,17 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
           socket.send(JSON.stringify({ id: frame.id, error: { code: -32602, message: "Thread not found" } }));
           return;
         }
+        const staleActive = frame.params.includeTurns === false && staleActiveThread === current.id;
+        if (staleActive) {
+          staleActiveThread = undefined;
+          staleActiveReads++;
+        }
         const thread = {
           id: current.id,
           cwd: current.cwd,
           name: current.name ?? null,
           path: rollout(current.id, current.archived),
-          status: { type: current.loaded ? "idle" : "notLoaded" },
+          status: { type: staleActive ? "active" : current.loaded ? "idle" : "notLoaded" },
           turns: frame.params.includeTurns ? current.turns : [],
         };
         if (frame.params.includeTurns === false && pauseNativeMetadata) {
@@ -380,6 +389,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
               client.send(JSON.stringify({ method: "item/completed", params: { threadId: current.id, turnId, item: agentItem } }));
             }
             if (held) await held;
+            if (frame.params.clientUserMessageId === staleActiveReadAfter && staleActiveReadAfter !== undefined) {
+              staleActiveReadAfter = undefined;
+              staleActiveThread = current.id;
+            }
             for (const client of nativeWs.clients)
               client.send(JSON.stringify({
                 method: "turn/completed",
@@ -1664,12 +1677,36 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     await host.connect();
     await rpc("no-cli-init", "initialize", {}, aliceContext);
 
+    const diagnosticLogs: unknown[] = [];
+    const warn = console.warn;
+    rt.mock.method(console, "warn", (...args: unknown[]) => {
+      if (args[0] === "[codex-native]") diagnosticLogs.push(JSON.parse(String(args[1])));
+      else warn(...args);
+    });
     // Required MCP/ENV configuration still fails closed and is not a shell CLI error.
-    refuseNativeConfiguration = true;
-    await assert.rejects(rpc("no-cli-config-failure", "turn/start", params("config-refused-input"), aliceContext),
-      (error: any) => error.message === "Execution configuration unavailable" &&
-        error.data?.submissionOutcome === "rejected" && error.data?.cliStage === undefined);
-    assert.equal(turnFor("config-refused-input"), undefined);
+    for (const [nativeCode, message, category] of [
+      [-32600, "Execution configuration unavailable", "rpc-rejected"],
+      [-32084, "Execution environment unavailable", "environment-rejected"],
+    ] as const) {
+      refuseNativeConfiguration = nativeCode;
+      const input = `config-refused-input-${nativeCode}`;
+      await assert.rejects(rpc(input, "turn/start", params(input), aliceContext),
+        (error: any) => error.message === message && (nativeCode !== -32084 || error.code === -32084) &&
+          error.data?.submissionOutcome === "rejected" && error.data?.cliStage === undefined);
+      const commandId = "bridge-mutation:" + createHash("sha256")
+        .update(JSON.stringify([thread.id, "turn/start", input])).digest("hex");
+      const receipt = await bridgeHost.query(commandId);
+      assert.equal(receipt?.state, "rejected");
+      assert.deepEqual(receipt?.response && "error" in receipt.response && receipt.response.error.data, {
+        nativeConfiguration: { stage: "apply-tools", nativeStatus: "notLoaded", category },
+      });
+      assert.equal(turnFor(input), undefined);
+    }
+
+    assert.deepEqual(diagnosticLogs, [
+      { event: "turn-configuration-rejected", stage: "apply-tools", nativeStatus: "notLoaded", category: "rpc-rejected" },
+      { event: "turn-configuration-rejected", stage: "apply-tools", nativeStatus: "notLoaded", category: "environment-rejected" },
+    ]);
 
     const completeDirect = Promise.withResolvers<void>();
     rt.after(() => { completeDirect.resolve(); holdCompletion = undefined; });
@@ -1681,8 +1718,10 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
     const queueState = await rpc("no-cli-held", "thread/queue/list", ref, aliceContext);
     assert.equal(queueState.data.find((row: { id: string }) => row.id === queued.queuedSubmission.id).pausedReason, "server-dispatch");
     assert.equal(turnFor("no-cli-queued-input"), undefined);
+    staleActiveReadAfter = "no-cli-direct-input";
     completeDirect.resolve();
     const arrived = await until(async () => turnFor("no-cli-queued-input"), (entry) => entry?.turn.status === "completed");
+    assert.equal(staleActiveReads, 1);
     assert.equal(turnFor("no-cli-direct-input")?.turn.status, "completed");
     assert.notEqual(arrived?.turn.id, turnFor("no-cli-direct-input")?.turn.id);
     assert.equal(arrived?.native.env?.OPENCRAFT_THREAD_CLI, undefined);
