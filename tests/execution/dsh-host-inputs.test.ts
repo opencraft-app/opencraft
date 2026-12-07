@@ -14,6 +14,7 @@ import { DshAppServerAdapter } from '../../apps/local-agent-host/src/dsh-appserv
 import { dshHostInputs } from '../../apps/local-agent-host/src/dsh-host-inputs.js';
 import { handleHostInput } from '../../apps/local-agent-host/src/host-input-http.js';
 import { attachDshHost } from '../../apps/headless-server/src/server-deployment/dsh-host-client.mjs';
+import { assembleWorkspaceHost } from '../../apps/headless-server/src/assembly/workspace-host.mjs';
 
 const hostOwner={connectionId:'host-input',identity:{id:'host-input',username:'Host input'}};
 const browser={connectionId:'browser',identity:{id:'human',username:'Human'}};
@@ -114,14 +115,29 @@ test("independent maintenance input passes the real signed admission endpoint on
   t.after(() => rm(directory, { recursive: true, force: true }));
   const id = "maintenance:" + "a".repeat(64);
   const serverId = "server:fixture:dsh";
-  let admitted = true;
-  const mcp = new SessionCapabilityMcp(new SessionCapabilities(), await capabilitySigningKey(fileKeyMaterial(directory)), undefined, {
-    descriptorPath: join(directory, "session-capabilities.json"),
-    async authorizeInput(scope, inputId) {
-      return admitted && scope.serverId === serverId && scope.threadId === "same" && inputId === id;
+  let admitted = true, closing = false, actorInputChecks = 0;
+  const capabilities = new SessionCapabilities();
+  const key = await capabilitySigningKey(fileKeyMaterial(directory));
+  const workspace = assembleWorkspaceHost({ capabilities, lifecycle: { closing: () => closing } } as any);
+  const { capabilityMcp: mcp } = await workspace.openCapabilityMcp({
+    capabilityKey: key,
+    conversationExecution: { serverForThread: threadId => threadId === "other-server" ? "server:fixture:pi" : serverId },
+    actorCollaboration: {
+      async admittedExecution(threadId, inputId) {
+        if (!admitted || threadId !== "same" || inputId !== id) throw Error("execution_delegation_revoked");
+      },
+      authorizeInput(threadId, inputId, mode, turn, server) {
+        actorInputChecks++;
+        assert.equal(mode, "queue");
+        assert.equal(turn, undefined);
+        return threadId === "same" && inputId === "actor-input:ordinary" && server === serverId;
+      },
     },
-  });
-  await mcp.listen();
+    createCapabilityMcp: (registry, signingKey, bindings, options) => new SessionCapabilityMcp(registry, signingKey, bindings, {
+      descriptorPath: join(directory, "session-capabilities.json"), ...options,
+    }),
+    openExecutionCli: async () => ({}),
+  } as any);
   t.after(() => mcp.close());
   const remote = new RemoteSessionCapabilities(directory, serverId);
   const deliveries = new Map();
@@ -151,10 +167,16 @@ test("independent maintenance input passes the real signed admission endpoint on
   const host = await attachDshHost(descriptor, directory, "fixture");
   const send = (threadId: string) => host.inputs.submit(threadId, id, "Continue", () => true, undefined, undefined, "interrupted-turn");
   assert.equal(await send("other"), null);
+  assert.equal(await send("other-server"), null);
+  closing = true;
+  assert.equal(await send("same"), null);
+  closing = false;
   admitted = false;
   assert.equal(await send("same"), null);
   admitted = true;
   assert.deepEqual(await send("same"), { state: "delivered", turnId: "new-turn" });
   assert.deepEqual(await host.inputs.receipt("same", id), { state: "delivered", turnId: "new-turn" });
   assert.equal(nativeStarts, 1);
+  assert.equal(await remote.authorizeInput("same", "actor-input:ordinary"), true);
+  assert.equal(actorInputChecks, 1);
 });

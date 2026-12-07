@@ -103,6 +103,9 @@ registration and the stop. The Host rechecks the predecessor before starting
 one continuation. A live, completed, or superseded predecessor cannot trigger
 another turn. Normal crash recovery yields the reserved predecessor to the
 maintenance operation.
+A new registration on the same running Gateway settles an abandoned
+registration as `window_superseded`. After a Gateway restart, settle the
+previous window before opening a new one.
 
 A successful receipt has `status: "resumed"` and `newTurnId`. A refused or
 failed operation has `status: "failed"` and a stable reason. Each dispatched

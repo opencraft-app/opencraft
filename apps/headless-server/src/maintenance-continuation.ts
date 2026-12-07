@@ -6,7 +6,7 @@ export type InterruptedTarget = { serverId: string; threadId: string; turnId: st
 
 type Result =
   | { status: "resumed"; newTurnId: string }
-  | { status: "failed"; reason: "target_changed" | "delivery_failed" | "not_interrupted" };
+  | { status: "failed"; reason: "target_changed" | "delivery_failed" | "not_interrupted" | "window_superseded" };
 
 type Entry = InterruptedTarget & {
   authorityId: string | null;
@@ -153,11 +153,13 @@ export function maintenanceContinuation(directory: string, instanceId: string, e
           if (!active || active.key === key) await reserve(key, registered.entries);
           return { entries: registered.entries.map(publicEntry) };
         }
-        if (active && active.key !== key) {
-          const previous = await read(active.key);
-          if (previous?.entries.some((entry) => typeof entry.state === "string"))
-            throw new MaintenanceConflict(409, "maintenance_window_unsettled");
-        }
+        const previous = active && active.key !== key ? await read(active.key) : null;
+        if (
+          previous?.entries.some(
+            (entry) => entry.state === "dispatching" || (entry.state === "registered" && previous.owner !== owner),
+          )
+        )
+          throw new MaintenanceConflict(409, "maintenance_window_unsettled");
         const entries: Entry[] = [];
         for (const ref of requested) {
           await admin.audit(ref, "maintenance.register");
@@ -168,6 +170,20 @@ export function maintenanceContinuation(directory: string, instanceId: string, e
             authorityId: active ? await execution.authority(ref) : null,
             state: active ? "registered" : { status: "failed", reason: "not_interrupted" },
           });
+        }
+        // An aborted release can leave a registration on this same boot.
+        // It has never been eligible to resume. Settle it before moving the reservation
+        // so that a stale release cannot later replay a superseded snapshot.
+        if (active && previous?.owner === owner) {
+          await store.update(active.key, () => ({
+            result: undefined,
+            next: {
+              ...previous,
+              entries: previous.entries.map((row): Entry =>
+                row.state === "registered" ? { ...row, state: { status: "failed", reason: "window_superseded" } } : row,
+              ),
+            },
+          }));
         }
         await store.update(key, () => ({
           result: undefined,

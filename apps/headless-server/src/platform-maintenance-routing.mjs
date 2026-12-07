@@ -45,25 +45,34 @@ export function openPlatformMaintenance({
         original?.resourceOwner?.assertCurrent();
       };
       const executor = { actorId: context.actorId, source: original ? "original" : "platform-admin" };
+      await auditPlatformAdmin(admin.context, ref, "maintenance.dispatch", executor);
+      assertCurrent();
+      actorCollaboration.prepareMaintenanceExecution(context, ref, inputId, original ? authorityId : null);
+      const canAdmit = () => {
+        try {
+          assertCurrent();
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const deferred = () => {
+        actorCollaboration.releaseMaintenanceExecution(ref.threadId, inputId);
+        return { status: "deferred" };
+      };
       return {
         executor,
         async submit() {
-          await auditPlatformAdmin(admin.context, ref, "maintenance.dispatch", executor);
-          assertCurrent();
-          if (original) actorCollaboration.executionContinuing(ref.threadId, ref.turnId, inputId, true);
-          else actorCollaboration.authorizeExecution(context, ref.threadId, inputId, [], ref.serverId);
+          if (!canAdmit()) return deferred();
           const newTurnId = await host.maintenanceStart(ref.threadId, ref.turnId, inputId, {
             sender: null,
             actorContext: context,
             validUntil: context.expiresAt,
             automatedExecution: true,
             resourceOwner: { id: context.actorId, assertCurrent },
-            commitExecution: () => {
-              assertCurrent();
-              return true;
-            },
+            commitExecution: canAdmit,
           });
-          if (newTurnId === undefined) return { status: "deferred" };
+          if (newTurnId === undefined) return deferred();
           if (!newTurnId || newTurnId === ref.turnId) return { status: "failed", reason: "delivery_failed" };
           actorCollaboration.executionStarted(ref.threadId, inputId, newTurnId);
           return { status: "resumed", newTurnId };
@@ -135,10 +144,7 @@ export function platformMaintenanceHost({ conversationExecution, appHost, codexH
           threadId,
           inputId,
           "Continue the work interrupted by maintenance. Check existing results before repeating an interrupted command.",
-          async () => {
-            context.resourceOwner.assertCurrent();
-            return true;
-          },
+          context.commitExecution,
           undefined,
           undefined,
           turnId,

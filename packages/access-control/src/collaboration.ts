@@ -1080,6 +1080,33 @@ export class Collaboration {
     this.recordInputOrigin(threadId,inputId,{kind:'system',clientMessageId:inputId,authorActorId:null,delegatorActorId:String(authority.actor_id),delegationId:String(authority.id),
       senderConversation:null,senderTurnId:fromTurnId,operationId:null,replyExpectation:'none',delegationRevision:Number(authority.generation),usageSourceKind:chargeOriginal?'human':'system',createdAtMs:this.now()});
   }
+  /** Called only while the maintenance journal proves the Host has no custody. */
+  releaseMaintenanceExecution(threadId: string, inputId: string): void {
+    if (!/^maintenance:[a-f0-9]{64}$/u.test(inputId)) throw new CollaborationError(400, 'invalid_maintenance_request');
+    this.#transaction(() => {
+      const created = this.database.prepare('SELECT turn_id FROM conversation_authorities WHERE thread_id=? AND input_id=?').get(threadId, inputId);
+      if (created && created.turn_id !== null) throw new CollaborationError(409, 'execution_authority_changed');
+      this.database.prepare('DELETE FROM conversation_authorities WHERE thread_id=? AND input_id=?').run(threadId, inputId);
+      this.database.prepare('DELETE FROM opencraft_input_authorities WHERE thread_id=? AND input_id=?').run(threadId, inputId);
+      this.database.prepare('DELETE FROM opencraft_input_origins WHERE thread_id=? AND input_id=?').run(threadId, inputId);
+    });
+  }
+  prepareMaintenanceExecution(context: ActorContext, ref: ConversationRef & { turnId: string }, inputId: string, originalId: string | null): void {
+    this.#transaction(() => {
+      this.releaseMaintenanceExecution(ref.threadId, inputId);
+      if (originalId) {
+        const authority = this.#authority(ref.threadId, ref.turnId);
+        if (authority?.id !== originalId || !this.#validDelegation(authority)) throw new CollaborationError(403, 'execution_delegation_revoked');
+        this.executionContinuing(ref.threadId, ref.turnId, inputId, true);
+      } else {
+        // A maintenance prompt is a system input charged to the selected admin.
+        // It does not turn that admin into the conversation's participant or owner.
+        this.authorizeExecution(context, ref.threadId, inputId, [], ref.serverId, true);
+        const origin = this.inputOrigin(ref.threadId, inputId)!;
+        this.recordInputOrigin(ref.threadId, inputId, { ...origin, senderTurnId: ref.turnId, usageSourceKind: 'human' });
+      }
+    });
+  }
   turnOrigin(threadId: string, turnId: string): OrchestrationMessageOrigin|null {
     return this.orchestration.turnOrigin(threadId,turnId);
   }
