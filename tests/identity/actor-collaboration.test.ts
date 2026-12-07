@@ -250,6 +250,23 @@ test('collaboration migration checksum drift fails closed and preserves message 
 });
 
 
+test('revocation does not settle an ambiguous handoff with no queue receipt', async t => {
+  const f = await fixture(t);
+  let attempts = 0;
+  f.execution.add = async () => {
+    attempts++;
+    f.grant(f.a.id, f.b.id, 'execution.queue', false);
+    throw Object.assign(new Error('Unclassified queue rejection'), { code: -32600 });
+  };
+  const sent = f.send({ execution: { mode: 'queue' } });
+  await f.service.pump();
+  await f.service.pump();
+  const receipt = f.service.getRequest(f.aContext, sent.requestId!);
+  assert.equal(receipt.state, 'unknown');
+  assert.equal(receipt.reason, 'authorization_changed_after_claim');
+  assert.equal(attempts, 1);
+});
+
 test('a native failure with a claimed queue receipt stays unknown, never becomes a definite rejection', async t => {
   const f = await fixture(t), sent = f.send({ execution: { mode: 'steer', expectedTurnId: 'R' } });
   f.setFailSteer('ambiguous'); await f.service.pump();

@@ -98,6 +98,9 @@ export function callConversationHost(appHost, binding, requestId, method, params
                   return finish(archiveFailure(frame.error));
                 return finish(Object.assign(new Error('Actor engine request rejected'), {
                 code: frame.error.code,
+                ...(frame.id === 'operation' && method === 'thread/queue/add' && frame.error.code === -32600
+                  && frame.error.data?.submissionOutcome === 'rejected' && frame.error.data.code === 'ACTOR_QUEUE_AUTHORIZATION_CHANGED'
+                  ? { actorQueueAuthorizationRejected: true } : {}),
                 ...(method === 'thread/queue/steer' && frame.error.data?.submissionOutcome === 'rejected'
                   ? { submissionOutcome: 'rejected' } : {}),
                 ...(['thread/read','thread/items/list','thread/turns/list'].includes(method) && frame.error.code === -32072 && frame.error.data?.code === 'HISTORY_RESPONSE_TOO_LARGE'

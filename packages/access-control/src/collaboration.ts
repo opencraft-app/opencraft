@@ -2029,6 +2029,12 @@ export class Collaboration {
           try {
             const receipt = await this.#readReceipt(binding!, id);
             if (this.#closed) return;
+            // The trusted Host refused this add before passing it to its queue owner.
+            // An absent receipt alone (including after other RPC errors) proves nothing.
+            if (phase === 'add' && receipt === null && !snapshot.queue_id && !snapshot.turn_id
+                && (error as { actorQueueAuthorizationRejected?: boolean }).actorQueueAuthorizationRejected === true) {
+              await update(id, 'rejected', 'authorization_changed_after_claim'); continue;
+            }
             if (receipt?.state === 'rejected') {
               await update(id, 'rejected', 'execution_rejected', receipt); continue;
             }
