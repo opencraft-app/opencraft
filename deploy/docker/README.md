@@ -866,6 +866,13 @@ the runner's user-namespace sysctl, restores it on exit, and applies an
 AppArmor overlay to the smoke's Hands container only. It does not disable
 seccomp and is not a production deployment command.
 
+Gateway `/health` requires the account Core, Codex AppServer and local Codex
+Host to be ready. It reports legacy Engine Host and DSH health independently
+under `dependencies`; a degraded legacy endpoint does not make the Gateway
+unready. When a deployment enables Pi and DSH, also check both legacy
+dependencies and exercise both engines. A successful Gateway probe is no
+longer sufficient for legacy execution acceptance.
+
 Acceptance must prove more than HTTP readiness: recreate only Gateway and check
 that Brain PIDs and the Hands worker PID are unchanged, that an existing browser
 tab retains its live document, and that no input is replayed after reattachment.

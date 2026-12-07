@@ -42,7 +42,9 @@ export function hostRequest(base, path, { method = 'GET', headers = {}, body, ti
   const target = base.startsWith('http:') ? { origin: new URL(base).origin } : privateHostWebsocket(base);
   if (target.origin) return fetch(new URL(path, target.origin), { method, headers, body, signal: AbortSignal.timeout(timeoutMs) });
   return new Promise((accept, reject) => {
-    const req = httpRequest({ socketPath: target.socketPath, path, method, headers: { ...headers, host: 'localhost' }, signal: AbortSignal.timeout(timeoutMs) }, response => {
+    // Every Unix connection owns a workspace relay. A completed control request
+    // must leave the slot available for a new request or an RPC WebSocket.
+    const req = httpRequest({ agent: false, socketPath: target.socketPath, path, method, headers: { ...headers, host: 'localhost' }, signal: AbortSignal.timeout(timeoutMs) }, response => {
       const chunks = []; let size = 0;
       response.on('data', chunk => { size += chunk.length; if (size > 16 * 1024 * 1024) req.destroy(new Error('Host response too large')); else chunks.push(chunk); });
       response.on('error', reject);

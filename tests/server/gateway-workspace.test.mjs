@@ -91,6 +91,7 @@ test(
       terminalToken = randomBytes(32).toString("hex"),
       piToken = randomBytes(16).toString("hex");
     let activeIssuer = "old-issuer";
+    const piConnections = new Set();
     const brainOwners = (run) => [
       [
         "codex-control",
@@ -134,6 +135,9 @@ test(
                   defaultEngine: "pi",
                 }),
               );
+            }).on("connection", socket => {
+              piConnections.add(socket);
+              socket.once("close", () => piConnections.delete(socket));
             }),
             path,
           ),
@@ -201,6 +205,25 @@ test(
       new RegExp(`^ws\\+unix://${workspace.sockets.pi}:/rpc\\?token=`),
     );
     assert.deepEqual(await readEngineHostIdentity(workspace.piDescriptor), { pid: 43 });
+    await until(() => piConnections.size === 0, 1_000);
+    // Legacy clients each consume a physical relay. They can fill their own
+    // pool without taking the shared Pi/DSH AppHost/control path with them.
+    const held = [];
+    try {
+      for (let i = 0; i < 24; i++) {
+        const socket = createConnection(workspace.sockets["pi-proxy"]);
+        held.push(socket);
+        await once(socket, "connect");
+      }
+      await until(() => piConnections.size === 24);
+      await assert.rejects(readEngineHostIdentity(workspace.piProxyDescriptor));
+      assert.deepEqual(await readEngineHostIdentity(workspace.piDescriptor), { pid: 43 });
+      assert.equal((await workspace.codexHealth()).codexPid, 42);
+    } finally {
+      held.forEach(socket => socket.destroy());
+    }
+    await until(() => piConnections.size === 0);
+    assert.deepEqual(await readEngineHostIdentity(workspace.piProxyDescriptor), { pid: 43 });
     assert.equal((await readFile(workspace.tokenFiles.terminal, "utf8")).trim(), terminalToken);
     assert.deepEqual(changes(), ["static-docker://brain created", "static-docker://hands created"]);
     const placement = JSON.parse(await readFile(join(data, "workspaces", "default", "host", "placement.json"), "utf8"));

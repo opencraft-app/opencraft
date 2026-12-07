@@ -79,8 +79,9 @@ export interface WorkspaceHostConversationExecution {
 
 /** An execution engine as the module drives it: the DSH agent, the Pi engine host or an independent Engine Host. */
 export interface WorkspaceHostEngine extends WorkspaceHostClosable {
-  readonly websocketUrl?: string;
+  readonly websocketUrl?: string | null;
   resolveWebsocketUrl?(): Promise<string>;
+  getIdentity?(): Promise<unknown>;
   getExecutionIdentity?(threadId: string): Promise<{
     pid: number | null;
     incarnation?: string;
@@ -272,6 +273,7 @@ export interface WorkspaceHostAssembly {
     reportedExecutionProcess(value: { pid: number; incarnation: string | undefined }): WorkspaceHostNativeExecution;
     /** This process's own native execution identity (the in-process Pi engine). */
     observeOwnProcess(): Promise<WorkspaceHostNativeExecution>;
+    legacyHostsOptional?: boolean;
     createExecutionRecovery(resolveTarget: () => Promise<string | undefined>): Promise<
       WorkspaceHostClosable & {
         inspect(state: Record<string, unknown>): Promise<string>;

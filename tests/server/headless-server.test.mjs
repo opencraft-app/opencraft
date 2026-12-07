@@ -153,6 +153,73 @@ test("Codex-only headless Gateway does not open a legacy AppServer", async () =>
   }
 });
 
+test('an optional legacy Host can fail and recover without taking Gateway health down', { timeout: 15_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oc-optional-engine-'));
+  const webRoot = join(root, 'web');
+  const dataDirectory = join(root, 'data');
+  const { readDaemonMachineIdentity } = await import("@opencraft/opencraft-daemon/machine-identity");
+  const { observeExecutionHealth } = await import('../../scripts/server-deployment/headless-gateway-application.mjs');
+  let app, owner, rpc, available = false, coreReady = true, machineId;
+  try {
+    await mkdir(webRoot);
+    await writeFile(join(webRoot, 'index.html'), '<!doctype html><html><head></head><body>gateway</body></html>');
+    await writeHeadlessVersion(webRoot);
+    const socketPath = join(root, 'pi.sock');
+    const token = 'synthetic-engine-token';
+    const pi = () => ({ pid: 123 });
+    const dsh = () => ({ pid: 321, enginePid: 456 });
+    const unavailable = async () => { throw new Error('synthetic unavailable owner'); };
+    const expectedEngines = ['dsh', 'pi'];
+    owner = createServer((request, response) => {
+      assert.equal(request.headers.authorization, 'Bearer ' + token);
+      response.end(JSON.stringify({ ok: true, protocolVersion: 1, machineId,
+        engines: expectedEngines, defaultEngine: 'pi', ...pi() }));
+    });
+    rpc = new WebSocketServer({ server: owner });
+    rpc.on('connection', socket => socket.send(JSON.stringify({ method: 'fixture/ready', params: { marker: 'legacy recovered' } })));
+    await new Promise(done => owner.listen(socketPath, done));
+
+    const getExecutionHealth = () => observeExecutionHealth({
+      core: coreReady ? async () => ({ pid: 1 }) : unavailable, dsh,
+      engineHost: available ? pi : unavailable, legacyHostsOptional: true,
+    });
+    app = await startHeadlessServer({ root, webRoot, dataDirectory, port: 0,
+      engines: expectedEngines, defaultEngine: 'pi', legacyHostsOptional: true, getExecutionHealth,
+      engineHostDescriptor: async () => {
+        if (!available) await unavailable();
+        return { schemaVersion: 1, dataDirectory, machineId, engines: expectedEngines,
+          defaultEngine: 'pi', websocketUrl: `ws+unix://${socketPath}:/rpc?token=${token}`, token, ...pi() };
+      },
+    });
+    ({ machineId } = await readDaemonMachineIdentity(dataDirectory));
+    const failed = await fetch(app.url + '/health');
+    assert.equal(failed.status, 200);
+    assert.deepEqual((await failed.json()).dependencies, { core: 'ready', dsh: 'ready', engineHost: 'unavailable' });
+    const web = await fetch(app.url + '/__opencraft_health');
+    assert.equal(web.status, 200);
+    assert.equal((await web.json()).hosts['opencraft-server'].state, 'unavailable');
+    const reconnect = () => new Promise((resolve, reject) => {
+      const socket = new WebSocket(app.url.replace('http:', 'ws:') + '/appserver', { origin: app.url });
+      socket.once('message', frame => { socket.terminate(); resolve(JSON.parse(String(frame)).params.marker); });
+      socket.once('error', reject);
+    });
+    await assert.rejects(reconnect(), /503/);
+    available = true;
+    assert.equal(await reconnect(), 'legacy recovered');
+    const recovered = await fetch(app.url + '/health');
+    assert.equal(recovered.status, 200);
+    assert.equal((await recovered.json()).dependencies.engineHost, 'ready');
+    coreReady = false;
+    assert.equal((await fetch(app.url + '/health')).status, 503, 'an unavailable required Core still fails health');
+  } finally {
+    for (const client of rpc?.clients ?? []) client.terminate();
+    await app?.close();
+    owner?.closeAllConnections();
+    if (owner) await new Promise(done => owner.close(done));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("headless machine name supports operator configuration and CLI override", () => {
   assert.equal(parseHeadlessArguments([], { OPENCRAFT_MACHINE_NAME: "join服务器" }).machineName, "join服务器");
   assert.equal(parseHeadlessArguments(["--machine-name", "other"], { OPENCRAFT_MACHINE_NAME: "join服务器" }).machineName, "other");

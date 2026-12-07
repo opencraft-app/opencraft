@@ -9,12 +9,12 @@ import { readGatewayUpdateIntent } from './gateway-update-intent.mjs';
 
 /** Read dependencies concurrently and retain release identity even when one is
  * unavailable. A live gateway and a ready execution service are different facts. */
-export async function observeExecutionHealth({ version, buildId, core, dsh, engineHost }) {
+export async function observeExecutionHealth({ version, buildId, core, dsh, engineHost, legacyHostsOptional = false }) {
   const [coreResult, dshResult, engineResult] = await Promise.allSettled([core(), dsh?.(), engineHost?.()]);
   const coreReady = coreResult.status === 'fulfilled';
   const dshReady = dshResult.status === 'fulfilled';
   const engineReady = engineResult.status === 'fulfilled';
-  return { ok: coreReady && dshReady && engineReady, profile: 'headless', version, buildId,
+  return { ok: coreReady && (legacyHostsOptional || dshReady && engineReady), profile: 'headless', version, buildId,
     core: coreReady ? coreResult.value : { state: 'unavailable' },
     ...(dsh ? { dsh: dshReady ? dshResult.value : { state: 'unavailable' } } : {}),
     ...(engineHost ? { engineHost: engineReady ? engineResult.value : {state:'unavailable'} } : {}),

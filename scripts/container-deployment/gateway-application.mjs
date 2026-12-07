@@ -37,33 +37,31 @@ export async function startContainerGateway(composition = {}, compositionSha256,
   // Brain and Hands owners are workspace endpoints, reached through the configured
   // provider; a missing or unready workspace fails startup like a missing owner did.
   const workspace = await openGatewayWorkspace({ dataDirectory: paths.dataDirectory, codexOnly });
-  const healthIdentity = { version: manifest.version, buildId: manifest.buildId };
-  const unavailable = async () => { throw new Error('Execution health is unavailable'); };
-  const unavailableHealth = await observeExecutionHealth({
-    ...healthIdentity, core: unavailable,
-    ...(!codexOnly ? { dsh: unavailable, engineHost: unavailable } : {}),
-  });
+  const healthIdentity = { version: manifest.version, buildId: manifest.buildId, legacyHostsOptional: true };
   const observation = new AbortController();
-  let lastHealth;
-  const observe = async () => {
+  const dependencies = {
+    core: async () => { await workspace.observe(observation.signal); return workspace.executionHealth(paths.coreEndpoint, paths.tokenPath); },
+    ...(!codexOnly ? {
+      dsh: () => readDshHostIdentity(workspace.dshDescriptor),
+      engineHost: () => readEngineHostIdentity(workspace.piDescriptor),
+    } : {}),
+  };
+  const samples = new Map();
+  const observe = async (name, read) => {
     while (!observation.signal.aborted) {
-      const health = await observeExecutionHealth({
-        ...healthIdentity,
-        core: async () => { await workspace.observe(observation.signal); return workspace.executionHealth(paths.coreEndpoint, paths.tokenPath); },
-        ...(!codexOnly ? {
-          dsh: () => readDshHostIdentity(workspace.dshDescriptor),
-          engineHost: () => readEngineHostIdentity(workspace.piDescriptor),
-        } : {}),
-      });
-      lastHealth = { health, observedAt: performance.now() };
+      try { samples.set(name, { value: await read(), observedAt: performance.now() }); }
+      catch { samples.delete(name); }
       await delay(5_000, undefined, { signal: observation.signal }).catch(() => {});
     }
   };
+  const latest = async name => {
+    const sample = samples.get(name);
+    if (!sample || performance.now() - sample.observedAt >= 12_000) throw new Error('Execution health is unavailable');
+    return sample.value;
+  };
   let app;
   try {
-    await Promise.all([workspace.codexHealth(), ...(!codexOnly
-      ? [readEngineHostIdentity(workspace.piDescriptor), readDshHostIdentity(workspace.dshDescriptor)]
-      : [])]);
+    await workspace.codexHealth();
     app = await startHeadlessServer({
       ...options, root, workbenchAssetsPlugin, webRoot: web?.webRoot ?? join(root, 'web'),
       ...(web ? { productPluginRelease: { root: web.root, metadata: web.productPlugins } } : {}),
@@ -77,7 +75,9 @@ export async function startContainerGateway(composition = {}, compositionSha256,
       fileSystemOwner: { endpoint: workspace.sockets.files, tokenFile: workspace.tokenFiles.files },
       browserOwnerSocket: workspace.sockets.browser,
       ...(codexOnly ? { engines: [], defaultEngine: 'codex', engineHostDescriptor: undefined } : {
+        legacyHostsOptional: true,
         engineHostDescriptor: workspace.piDescriptor,
+        engineHostProxyDescriptor: workspace.piProxyDescriptor,
         startAgentHost: options => attachDshHost(workspace.dshDescriptor, options.dataDirectory, options.machineIdentity.machineId),
       }),
       codexCoreEndpoint: paths.coreEndpoint,
@@ -85,7 +85,9 @@ export async function startContainerGateway(composition = {}, compositionSha256,
       codexRuntime: workspace.codexRuntime,
       ...(bridgePrograms ? { codexBridgePrograms: bridgePrograms } : {}),
       getExecutionHealth: async () => ({
-        ...(lastHealth && performance.now() - lastHealth.observedAt < 12_000 ? lastHealth.health : unavailableHealth),
+        ...await observeExecutionHealth({
+          ...healthIdentity, ...Object.fromEntries(Object.keys(dependencies).map(name => [name, () => latest(name)])),
+        }),
         ...(compositionSha256 ? { gatewayArtifacts: {
         compositionSha256,
         ...(web ? { webSha256: web.sha256, webBuildId: web.buildId } : {}),
@@ -95,9 +97,7 @@ export async function startContainerGateway(composition = {}, compositionSha256,
     await workspace.close().catch(() => {});
     throw error;
   }
-  void observe().catch(error => {
-    if (!observation.signal.aborted) console.error('Gateway execution observation stopped', error);
-  });
+  for (const [name, read] of Object.entries(dependencies)) void observe(name, read);
   console.log(`OpenCraft WebUI: ${app.url}`);
   let closing;
   const stop = () => closing ??= (async () => {

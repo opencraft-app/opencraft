@@ -684,6 +684,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       reportedExecutionProcess,
       observeOwnProcess,
       createExecutionRecovery,
+      legacyHostsOptional,
     }) {
       if (!agent) return { agentIdentity: undefined, executionStore: undefined, resolveExecutionNative: async () => null };
       if (createThreadMetadata)
@@ -721,9 +722,12 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       // including tools born before Gateway loss; failure stays unknown.
       for (const threadId of executionStore.unsettledThreads().slice(0, 256)) {
         try {
-          const native = await resolveExecutionNative(threadId);
           const observation = agent.getExecutionIdentity ? await agent.getExecutionIdentity(threadId) : null;
-          if (native && observation?.turn && observation.pid === native.pid) {
+          const native = observation
+            ? observation.pid === null ? null : await reportedExecutionProcess(observation)
+            : await resolveExecutionNative(threadId);
+          if (!native) continue;
+          if (observation?.turn && observation.pid === native.pid) {
             const turn = observation.turn;
             executionStore.reconcile(
               threadId,
@@ -738,11 +742,13 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
             );
           } else {
             const result = await recovery.readThread(threadId);
-            if (native && Array.isArray(result?.thread?.turns))
+            if (Array.isArray(result?.thread?.turns))
               executionStore.reconcile(threadId, result.thread.turns, native.incarnation);
           }
         } catch {
-          /* Authority cannot be inferred from a failed recovery read. */
+          // A disconnected optional Host must not impose a timeout per lease
+          // before HTTP comes up. Unconfirmed leases remain unknown.
+          if (legacyHostsOptional) break;
         }
       }
       return { agentIdentity, executionStore, resolveExecutionNative };
@@ -1013,7 +1019,9 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
     /** Keep the configured external execution Hosts connected once the listener is up. */
     maintainReadiness(appHostServer, externalCodex) {
       if (externalCodex) codexReadiness = maintainHeadlessCodexHost(appHostServer);
-      if (independentEngine) engineReadiness = maintainIndependentEngineHost(appHostServer);
+      if (independentEngine) engineReadiness = maintainIndependentEngineHost(appHostServer, {
+        probe: independentEngine.getIdentity?.bind(independentEngine),
+      });
     },
     /** Readiness by Host for the Web health report; empty without a readiness owner. */
     hostReadiness: () => ({

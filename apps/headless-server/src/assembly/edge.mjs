@@ -42,6 +42,7 @@ export function assembleEdge() {
       ownerWake,
       getExecutionHealth,
       hostReadiness,
+      legacyHostsOptional,
       // Client sessions (client-session `openWebSessions`).
       sessions,
       agent,
@@ -89,8 +90,9 @@ export function assembleEdge() {
         getExecutionHealth,
         getHostReadiness: () => hostReadiness(),
         ...sessions,
+        ...(legacyHostsOptional ? { legacyHostsOptional } : {}),
         appServerTarget: agent?.websocketUrl ?? null,
-        resolveAppServerTarget: agent?.resolveWebsocketUrl,
+        resolveAppServerTarget: agent?.resolveProxyWebsocketUrl ?? agent?.resolveWebsocketUrl,
         appServerIdentity: agentIdentity ?? null,
         mcpAppsService: mcpApps,
         getImService: () => imPlugins.current(),
