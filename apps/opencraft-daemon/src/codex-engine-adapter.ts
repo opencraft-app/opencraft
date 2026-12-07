@@ -4712,9 +4712,10 @@ export class CodexEngineAdapter implements DuplexTransport {
         const actorInput = actorClientId.startsWith('actor-input:');
         const mode = actorInput ? this.options.collaborationInput?.mode(actorClientId) : null;
         if (actorInput) {
-          if (!mode) throw new OpenCraftQueueRpcError(-32600, 'Actor request unavailable');
           // Steer is checked again against its exact Turn at dispatch; add itself never executes it.
-          if (mode === 'queue' && !this.options.collaborationInput?.authorize(threadId, actorClientId, mode)) throw new OpenCraftQueueRpcError(-32600, 'Actor execution authorization changed');
+          if (!mode || (mode === 'queue' && !this.options.collaborationInput?.authorize(threadId, actorClientId, mode)))
+            throw new OpenCraftQueueRpcError(-32600, 'Actor execution authorization changed',
+              { code: 'ACTOR_QUEUE_AUTHORIZATION_CHANGED', submissionOutcome: 'rejected' });
         }
         const row = this.hostState!.transaction(() => {
           this.recordSender(params, context);

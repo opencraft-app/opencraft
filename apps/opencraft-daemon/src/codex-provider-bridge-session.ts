@@ -25,6 +25,7 @@ import {
   type InputCompletion,
 } from "@opencraft/appserver-protocol";
 import { CODEX_MAINTENANCE_READ, codexMaintenanceError, isCodexAdmission } from "./codex-admission-policy.js";
+import { CollaborationQueueRefusal } from "./codex-bridge-owners.js";
 import { readQueuedInputCompletion } from "./input-completion.js";
 import { projectThreadTopologyResult } from "./thread-orchestration-projection.js";
 import type { CodexExecutionEnvironmentLaunch } from "@opencraft/codex-execution";
@@ -1729,6 +1730,8 @@ export class CodexProviderBridgeSession implements DuplexTransport {
                 ...(error.message === "cliUnavailable" && typeof size.cliStage === "string"
                   && ["source", "previous-lease", "issue", "reservation", "cancelled", "provider", "native-configuration"].includes(size.cliStage)
                   ? { cliStage: size.cliStage } : {}),
+                ...(method === "thread/queue/add" && cause instanceof CollaborationQueueRefusal && cause.beforeQueueAdmission
+                  ? { code: "ACTOR_QUEUE_AUTHORIZATION_CHANGED" } : {}),
                 ...(cause instanceof InteractionFault ? cause.domainData : {}),
                 ...(optIn && method === "thread/start" && error.code === -32006 && error.kind === "explicit-reject"
                   && size.creationOutcome === "not-allocated" ? { creationOutcome: "not-allocated",
