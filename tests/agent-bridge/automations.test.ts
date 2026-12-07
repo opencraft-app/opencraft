@@ -1021,7 +1021,7 @@ test('the automation connector writes without approval and schedules fresh conve
     new ActorAccess(actors, { authenticateHuman: () => null, administrator: () => false }), { host: serverId }, capabilities);
   connectors.attachAutomation();
   const live = new Map<string, string>();
-  let authorMode: 'read-only' | 'full' = 'full';
+  let authorMode: 'read-only' | 'full' | undefined = 'full';
   capabilities.resolveContext(async session => {
     if (!session.execution) return { host: { id: 'host', engine: 'codex' } };
     const { context, directHuman } = await collaboration.executionContext(session.threadId, session.execution);
@@ -1116,6 +1116,66 @@ test('the automation connector writes without approval and schedules fresh conve
   assert.deepEqual((await limited.call('list')).value.items, []);
   assert.deepEqual(await limited.call('run_now', { id: task.id, key: 'limited-run' }),
     { isError: true, value: { error: 'automation_unavailable' } });
+
+  const legacyTask = async (target: object, schedule: object, name: string) => {
+    const caller = { context: author };
+    const grant = await worker.automation('grant', { caller, command: 'create', key: 'legacy-grant-' + name,
+      body: { serverId, projectId: 'legacy', target, permissionProfile: ':danger-full-access', permissionSnapshot: 'legacy' },
+    }, Date.now()) as { id: string };
+    return await worker.automation('command', { caller, command: 'create', key: 'legacy-create-' + name,
+      body: { grantId: grant.id, schedule },
+    }, Date.now()) as Automation;
+  };
+  const laterAt = { kind: 'once', at: Date.now() + 86_400_000 };
+  const legacyOnce = await legacyTask({ kind: 'once', sourceThreadId: 'author-thread', driver: 'codex',
+    model: 'fixture', prompt: 'Full legacy once', environment: 'host' }, laterAt, 'once');
+  const laterHour = (new Date().getUTCHours() + 1) % 24;
+  const legacyCron = await legacyTask({ kind: 'cron', threadId: 'author-thread', prompt: 'Full legacy cron', environment: 'host' },
+    { kind: 'cron', expression: `0 ${laterHour} * * *`, timezone: 'UTC' }, 'cron');
+  const legacyScript = await legacyTask({ kind: 'script', hostId: 'host', environment: 'host', cwd: root, argv: ['/bin/true'] },
+    laterAt, 'script');
+  assert.deepEqual((await limited.call('list')).value.items, []);
+  for (const legacy of [legacyOnce, legacyCron, legacyScript]) {
+    const denied = { isError: true, value: { error: 'automation_unavailable' } };
+    assert.deepEqual(await limited.call('show', { id: legacy.id }), denied);
+    assert.deepEqual(await limited.call('resume', { id: legacy.id, key: 'legacy-resume-' + legacy.id }), denied);
+    assert.deepEqual(await limited.call('edit', {
+      id: legacy.id, revision: legacy.revision, schedule: { at: new Date(laterAt.at).toISOString() }, key: 'legacy-edit-' + legacy.id,
+    }), denied);
+    const own = await collaboration.command(author, { action: 'automation', command: 'show', arguments: { id: legacy.id } });
+    assert.deepEqual(own, legacy);
+    await collaboration.command(author, { action: 'automation', command: 'delete', arguments: { id: legacy.id },
+      idempotencyKey: 'remove-legacy-' + legacy.id });
+  }
+
+  authorMode = undefined;
+  assert.deepEqual(await main.call('create_new', { ...daily, key: 'unknown-default' }),
+    { isError: true, value: { error: 'automation_permission_inspection_unavailable' } });
+  const fallback = await main.call('create_new', { ...daily, key: 'unknown-explicit', initialPermissionMode: 'read-only' });
+  assert.equal(fallback.isError, false);
+  assert.equal(fallback.value.target.initialPermissionMode, 'read-only');
+  assert.equal((await main.call('delete', { id: fallback.value.id, key: 'delete-fallback' })).isError, false);
+
+  // Reproduce a pre-upgrade receipt stored when the MCP schema had no mode
+  // argument. The old command stamped read-only even for an implicit request.
+  authorMode = 'read-only';
+  const historicalArgs = { ...daily, prompt: 'Legacy implicit request', key: 'legacy-permission-receipt' };
+  const historical = await main.call('create_new', historicalArgs);
+  assert.equal(historical.isError, false);
+  const { canonical } = await import('../../packages/access-control/src/orchestration-ledger');
+  const { createHash } = await import('node:crypto');
+  const legacyDigest = createHash('sha256').update(JSON.stringify(canonical(['automation', 'create', {
+    serverId, target: { kind: 'new-conversation', cwd: root, prompt: historicalArgs.prompt, initialPermissionMode: 'read-only' },
+    schedule: { kind: 'cron', expression: '0 9 * * *', timezone: 'Asia/Shanghai' },
+  }, { source: { serverId, threadId: 'author-thread' }, scheduledServerId: serverId, spaceId: 'author-space' }]))).digest('hex');
+  owner.database.prepare('UPDATE automation_mutations SET digest=? WHERE actor_id=? AND key=?')
+    .run(legacyDigest, author.actorId, historicalArgs.key);
+  authorMode = 'full';
+  assert.deepEqual(await main.call('create_new', historicalArgs), historical);
+  assert.deepEqual(await main.call('create_new', { ...historicalArgs, initialPermissionMode: 'read-only' }),
+    { isError: true, value: { error: 'automation_idempotency_conflict' } });
+  assert.equal((await main.call('delete', { id: historical.value.id, key: 'delete-historical' })).isError, false);
+
   const generated = await open(author, 'author-thread', 'system', true);
   assert.equal((await generated.call('create_new', daily)).isError, true);
   assert.deepEqual((await state()).approvals, []);

@@ -182,13 +182,16 @@ export async function readConversationAutomationMode(appHost, binding, submissio
   const settings = await callConversationHost(appHost, binding, 'automation-source-permissions',
     'thread/resume', { excludeTurns: true }, submissionContext, timeoutMs);
   if (settings?.thread?.id !== binding.threadId) return undefined;
-  if (engine === 'pi' || engine === 'dsh') return dshPermissionMode(settings.dshPermissions) ?? undefined;
-  if (engine !== 'codex') return undefined;
+  if (engine === 'dsh') return dshPermissionMode(settings.dshPermissions) ?? undefined;
   const sandbox = settings.sandbox?.type;
   const profile = settings.activePermissionProfile?.id;
+  if (engine === 'pi')
+    return sandbox === 'dangerFullAccess' && profile === permissionModeProfileId('full') && settings.approvalPolicy === 'never'
+      ? 'full' : undefined;
+  if (engine !== 'codex') return undefined;
   const mode = typeof profile === 'string' ? codexPermissionMode(profile) : undefined;
   if (sandbox === 'readOnly' && (mode === 'read-only' || profile == null)) return 'read-only';
-  if (sandbox === 'workspaceWrite' && mode === 'accept-edits' && settings.approvalPolicy === 'on-request') return 'accept-edits';
+  if (sandbox === 'workspaceWrite' && (mode === 'accept-edits' || profile == null) && settings.approvalPolicy === 'on-request') return 'accept-edits';
   if (sandbox === 'dangerFullAccess' && (mode === 'full' || profile == null) && settings.approvalPolicy === 'never') return 'full';
   return undefined;
 }

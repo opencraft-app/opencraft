@@ -132,8 +132,10 @@ The current working directory is the default. Set `projectId` or an absolute
 conversation in the originating space. By default it inherits the source
 conversation's permission mode at creation. Set `initialPermissionMode` to
 `read-only` or `accept-edits` to narrow a more permissive mode. The server
-rejects higher modes and does not guess when it cannot verify the source
-mode. The task, grant, and run history retain the selected mode. This does
+rejects higher modes. If the source mode cannot be verified, select
+`read-only` explicitly. The task, grant, and run history retain the selected mode.
+Manage Host scripts and tasks with unrecognized permission profiles through
+the employee CLI. This does
 not change the employee CLI's `--permission-mode` option or its default.
 Use `automation_create` to put future inputs in the current conversation instead.
 

@@ -44,6 +44,9 @@ test('scheduled creation reads the exact source Thread mode without applying per
   assert.equal(await read({ sandbox: { type: 'readOnly' }, activePermissionProfile: { id: ':read-only' } }), 'read-only');
   assert.equal(await read({ sandbox: { type: 'workspaceWrite' }, activePermissionProfile: { id: ':workspace_roots' },
     approvalPolicy: 'on-request' }), 'accept-edits');
+  assert.equal(await read({ sandbox: { type: 'workspaceWrite' }, activePermissionProfile: null,
+    approvalPolicy: 'on-request' }), 'accept-edits');
+  assert.equal(await read({ ...full, activePermissionProfile: { id: 'opencraft:permission-mode:full' } }, 'pi'), 'full');
   assert.equal(await read({ dshPermissions: { mode: 'workspace-write', approval: 'ask' } }, 'dsh'), 'accept-edits');
 });
 

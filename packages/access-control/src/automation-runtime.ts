@@ -130,16 +130,17 @@ export class ProjectAutomations {
       else if (serverId !== undefined && target.kind === 'new-conversation' && this.execution.authorizeNew) {
         if (caller.authorityId) {
           const mode = caller.sourcePermissionMode;
-          if (!mode) throw new AutomationError('automation_permission_inspection_unavailable', 503);
           // Resolve the default only for a fresh create. Replaying the request
           // must not create a different grant if the conversation mode changed.
-          if (automationRecord(body.target).initialPermissionMode === undefined) target.initialPermissionMode = mode;
+          if (automationRecord(body.target).initialPermissionMode === undefined) {
+            if (!mode) throw new AutomationError('automation_permission_inspection_unavailable', 503);
+            target.initialPermissionMode = mode;
+          }
           if (!scheduledModesWithin(mode).includes(target.initialPermissionMode ?? 'read-only'))
             throw new AutomationError('automation_permission_exceeds_source', 403);
         }
         scope = await this.execution.authorizeNew(serverId, target, caller.context, assertCurrent, caller.execution?.spaceId);
-      }
-      else if (serverId !== undefined && target.kind === 'existing-conversation' && this.execution.authorizeExisting)
+      } else if (serverId !== undefined && target.kind === 'existing-conversation' && this.execution.authorizeExisting)
         scope = await this.execution.authorizeExisting(serverId, target, caller.context, assertCurrent);
       else throw new AutomationError('unsupported_capability', 409);
     }
