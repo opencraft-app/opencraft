@@ -1465,6 +1465,57 @@ test("Bridge archive upgrade preserves queued inputs and fences legacy or interr
   await broken.close().catch(() => {});
 });
 
+test("session deletion fences new input until rejection and audits only confirmed custody changes", async t => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-discard-fence-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "host.db");
+  const route = JSON.stringify(["server-1", "thread-1"]);
+  const store = new Storage(path, "host");
+  t.after(() => store.close());
+  await store.ready;
+  await store.call("add", await config(root));
+  await store.call("activate", { id: "g1", expected: "" });
+  const admit = (id: string, method: string) =>
+    store.call("admit", { command: command(id, method), route, digest: id, maxSpoolBytes: 1 << 20 });
+  const dispatch = (id: string) => store.call("dispatch", { id });
+  const settle = (id: string, state: string) => store.call("settle", { id, state });
+  const queue = (method: string, ...args: unknown[]) => store.call("queue", { method, args: [route, ...args] });
+  const add = (id: string) => queue("add", id, [{ type: "text", text: "fixture" }]);
+
+  await admit("create", "session/create");
+  await dispatch("create");
+  await settle("create", "accepted");
+  const waiting = await add("waiting");
+  await admit("rejected-delete", "session/delete");
+  await assert.rejects(add("blocked-before-dispatch"), /Thread deletion prevents new queue input/);
+  assert.equal(await queue("claim", waiting.id, null), null);
+  await dispatch("rejected-delete");
+  await assert.rejects(add("blocked-during-dispatch"), /Thread deletion prevents new queue input/);
+  await settle("rejected-delete", "rejected");
+  const resumed = await add("after-rejection");
+
+  // Materialize receipt states at the storage boundary without sending another Turn.
+  using db = new DatabaseSync(path);
+  const audit = db.prepare("SELECT queue_row_id, request_id FROM queue_discard_audit ORDER BY queue_row_id");
+  assert.deepEqual(audit.all(), []);
+  const seen = await add("already-delivered");
+  const retry = await add("pending-retry");
+  db.prepare("UPDATE opencraft_host_queue SET state='closed', paused_reason=? WHERE id=?").run(null, seen.id);
+  db.prepare("UPDATE opencraft_host_queue SET state='closed', paused_reason=? WHERE id=?").run("delivery-retry-requested", retry.id);
+  const delivery = db.prepare("UPDATE opencraft_input_delivery SET native_admission=?, context_state=? WHERE thread_id=? AND client_id=?");
+  delivery.run("accepted", "recorded", route, "already-delivered");
+  delivery.run("unknown", "unobserved", route, "pending-retry");
+  await admit("confirmed-delete", "session/delete");
+  await dispatch("confirmed-delete");
+  await settle("confirmed-delete", "accepted");
+  await assert.rejects(add("blocked-after-delete"), /Thread deletion prevents new queue input/);
+  assert.equal((await queue("find", seen.id)).state, "closed");
+  assert.equal((await queue("find", seen.id)).delivery.nativeAdmission, "accepted");
+  for (const id of [waiting.id, resumed.id, retry.id]) assert.equal((await queue("find", id)).state, "discarded");
+  assert.deepEqual(audit.all().map(row => [row.queue_row_id, row.request_id]),
+    [waiting.id, resumed.id, retry.id].sort().map(id => [id, "confirmed-delete"]));
+});
+
 test("queue discard audit migration preserves v8 custody without inventing historical attribution", async t => {
   const root = await mkdtemp(join(tmpdir(), "bridge-discard-upgrade-"));
   t.after(() => rm(root, { recursive: true, force: true }));

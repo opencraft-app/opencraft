@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { TransportSubmissionContext } from "@opencraft/appserver-client/transport";
 import { collaborationQueueGuard } from "../../apps/opencraft-daemon/src/codex-bridge-owners.js";
 
 type Row = { id: string; clientUserMessageId: string; state: string; targetTurnId: string | null };
@@ -10,8 +11,8 @@ function guard(rows: Row[], options: { mode?: "queue" | "steer" | null; allowed?
   const host = {
     options: {
       collaboration: {
-        command: async (_actor: unknown, body: unknown) => {
-          calls.push(["command", body]);
+        command: async (_actor: unknown, body: unknown, context?: TransportSubmissionContext) => {
+          calls.push(["command", body, context?.queueDiscardOrigin]);
         },
         authorize: (_actor: unknown, threadId: string, inputId: string) => {
           calls.push(["authorize", threadId, inputId]);
@@ -100,10 +101,11 @@ test("bridge queue: a person deleting Actor input cancels the request instead", 
     { id: "q2", clientUserMessageId: "ordinary", state: "queued", targetTurnId: null },
   ];
   const { run, calls } = guard(rows);
-  assert.deepEqual(await run("thread/queue/delete", { queuedSubmissionId: "q1" }, actor), {
+  const queueDiscardOrigin = { subjectKind: "system", subjectId: null, source: "automation", requestId: "cancel-rpc" } as const;
+  assert.deepEqual(await run("thread/queue/delete", { queuedSubmissionId: "q1" }, { ...actor, queueDiscardOrigin }), {
     result: { deleted: true },
   });
-  assert.deepEqual(calls, [["command", { action: "cancel", requestId: "r1" }]]);
+  assert.deepEqual(calls, [["command", { action: "cancel", requestId: "r1" }, queueDiscardOrigin]]);
   const trusted = { collaborationRequestId: "r1" };
   assert.equal(await run("thread/queue/delete", { queuedSubmissionId: "q1" }, trusted), null);
   await assert.rejects(run("thread/queue/delete", { queuedSubmissionId: "q2" }, trusted), /trusted admission/u);

@@ -509,10 +509,11 @@ export class ThreadQueueStore<S = never> {
       const atMs = Date.now();
       const rows = this.db.prepare(
         `UPDATE opencraft_host_queue SET state='discarded',updated_at_ms=?
-          WHERE thread_id=? AND (state IN ('queued','dispatching','unknown') OR (state='closed' AND paused_reason='delivery-rejected'))
+          WHERE thread_id=? AND (state IN ('queued','dispatching','unknown')
+            OR (state='closed' AND paused_reason IN ('delivery-rejected','delivery-retry-requested')))
             AND NOT EXISTS (SELECT 1 FROM opencraft_input_delivery d
               WHERE d.thread_id=opencraft_host_queue.thread_id AND d.client_id=opencraft_host_queue.client_id
-                AND d.native_admission='accepted')
+                AND (d.native_admission='accepted' OR d.context_state='recorded'))
           RETURNING id`,
       ).all(atMs, threadId);
       if (record) for (const row of rows) record(String(row.id), atMs);

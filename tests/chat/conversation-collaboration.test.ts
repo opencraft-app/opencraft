@@ -191,6 +191,19 @@ test('receiving conversation owner can cancel queued incoming work; read-only hu
  await assert.rejects(f.service.cancel(reader,first.requestId!,()=>{}));
  await f.service.cancel(receiver,first.requestId!,()=>{});
  assert.equal(f.service.getRequest(f.human,first.requestId!).state,'cancelled');
+ const automated = f.service.sendConversation(f.human,{reference:ref,content:'automation cancellation',idempotencyKey:'incoming-automation'});
+ await f.service.pump();
+ const origin = {subjectKind:'system',subjectId:null,source:'automation',requestId:'scheduled-cancel-rpc'} as const;
+ const cancel = f.port.cancel;
+ f.port.cancel = (binding, id, queueId, observed) => {
+   assert.equal(queueId, 'queue-'+automated.requestId);
+   assert.deepEqual(observed, origin, 'the execution owner receives the origin, not the Human sponsor');
+   return cancel(binding, id, queueId);
+ };
+ await f.service.command(receiver,{action:'cancel',requestId:automated.requestId},{
+   sender:null,actorContext:receiver,automatedExecution:true,queueDiscardOrigin:origin,
+ });
+ assert.equal(f.service.getRequest(f.human,automated.requestId!).state,'cancelled');
  const second=f.service.sendConversation(f.human,{reference:ref,content:'revoke during check',idempotencyKey:'incoming-revoke'});await f.service.pump();
  f.actors.setGrant(reader.actorId,encodeConversationRef(ref),'execution.cancel',true,'operator');
  assert.equal(f.service.canCancel(reader,second.requestId!),true);

@@ -1886,11 +1886,11 @@ export class Collaboration {
     if (terminal.has(current.state as string)) throw new CollaborationError(409, 'execution_already_settled');
     const receipt = await this.execution.receipt(binding, id); assertAdmission();
     this.#cancellationRequest(context, id);
-    const origin: QueueDiscardOrigin = {
-      subjectKind: context.actorId.startsWith('human://') ? 'human' : 'actor',
-      subjectId: context.actorId,
-      source: submission?.queueDiscardOrigin?.source ?? submission?.queueDiscardSource ?? 'api',
-      requestId: submission?.queueDiscardOrigin?.requestId ?? randomUUID(),
+    const origin: QueueDiscardOrigin = submission?.queueDiscardOrigin ?? {
+      subjectKind: submission?.automatedExecution ? 'system' : context.actorId.startsWith('human://') ? 'human' : 'actor',
+      subjectId: submission?.automatedExecution ? null : context.actorId,
+      source: submission?.automatedExecution ? 'automation' : submission?.queueDiscardSource ?? 'api',
+      requestId: randomUUID(),
     };
     if (receipt && (receipt.state !== 'queued' || !await this.execution.cancel(binding, id, receipt.id, origin))) throw new CollaborationError(409, 'execution_already_claimed');
     if (!receipt && current.state !== 'accepted') throw new CollaborationError(409, 'execution_outcome_unknown');
