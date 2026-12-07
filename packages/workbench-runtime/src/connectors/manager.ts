@@ -1,3 +1,4 @@
+import { AUTOMATION_CONNECTOR_ID } from "@opencraft/connector-core/built-in-ids";
 import type { ConversationScopeId } from '../conversation-binding';
 import type { HeadlessConnectorPort } from "./headless-port";
 import type { AppServerClient } from "@opencraft/appserver-client";
@@ -268,6 +269,9 @@ export class ConnectorManager {
       const hostIds = new Set([...this.remote.hostIds(), ...configuration.connectors.map(c => c.hostId), ...this.bindings.hostIds()]);
       configuration.connectors = configuration.connectors.filter(c => c.kind !== "managed" || !this.remote!.owns(c.hostId));
       for (const hostId of hostIds) if (this.remote.owns(hostId)) for (const row of this.remote.state(hostId)?.instances ?? []) {
+        // Built-in automation already follows the Human's Host setting. It
+        // does not need a remote connection or per-conversation selection.
+        if (row.definitionId === AUTOMATION_CONNECTOR_ID) continue;
         const id = `headless:${hostId}:${row.id}`;
         configuration.connectors.push({ id, hostId, server: row.id, title: row.title, kind: "managed" });
         const connection = this.remote.state(hostId)?.connections.find(c => c.connectorId === row.id);

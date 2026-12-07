@@ -1,3 +1,4 @@
+import { automationApprovalBudget } from "@opencraft/session-capabilities/automation";
 import type { SessionCapabilityPort } from "@opencraft/session-capabilities";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
@@ -46,7 +47,7 @@ export class DshCapabilityBroker {
     return !!previous && previous.owner === owner && isDeepStrictEqual(previous.capabilities, normalizeCapabilities(specs));
   }
   list(threadId: string): readonly DshHostCapability[] {
-    const host = (this.host?.tools(threadId) ?? []).map(tool => ({ ...tool, id: tool.name, namespace: null, timeoutMs: 60_000 }));
+    const host = (this.host?.tools(threadId) ?? []).map(tool => ({ ...tool, id: tool.name, namespace: null, timeoutMs: automationApprovalBudget(tool.name) ?? 60_000 }));
     const browser = this.registrations.get(threadId)?.capabilities ?? [];
     if (browser.some(tool => host.some(h => h.id === tool.id))) throw new Error("Capability name reserved by Host");
     return [...host, ...browser];

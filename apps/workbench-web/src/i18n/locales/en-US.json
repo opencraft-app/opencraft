@@ -1,4 +1,7 @@
 {
+  "automation.connector.name": "OpenCraft Automations",
+  "automation.connector.description": "Schedule and manage OpenCraft tasks from a conversation.",
+  "automation.connector.builtIn": "Built in",
   "automation.title": "Automations",
   "automation.create": "New automation",
   "automation.edit": "Edit automation",

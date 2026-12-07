@@ -153,6 +153,7 @@ export interface ServerCodexBridgeHostOptions {
     nativeThreadId: string,
     inputId: string,
   ) => Promise<{ created: boolean; retire: () => Promise<void> } | undefined>;
+  readonly recordAutomationSmoke?: (threadId: string, inputId: string, shell: Record<string, unknown>) => void;
   readonly modelViewer?: (context: TransportSubmissionContext) => string | null;
   readonly desktop?: LocalDesktopService;
   readonly projectlessWorkspaceDirectory?: string;
@@ -684,20 +685,37 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
                 const permissions = scheduled ?? (selection
                   ? await resolveCodexPermissions(reader, selection, object(read?.thread).cwd)
                   : codexClearedPermissionStart());
-                return { ...prepared, sessionMcp, permissions };
+                return {
+                  ...prepared, sessionMcp, permissions,
+                  settle(outcome: "accepted" | "rejected" | "unknown", nativeTurnId?: string) {
+                    prepared.settle(outcome, nativeTurnId);
+                    if (outcome === "rejected") options.admission.rejectedBeforeStart?.(publicThreadId, inputId);
+                    if (outcome !== "accepted" || !nativeTurnId) return;
+                    // A short queued Turn can complete before the start receipt
+                    // establishes the real input on the native lease.
+                    const lease = executionLeases?.resolve({ threadId: nativeThreadId, executionId: prepared.executionId });
+                    if (lease?.status === "expired" && lease.lease.turnId && lease.lease.inputId === inputId)
+                      options.admission.completed?.(publicThreadId, inputId);
+                  },
+                };
               } catch (error) {
                 prepared.settle("rejected");
+                options.admission.rejectedBeforeStart?.(publicThreadId, inputId);
                 throw error;
               }
             },
-            notification: (method, params) => {
+            notification: (method, params, publicThreadId) => {
               const threadId = text(params.threadId),
                 turnId = text(params.turnId);
               if (!executionLeases || !threadId || !turnId) return;
               try {
                 if (method === "turn/started" || method === "turn/completed") {
                   executionLeases.observedStart(threadId, turnId);
-                  if (method === "turn/completed") executionLeases.finished(threadId, turnId);
+                  if (method === "turn/completed") {
+                    executionLeases.finished(threadId, turnId);
+                    const source = executionLeases.humanSubmissionForTurn(threadId, turnId);
+                    if (source) options.admission.completed?.(publicThreadId, source.inputId);
+                  }
                 } else {
                   const inputId = originalExecutionInputIds({ items: [params.item] })[0];
                   if (
@@ -760,6 +778,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     }),
     topology: options.collaboration?.topology,
     prepareReleaseSmokeModel: options.prepareReleaseSmokeModel,
+    recordAutomationSmoke: options.recordAutomationSmoke,
     releaseForAdoption: async () => true,
   });
 

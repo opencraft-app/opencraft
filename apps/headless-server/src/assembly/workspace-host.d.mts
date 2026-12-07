@@ -228,7 +228,7 @@ export interface WorkspaceHostAssembly {
       bindings: unknown,
       handlers: Record<string, unknown>,
     ): WorkspaceHostClosable & { listen(): Promise<unknown>; readonly cliEndpoint: string };
-    openExecutionCli(options: { endpoint: string; key: unknown }): Promise<WorkspaceHostClosable>;
+    openExecutionCli?(options: { endpoint: string; key: unknown }): Promise<WorkspaceHostClosable>;
     /** Present only when the server runs its own Codex Engine Host. */
     startCodexEngineHost:
       ((options: { cliEndpoint: string }) => Promise<WorkspaceHostClosable & { bridge: unknown }>) | undefined;

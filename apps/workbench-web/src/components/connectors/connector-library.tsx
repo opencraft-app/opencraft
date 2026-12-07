@@ -1,7 +1,8 @@
 import { CheckIcon as Check, AddIcon as Plus, SearchIcon as Search } from "@opencraft/design-system-web/action-icons";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ArrowUpRightIcon as ArrowUpRight } from "@opencraft/design-system-web/action-icons";
-import { CONNECTOR_CATALOG, connectorDefinition, type ConnectorInstance } from "@opencraft/connector-core";
+import { AUTOMATION_CONNECTOR, AUTOMATION_CONNECTOR_ID, CONNECTOR_CATALOG, connectorDefinition, type ConnectorInstance } from "@opencraft/connector-core";
+import { useIntl } from "@opencraft/i18n/react";
 import { connectorErrorMessage, type ConnectorOperation, type ConnectorManager } from "@opencraft/workbench-runtime";
 import { SegmentedControl, SettingsNotice, SettingsSelect, SettingsTextInput } from "@opencraft/extension-react";
 import { useWorkbenchCatalogServices } from "../../runtime/appserver-runtime-context";
@@ -18,6 +19,11 @@ export function WorkbenchConnectorLibrary({ hostId }: { hostId: string }) {
 }
 
 export function ConnectorLibrary({ hostId, manager }: { hostId: string; manager: ConnectorManager }) {
+  const intl = useIntl();
+  const automationName = intl.formatMessage({ id: "automation.connector.name", defaultMessage: "OpenCraft Automations" });
+  const automationDescription = intl.formatMessage({ id: "automation.connector.description",
+    defaultMessage: "Schedule and manage OpenCraft tasks from a conversation." });
+  const builtIn = intl.formatMessage({ id: "automation.connector.builtIn", defaultMessage: "Built in" });
   const controller = manager.managed;
   const snapshot = useSyncExternalStore(controller.subscribe, () => controller.snapshot(hostId), () => controller.snapshot(hostId));
   const [view, setView] = useState("catalog");
@@ -30,9 +36,13 @@ export function ConnectorLibrary({ hostId, manager }: { hostId: string; manager:
   useEffect(() => { void controller.load(hostId); }, [controller, hostId]);
   const needle = query.trim().toLowerCase();
   const matches = (name: string, description: string) => `${name} ${description}`.toLowerCase().includes(needle);
-  const entries = CONNECTOR_CATALOG.filter(row => (category === "全部" || category === row.category) && matches(row.name, row.description));
+  const inventory = snapshot.data?.supportedDefinitions.includes(AUTOMATION_CONNECTOR_ID)
+    ? [{ ...AUTOMATION_CONNECTOR, name: automationName, description: automationDescription }, ...CONNECTOR_CATALOG]
+    : CONNECTOR_CATALOG;
+  const entries = inventory.filter(row => (category === "全部" || category === row.category) && matches(row.name, row.description));
   const instances = snapshot.data?.instances ?? [];
-  const visibleInstances = instances.filter(row => matches(row.title, connectorDefinition(row.definitionId).name));
+  const visibleInstances = instances.filter(row => row.definitionId === AUTOMATION_CONNECTOR_ID
+    ? matches(automationName, automationDescription) : matches(row.title, connectorDefinition(row.definitionId).name));
 
   async function change(row: ConnectorInstance, operation: ConnectorOperation, work: () => Promise<unknown>) {
     setPending(previous => new Set([...previous, row.id]));
@@ -64,6 +74,12 @@ export function ConnectorLibrary({ hostId, manager }: { hostId: string; manager:
       {entries.map(entry => {
         const supported = snapshot.data?.supportedDefinitions.includes(entry.id) === true;
         const count = instances.filter(row => row.definitionId === entry.id).length;
+        if (entry.builtIn) return <button key={entry.id} type="button" className="connector-service-card"
+          onClick={() => { setView("configured"); setQuery(automationName); }}>
+          <span className="connector-service-card__identity"><ConnectorIcon id={entry.id} /><strong>{entry.name}</strong></span>
+          <span className="connector-service-card__description">{entry.description}</span>
+          <span className="connector-service-card__footer"><span>{builtIn}</span><ArrowUpRight size={13} aria-hidden="true" /></span>
+        </button>;
         return <button key={entry.id} type="button" className="connector-service-card" aria-label={`${entry.name} · 查看接入详情`} onClick={() => setEditing({ kind: entry.id, instance: null })}>
           <span className="connector-service-card__identity"><ConnectorIcon id={entry.id} /><strong>{entry.name}</strong></span>
           <span className="connector-service-card__description">{entry.description}</span>
@@ -75,14 +91,15 @@ export function ConnectorLibrary({ hostId, manager }: { hostId: string; manager:
     </section> : <section aria-label="已配置的连接" className="connector-library__instances">
       {visibleInstances.map(row => <article key={row.id} className="connector-instance">
         <ConnectorIcon id={row.definitionId} />
-        <div className="connector-instance__copy"><h3>{row.title}</h3><p>{connectorDefinition(row.definitionId).name}</p>
+        <div className="connector-instance__copy"><h3>{row.definitionId === AUTOMATION_CONNECTOR_ID ? automationName : row.title}</h3>
+          <p>{row.definitionId === AUTOMATION_CONNECTOR_ID ? builtIn : connectorDefinition(row.definitionId).name}</p>
           <span>{!row.enabled ? "已停用" : row.authorization === "required" ? "需要授权" : "已配置"}</span>
           {errors.has(row.id) ? <p role="alert">{errors.get(row.id)}</p> : null}
         </div>
         <div className="connector-instance__actions">
-          <Button variant="secondary" size="sm" disabled={pending.has(row.id)} onClick={() => setEditing({ kind: row.definitionId, instance: row })}>配置</Button>
+          {row.definitionId !== AUTOMATION_CONNECTOR_ID ? <Button variant="secondary" size="sm" disabled={pending.has(row.id)} onClick={() => setEditing({ kind: row.definitionId, instance: row })}>配置</Button> : null}
           <Button variant="ghost" size="sm" disabled={pending.has(row.id)} onClick={() => void change(row, row.enabled ? "disable" : "enable", () => controller.enable(hostId, row, !row.enabled))}>{row.enabled ? "停用" : "启用"}</Button>
-          <Button variant="ghost" size="sm" disabled={pending.has(row.id)} onClick={() => setRemoving(row)}>删除</Button>
+          {row.definitionId !== AUTOMATION_CONNECTOR_ID ? <Button variant="ghost" size="sm" disabled={pending.has(row.id)} onClick={() => setRemoving(row)}>删除</Button> : null}
           {errors.has(row.id) ? <Button variant="ghost" size="sm" onClick={() => void controller.load(hostId).then(() => {
             if (controller.snapshot(hostId).phase === "ready") setErrors(previous => { const next = new Map(previous); next.delete(row.id); return next; });
           })}>刷新列表</Button> : null}

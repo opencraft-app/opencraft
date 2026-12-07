@@ -171,6 +171,20 @@ DSH 模型工具层将这三个身份投影为 `connectors__search_tools` / `con
 - 已记住的选择显示“待确认”：用户连接当前 Host 后再次勾选本会话才获得访问。连接/授权失效也撤销内存确认；保存过程中连接被替换，晚到保存不能复活旧权限。取消选择先立即撤销访问，再保存意图。
 - 普通面板关闭只取消该 View 尚未完成的连接/授权意图，不断开已经连接的服务或清除已明确启用的会话。会话关闭、账号撤销或显式断开走领域撤销路径。
 
+## OpenCraft Automations 内置连接器
+
+支持调度的 Headless Host 在目录中提供 **OpenCraft Automations**。它默认启用，
+开关按 Human 保存，不需要接入账户、外部 MCP 凭据或每个会话单独连接。停用会
+关闭会话内自动化入口并拒绝待批写入，已有计划仍由调度器按 Human grant 执行。
+如需停止计划，请暂停或删除该计划。
+
+`opencraft_session` 提供按当前轮次绑定的自动化工具。Host 从受信执行上下文解析
+Human 和来源会话，模型不能传入 Human、轮次或来源空间。写操作经过已有的逐次审批，
+再调用同一套 `AutomationCommand`。原生 MCP 的工具审批提示不会替代 Host 审批。
+新会话的 grant 绑定来源空间，调度时重新检查空间访问，并在首次输入投递前归入该空间。
+在分离部署中，自动化授权不经 Hands shell launcher 传递。
+参见[会话用法](../../operations/thread-cli.md#schedule-work-from-a-conversation)。
+
 ## AppServer MCP 接入
 
 `createAppServerMcpConnectorProvider` 消费现有 `mcpServerStatus/list` 与 `mcpServer/tool/call`。适配器不写远端配置、不创建另一条 MCP transport、不接管 OAuth token，也不关闭借用的 AppServerClient。
@@ -216,3 +230,24 @@ Headless 装配 `HeadlessConnectors`，每个人类 Actor 的配置由既有 `Ma
 网页对这些托管实例只读后端状态并发送管理意图。关闭浏览器不撤销已明确授予的会话使用权；写审批仍由服务端限时等待，网页重连能看到同一个待批准项。进程重启恢复配置，不恢复会话使用授权、临时 handle 或一次性审批。原生引擎 MCP 与旧 Host 仍由原适配器运行；它们与 Headless 托管实例具有不同 owner，不会把同一托管实例注册到浏览器运行时。
 
 本阶段不提供任意远端 MCP URL 配置、连接池、自动迁移旧机器级凭据或所有账户共享连接器。现有机器级数据库保持原 owner，不猜测其所属人类；新 Headless 配置按已验证的人类 Actor 隔离。匿名模式仍可使用原工作区，但不能创建人类名下的后端连接器授权。
+
+### Isolated release probe for OpenCraft Automations
+
+A split-role Gateway with a configured release-smoke scope and a private
+Gateway runtime directory exposes `automation-smoke.sock` there. It is a
+local Unix socket, not a Workbench endpoint. Start two fixture turns
+under the configured synthetic subject in an isolated fixture space.
+While both turns are active, send `POST /automation` with
+`{"threads":["bridge:codex:...","bridge:codex:..."]}`. Keep the model fixture
+waiting while the probe runs. It does not require the model to invoke a tool.
+
+The response identifies each thread and its admitted input by `threadId`
+and `inputId`. Require `authority: "execution-binding"`, `list: true` and
+`crossedTransportStatus: [403,403]`. The callback uses the two active
+bindings in memory for real `tools/call` requests. It compares each
+binding against the other's initialized transport. It returns neither
+the credentials nor the tasks. The three `shell` booleans (launcher,
+connection, pathEntry) describe the CLI-related settings in the
+configuration acknowledged by the native owner for that exact input.
+They must all be false on the split deployment. A missing observation or
+retired binding cannot return a passing receipt.

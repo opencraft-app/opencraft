@@ -1039,6 +1039,7 @@ export class BridgeHost {
         }
       }
       let cliEnvironment: Readonly<Record<string, string>> | undefined;
+      let issuedTurnCli = false;
       if (
         ["session/create", "session/fork", "session/adopt"].includes(command.method) &&
         this.options.executionCli?.reserve &&
@@ -1103,6 +1104,7 @@ export class BridgeHost {
           this.cliLeases.set(receipt.route, lease);
           this.cliGenerations.set(receipt.route, receipt.generation);
           cliEnvironment = lease.environment;
+          issuedTurnCli = true;
         } catch {
           await this.rejectCliCommand(command.commandId, cliStage);
           return;
@@ -1154,8 +1156,17 @@ export class BridgeHost {
         executionEpoch: receipt.epoch,
       });
       if (command.method === "turn/start" && "error" in response && response.error.message === "cliUnavailable") {
-        const cliStage: CliFailureStage = "native-configuration";
-        response = { ...response, error: { ...response.error, data: { cliStage } } };
+        // The Codex provider historically uses cliUnavailable for every failed
+        // native configuration refresh, including MCP or required ENV only.
+        // With no launcher lease, this is not a CLI refusal even when an older
+        // provider generation uses the old error text.
+        if (issuedTurnCli) {
+          const cliStage: CliFailureStage = "native-configuration";
+          response = { ...response, error: { ...response.error, data: { cliStage } } };
+        } else {
+          const { data: _legacyCliDetail, ...failure } = response.error;
+          response = { ...response, error: { ...failure, message: "Execution configuration unavailable" } };
+        }
       }
       let state = dispatchSettlement(response);
       if (start && this.cliStarts.get(receipt.route) === start) this.cliStarts.delete(receipt.route);

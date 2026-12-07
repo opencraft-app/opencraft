@@ -1,4 +1,7 @@
 {
+  "automation.connector.name": "Automasi OpenCraft",
+  "automation.connector.description": "Jadualkan dan urus tugas OpenCraft daripada perbualan.",
+  "automation.connector.builtIn": "Terbina dalam",
   "automation.title": "Automasi",
   "automation.create": "Automasi baharu",
   "automation.edit": "Edit automasi",

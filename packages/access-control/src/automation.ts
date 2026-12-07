@@ -10,6 +10,7 @@ export type AutomationTarget =
   | ScriptAutomationTarget;
 export interface Automation {
   id: string; projectId: string | null; serverId?: string; creatorActorId: string; revision: number; enabled: boolean;
+  spaceId?: string;
   schedule: AutomationSchedule | ImportedAutomationSchedule; target: AutomationTarget; permissionProfile: string; grantId: string;
   legacy?: { scheduleId: string; status: 'active' | 'paused' | 'completed'; createdBy: string | null; permissions: string | null; skills: string[] };
   scheduledAfter?: number;

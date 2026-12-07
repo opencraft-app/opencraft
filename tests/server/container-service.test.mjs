@@ -23,7 +23,7 @@ test('canonical paths share projectless cwd across Brain and Hands and separate 
   const paths = deploymentPaths({ OPENCRAFT_DATA_DIR: '/var/lib/opencraft', OPENCRAFT_WORKSPACE_DIR: '/workspace' });
   assert.equal(paths.executionDirectory, '/var/lib/opencraft/execution');
   assert.equal(paths.browserDirectory, '/var/lib/opencraft/execution/browser');
-  assert.equal(paths.threadCliDirectory, '/var/lib/opencraft/execution/cli');
+  assert.equal(Object.hasOwn(paths, 'threadCliDirectory'), false, 'split deployments do not reserve a session CLI path');
   assert.equal(paths.codexProjectlessDirectory, '/workspace/sessions/codex');
   assert.equal(paths.dshProjectlessDirectory, '/workspace/sessions/dsh');
   assert.equal(paths.logDirectory, '/var/log/opencraft');

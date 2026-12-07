@@ -16,6 +16,7 @@ export interface ConnectorDefinition {
   readonly guideUrl: string;
   readonly steps: readonly string[];
   readonly fields: readonly ConnectorField[];
+  readonly builtIn?: true;
 }
 export interface ConnectorInstance {
   readonly id: string;
