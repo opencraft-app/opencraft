@@ -189,6 +189,7 @@ export interface WorkspaceHostAssembly {
   /** Refuses a configured vault owner without an Actor/lease handoff. */
   assertEnvironmentAdmission(): void;
   openBrowser(options: {
+    nativeCodex?: import("../capability-execution-context.js").CapabilityContextOwners["nativeCodex"];
     createRemoteBrowser(options: { ownerConnector?: () => Promise<unknown> }): WorkspaceHostClosable;
     /** The configured browser owner; without one, core-owned workspaces refuse and others use the built-in owner. */
     ownerConnector: (() => Promise<unknown>) | undefined;

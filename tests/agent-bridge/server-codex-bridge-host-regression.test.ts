@@ -11,6 +11,8 @@ import { serveFetchHttpExchange } from "@opencraft/http-exchange/fetch";
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
 import { InterruptedTurnRecovery } from "@opencraft/host-recovery";
 import { TranscriptReadCache } from "@opencraft/native-history-node";
+import { AppHostServer } from "@opencraft/app-host-server";
+import { createConversationExecution } from "@opencraft/access-control/conversation-execution";
 import { JsonRpcAppServerClient } from "@opencraft/appserver-client";
 import { createCordisThreadSessionRuntime } from "@opencraft/appserver-session";
 import { MemoryTransport } from "@opencraft/appserver-transport-memory";
@@ -570,6 +572,7 @@ async function createRegressionFixture(t: test.TestContext, options: RegressionF
     requests,
     warnings,
     hostServiceCloses,
+    transport,
     rpc,
     nativeWs,
     sockets,
@@ -957,6 +960,54 @@ test("legacy collaborationReceipt returns null without row, enforces admission, 
   );
   assert.equal(oldRequests.filter((request) => request.method === "thread/read").length, 0);
   assert.equal(f.hostServiceCloses.length, 0);
+});
+
+test("revocation after the Actor handoff claim settles the caller receipt without native delivery", async (t) => {
+  let collaboration: Collaboration;
+  let revoke: (inputId: string) => void;
+  const f = await createRegressionFixture(t, {
+    collaborationInput: {
+      mode: id => { revoke(id); return collaboration.inputMode(id); },
+      authorize: (thread, id, mode, turn) => collaboration.authorizeInput(thread, id, mode, turn),
+    },
+  });
+  const host = new AppHostServer({
+    physicalHostLifetime: "server", logicalClientRouting: true, createTransport: () => f.transport,
+  });
+  const actors = new ActorStore(join(f.root, "actors.sqlite"));
+  const sender = actors.createSession("sender", "operator");
+  const target = actors.createSession("target", "operator");
+  const credential = actors.issueCredential(sender.id, Date.now() + 60_000, "operator");
+  const context = actors.authenticateSession(credential.token)!;
+  const execution = createConversationExecution(() => host, { serverId: "server:test:codex", hostId: "local-codex" });
+  collaboration = new Collaboration(join(f.root, "collaboration.sqlite"), actors, execution);
+  t.after(async () => { await collaboration.close(); await host.close(); actors.close(); });
+  const { thread } = await f.rpc("actor-thread", "thread/start", { cwd: f.root, model: "gpt-test" });
+  actors.setGrant(sender.id, target.id, "message.send", true, "operator");
+  actors.setGrant(sender.id, target.id, "execution.queue", true, "operator");
+  await collaboration.bind(target.id, thread.id, 0, () => {});
+  const sent = collaboration.send(context, {
+    targetActorId: target.id, content: "Do not deliver", idempotencyKey: "revoke-at-claim", execution: { mode: "queue" },
+  });
+  const requestId = sent.requestId!;
+  let attempts = 0;
+  revoke = inputId => {
+    assert.equal(inputId, "actor-input:" + requestId);
+    assert.equal(collaboration.getRequest(context, requestId).state, "transferring");
+    attempts++;
+    actors.setGrant(sender.id, target.id, "execution.queue", false, "operator");
+  };
+
+  await collaboration.pump();
+  await collaboration.pump();
+  const receipt = collaboration.getRequest(context, requestId);
+  assert.equal(receipt.state, "rejected");
+  assert.equal(receipt.reason, "authorization_changed_after_claim");
+  assert.equal(receipt.queue_id, null);
+  assert.equal(receipt.turn_id, null);
+  assert.equal(attempts, 1);
+  assert.deepEqual((await f.rpc("queue-after-revocation", "thread/queue/list", { threadId: thread.id })).data, []);
+  assert.ok(!f.requests.some(frame => frame.method === "turn/start" || frame.method === "turn/steer"));
 });
 
 test("an injected one-off automation settles after its Codex turn is interrupted and archived", async (t) => {

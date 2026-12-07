@@ -21,8 +21,32 @@ export interface CapabilityContextOwners {
   /** Current-standing check: enabled human, same generation, still admitted. */
   current(context: ActorContext, serverId: string, threadId: string): boolean;
   bindings(actorId: string): readonly { provider: string; subject: string }[];
+  /** The local Codex Bridge owner maps the public route. Null means an owned
+   * route whose requested native identity is unavailable; undefined means no Bridge. */
+  nativeCodex?(serverId: string, threadId: string, turnId?: string): CapabilityExecutionContext["nativeCodex"];
   /** Active lease owner; absent in installations without one. */
   lease?(locator: GitExecutionLocator): Promise<GitExecutionHandoff | null>;
+}
+
+/** The retained MCP listener can receive requests before the local Codex
+ * Bridge and its thread identity owner are ready. */
+export function codexBridgeCapabilityRoute(
+  bridge: Pick<import("./assembly/lifecycle.mjs").LateBinding<{ serverId: string } | undefined>, "current">,
+  identities: () => {
+    owns(threadId: string): boolean;
+    toNative(threadId: string): string | undefined;
+    toNativeTurn(threadId: string, turnId: string): string | undefined;
+  } | undefined,
+): NonNullable<CapabilityContextOwners["nativeCodex"]> {
+  return (serverId, threadId, turnId) => {
+    if (serverId !== bridge.current()?.serverId) return undefined;
+    const routes = identities();
+    if (!routes?.owns(threadId)) return undefined;
+    const nativeThreadId = routes.toNative(threadId);
+    if (!nativeThreadId) return null;
+    const nativeTurnId = turnId && routes.toNativeTurn(threadId, turnId);
+    return { threadId: nativeThreadId, ...(nativeTurnId ? { turnId: nativeTurnId } : {}) };
+  };
 }
 
 const leaseHosts = new Set<string>(["local-codex", "opencraft-server"]);
@@ -53,7 +77,9 @@ export function createCapabilityContextResolver(owners: CapabilityContextOwners)
     const lease = directHuman === false ? undefined : await activeLease(owners, route.hostId, session.threadId, selector, actor, execution);
     // Authority may be revoked while the lease owner answers.
     if (!owners.current(context, session.serverId, session.threadId)) return { host };
-    return { host, actor, ...(lease ? { lease } : {}) } satisfies CapabilityExecutionContext;
+    const nativeCodex = route.engine === "codex" && route.hostId === "local-codex"
+      ? owners.nativeCodex?.(session.serverId, session.threadId, execution.turnId) : undefined;
+    return { host, actor, ...(lease ? { lease } : {}), ...(nativeCodex === undefined ? {} : { nativeCodex }) } satisfies CapabilityExecutionContext;
   };
 }
 

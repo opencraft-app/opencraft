@@ -541,7 +541,10 @@ export class ThreadOrchestrationBroker {
       targetTurnId: delivery.targetTurnId };
     if (delivery.deliveryState === 'unknown') return { state: 'unknown', result };
     if (delivery.deliveryState === 'rejected' || delivery.deliveryState === 'cancelled') {
-      if ((engine === 'pi' || engine === 'dsh') && this.collaboration.getRequest(context, delivery.requestId).reason === 'steer_unavailable')
+      const reason = this.collaboration.getRequest(context, delivery.requestId).reason;
+      if (reason === 'authorization_changed_after_claim')
+        return { state: 'failed', result: { ...result, reason } };
+      if ((engine === 'pi' || engine === 'dsh') && reason === 'steer_unavailable')
         return { state: 'failed', result: { ...result, mode: 'steer', targetTurnId: null,
           ...(delivery.targetTurnId ? { expectedTurnId: delivery.targetTurnId } : {}), reason: 'steer_unavailable' } };
       return { state: 'failed', result: { ...result, reason: delivery.mode === 'steer' ? 'steer_rejected' : 'delivery_rejected' } };

@@ -144,6 +144,7 @@ export interface ServerCodexBridgeHostOptions {
     args: unknown,
     signal: AbortSignal,
   ) => Promise<unknown> | null;
+  readonly observeThreadIdentities?: (identities: ReturnType<CodexProviderBridge["threadIdentities"]>) => void;
   readonly creationTools?: () => readonly Record<string, unknown>[];
   readonly filterGatewayModelCatalog?: (path: string, actorId: string | null, models: unknown[]) => Promise<unknown[]>;
   readonly prepareReleaseSmokeModel?: (
@@ -765,6 +766,11 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         }
       },
     },
+    ...(executionGit && options.admission.sessionMcp ? {
+      prepareAdmittedSessionMcp: (threadId, inputId, executionId) => options.admission.sessionMcp!({
+        serverId: options.bridge.serverId, threadId, execution: { inputId, executionId },
+      }),
+    } : {}),
     queueGuard: collaborationQueueGuard({
       collaboration: options.collaboration,
       collaborationInput: options.collaborationInput,
@@ -797,7 +803,12 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         },
       }
     : undefined;
-  const admittedRouting = new BridgeExecutionAdmissionTransport(bridge, options.admission, true);
+  options.observeThreadIdentities?.(identities);
+  // With native lease custody, declare tools after recording the exact pending
+  // attempt. The CLI admission signature still carries the public identity.
+  const admittedRouting = new BridgeExecutionAdmissionTransport(
+    bridge, executionGit ? { ...options.admission, sessionMcp: undefined } : options.admission, true,
+  );
 
   const servicesRef: CodexHostServices = new CodexHostServices(
     admittedRouting,

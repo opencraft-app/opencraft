@@ -18,6 +18,7 @@ export type { PersonalMcpPort, PersonalMcpService } from "@opencraft/plugin-asse
 type Cached = { actor: PersonalMcpActor; access: WorkspaceActorAdmission; tools: readonly CapabilityTool[] };
 const unavailable = () =>
   Error("MCP authorization expired or service unavailable; uncertain effects must not be replayed");
+class CatalogUnavailable extends Error {}
 const live = (access: WorkspaceActorAdmission) =>
   access.expiresAt > Date.now() &&
   Atomics.load(access.requestPermit, 0) === 1 &&
@@ -28,6 +29,8 @@ const key = (s: CapabilitySession) =>
   JSON.stringify([
     s.serverId,
     s.threadId,
+    s.context?.nativeCodex?.threadId,
+    s.context?.nativeCodex?.turnId,
     s.execution?.inputId,
     s.execution?.executionId,
     s.execution?.turnId,
@@ -40,11 +43,15 @@ function locate(session: CapabilitySession): ExecutionSessionLocator | null {
     execution = session.execution;
   if (!context?.actor || !hosts.has(context.host.id) || !execution || (!execution.inputId && !execution.turnId))
     return null;
+  const native = context.nativeCodex;
+  if (native === null || (!native && session.threadId.startsWith("bridge:codex:")) || (native && execution.turnId && !native.turnId))
+    return null;
+  const turnId = native ? native.turnId : execution.turnId;
   return Object.freeze({
     hostId: context.host.id as ExecutionSessionLocator["hostId"],
-    threadId: session.threadId,
+    threadId: native?.threadId ?? session.threadId,
     ...(execution.inputId ? { inputId: execution.inputId } : {}),
-    ...(execution.turnId ? { turnId: execution.turnId } : {}),
+    ...(turnId ? { turnId } : {}),
     ...(execution.executionId ? { executionId: execution.executionId } : {}),
     ...(execution.incarnation ? { incarnation: execution.incarnation } : {}),
   });
@@ -146,7 +153,10 @@ export function createPersonalMcpProvider(options: {
         check(actor, session, access);
         const status = await until(port.personalMcpStatus(access, id, locator, handle), controller.signal);
         check(actor, session, access);
-        if (status.state === "failed") throw unavailable();
+        if (status.state === "failed") {
+          if (request.kind === "catalog") throw new CatalogUnavailable();
+          throw unavailable();
+        }
         if (status.state === "complete") return { actor, access, value: status.value };
         await until(new Promise<void>((resolve) => setTimeout(resolve, 10)), controller.signal);
       }
@@ -179,6 +189,9 @@ export function createPersonalMcpProvider(options: {
         if (cache.size >= 256) cache.delete(cache.keys().next().value!);
         cache.set(sessionKey, { actor: result.actor, access: result.access, tools: structuredClone(tools) });
       } catch (error) {
+        // A personal upstream outage must not prevent a Bridge turn from
+        // starting or hide the other providers during native MCP initialization.
+        if (session.context?.nativeCodex && error instanceof CatalogUnavailable) return;
         // No token stored is an empty catalog, not a failed run.
         if (error && typeof error === "object" && "code" in error && error.code === "unconfigured") return;
         throw unavailable();
@@ -188,7 +201,7 @@ export function createPersonalMcpProvider(options: {
     },
     tools(session) {
       const entry = cache.get(key(session));
-      if (!entry) return [];
+      if (!entry || !locate(session)) return [];
       try {
         check(entry.actor, session, entry.access);
         return structuredClone(entry.tools);

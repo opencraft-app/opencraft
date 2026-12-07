@@ -53,6 +53,7 @@ export class CollaborationQueueRefusal extends Error {
   constructor(
     readonly code: number,
     message: string,
+    readonly beforeQueueAdmission = false,
   ) {
     super(message);
   }
@@ -124,9 +125,9 @@ export function collaborationQueueGuard(owners: CollaborationQueueOwners): Codex
     if (method === "thread/queue/add") {
       if (actorInput) {
         const mode = owners.collaborationInput?.mode(clientId);
-        if (!mode) throw new CollaborationQueueRefusal(-32600, "Actor request unavailable");
+        if (!mode) throw new CollaborationQueueRefusal(-32600, "Actor request unavailable", true);
         if (mode === "queue" && !owners.collaborationInput?.authorize(threadId, clientId, mode))
-          throw new CollaborationQueueRefusal(-32600, "Actor execution authorization changed");
+          throw new CollaborationQueueRefusal(-32600, "Actor execution authorization changed", true);
         // The Actor ledger will authorize the exact steer immediately before
         // dispatch. Persist the hold with the input so a restart cannot start it.
         if (mode === "steer") params.ownerHoldReason = "steer-only";
