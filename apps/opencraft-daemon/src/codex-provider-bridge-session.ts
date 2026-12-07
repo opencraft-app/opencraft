@@ -41,6 +41,9 @@ type BridgeQueueRow = {
 type BridgeClient = { evidence: boolean; sharedInteractions: boolean; epoch: number };
 type BridgeSubscription = { mode: "observing" | "live" | "archive" };
 /** Internal reply metadata consumed by BridgeExecutionAdmissionTransport. */
+function bridgeMutationId(threadId: string, method: string, inputId: string): string {
+  return "bridge-mutation:" + createHash("sha256").update(JSON.stringify([threadId, method, inputId])).digest("hex");
+}
 export const BRIDGE_ACCEPTED_REPLAY = "__opencraftBridgeAcceptedReplay";
 const object = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -856,6 +859,10 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     this.adoptions.set(threadId, operation);
     return operation;
   }
+  maintenanceTurnReceipt(threadId: string, inputId: string) {
+    return this.gateway.turnStartReceipt(threadId, bridgeMutationId(threadId, "turn/start", inputId));
+  }
+
   /** What this bridge and its Host still hold, for the Host's maintenance snapshot. */
   async maintenance(): Promise<{
     pendingAdmissions: number;
@@ -1335,9 +1342,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     const requestKey = optIn ? optInRequest.clientRequestId : p.clientUserMessageId;
     const commandId =
       typeof requestKey === "string" && requestKey
-        ? `bridge-mutation:${createHash("sha256")
-            .update(JSON.stringify([threadId, method, requestKey]))
-            .digest("hex")}`
+        ? bridgeMutationId(threadId, method, requestKey)
         : `bridge-query:${randomUUID()}`;
     const command = (method: string, params: Record<string, unknown>) =>
       this.gateway.command(threadId, commandId, method, params);
@@ -1455,6 +1460,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
                 });
               started = await this.gateway.command(threadId, commandId, "turn/start", {
                 native,
+                ...(context.maintenanceTurnId ? { maintenanceTurnId: this.gateway.nativeTurn(threadId, context.maintenanceTurnId) } : {}),
                 executionSource: opencraftExecutionAdmission,
                 ...(opencraftSessionMcp !== undefined ? { sessionMcp: opencraftSessionMcp } : {}),
                 ...(preparation ? { gitEnvironment: preparation.environment } : {}),
@@ -1468,7 +1474,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
                 }
                 dispatching = true;
               }, {
-                ...(context.collaborationRequestId === undefined && !String(requestKey).startsWith("actor-input:")
+                ...(context.maintenanceTurnId === undefined && context.collaborationRequestId === undefined && !String(requestKey).startsWith("actor-input:")
                   ? { retryRejectedTurn: true }
                   : {}),
                 onAcceptedReplay: () => { acceptedReplay = true; },

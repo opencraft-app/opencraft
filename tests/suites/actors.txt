@@ -9,6 +9,7 @@ tests/identity/communication-worker.test.ts
 tests/identity/crew-contact.test.ts
 tests/identity/orchestration-runtime-worker.test.ts
 tests/identity/permission-read-cache.test.ts
+tests/identity/platform-conversation-admin.test.ts
 tests/identity/receipt-reconciliation.test.ts
 tests/identity/server-spaces.test.ts
 tests/identity/thread-cli.test.ts

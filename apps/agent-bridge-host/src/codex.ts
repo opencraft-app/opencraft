@@ -213,6 +213,7 @@ export class CodexBridge {
     cliPreparationDeadlineMs?: number,
     sessionMcp?: Record<string, unknown> | null,
     environmentLaunch?: CodexExecutionEnvironmentLaunch,
+    maintenanceTurnId?: string,
   ): Promise<unknown> {
     const session = this.session(threadId);
     if (session.activeTurn || session.starting || session.uncertainStart)
@@ -223,6 +224,19 @@ export class CodexBridge {
     session.starting = true;
     let nativeStartAttempted = false;
     try {
+      if (maintenanceTurnId) {
+        const thread = record(record(await this.owner.request("thread/read", {
+          threadId: session.nativeId, includeTurns: false,
+        })).thread);
+        const result = record(await this.owner.request("thread/turns/list", {
+          threadId: session.nativeId, limit: 1, sortDirection: "desc", itemsView: "notLoaded",
+        }));
+        const latest = record(Array.isArray(result.data) ? result.data[0] : null);
+        if (session.activeTurn || thread.id !== session.nativeId || thread.archived || thread.ephemeral
+          || !["idle", "notLoaded"].includes(String(record(thread.status).type))
+          || latest.id !== maintenanceTurnId || !["interrupted", "inProgress"].includes(String(latest.status)))
+          throw new CodexBridgeError("stale-target", "Interrupted Turn changed");
+      }
       if (cliEnvironment || sessionMcp !== undefined || environmentLaunch !== undefined) {
         if (!this.owner.configureExecution) throw new CodexBridgeError("unsupported", "cliUnavailable");
         await this.owner.configureExecution(
@@ -251,7 +265,10 @@ export class CodexBridge {
       }
       return result;
     } catch (error) {
-      if (!nativeStartAttempted) throw new CodexBridgeError("unsupported", "cliUnavailable");
+      if (!nativeStartAttempted) {
+        if (error instanceof CodexBridgeError && error.kind === "stale-target") throw error;
+        throw new CodexBridgeError("unsupported", "cliUnavailable");
+      }
       if (!(error instanceof CodexBridgeError) || !["explicit-reject", "stale-target", "invalid"].includes(error.kind))
         session.uncertainStart = true;
       throw error;

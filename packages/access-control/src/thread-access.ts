@@ -94,12 +94,26 @@ export class ThreadAccessStore {
   close() { this.unsubscribeSpaces?.(); this.readCache.close(); this.listeners.clear(); this.closeRepository(); }
 }
 
-interface Pending { method: string; params: Value }
+const PLATFORM_CONVERSATION_METHODS = new Set([
+  "thread/read", "thread/resume", "thread/turns/list", "thread/items/list", "thread/searchOccurrences",
+  "thread/unsubscribe", "turn/start", "turn/steer", "turn/interrupt",
+  "thread/goal/get", "thread/goal/set", "thread/goal/clear",
+  "thread/queue/list", "thread/queue/add", "thread/queue/steer",
+]);
+export const PLATFORM_COLLABORATION_ACTIONS = new Set([
+  "read", "metadata", "send", "lookup", "archive", "unarchive", "delivery", "options", "platformMaintenance",
+]);
+export interface PlatformThreadAccess {
+  allows(context: ActorContext): boolean;
+  audit(context: ActorContext, ref: { serverId: string; threadId: string }, method: string): Promise<void>;
+}
+interface Pending { method: string; params: Value; platform?: ReadonlySet<string> }
 /** One authenticated logical RPC lane; responses are checked again at delivery. */
 export class ThreadAccessSession {
   private readonly pending = new Map<string,Pending>();
   private readonly serverRequests = new Map<string,{id:string;serverId?:string}[]>();
   private readonly seen = new Set<string>();
+  private readonly platformSubscriptions = new Set<string>();
   private track(id: string, serverId?: string) { this.seen.add(JSON.stringify([this.server(id,serverId),id])); }
   private readonly unsubscribe: () => void;
   constructor(private readonly store: ThreadAccessStore, private readonly server: (threadId: string, serverId?: string, method?: string) => string,
@@ -108,12 +122,14 @@ export class ThreadAccessSession {
     private readonly assertCurrent: () => void = () => {},
     private readonly notes?: { exchange(serverId: string, threadId: string, update: string, vector: string): {update: string} | Promise<{update: string}> },
     private readonly admittedCatalogOwner = false,
-    private readonly anonymousHandoff: () => boolean = () => false) {
+    private readonly anonymousHandoff: () => boolean = () => false,
+    private readonly platformAdmin?: PlatformThreadAccess) {
     this.unsubscribe = store.subscribe(policy => {
       const keys=policy?[JSON.stringify([policy.serverId,policy.threadId])]:[...this.seen];
       for(const key of keys) {
         const [serverId,threadId]=JSON.parse(key) as [string,string];
-        if(this.seen.has(key)&&!this.store.allows(serverId,threadId,this.context)) {
+        if(this.seen.has(key)&&!this.store.allows(serverId,threadId,this.context)
+          && !(this.platformCurrent() && this.platformSubscriptions.has(key))) {
           this.seen.delete(key);
           let local=false;try{local=this.server(threadId)===serverId;}catch{/* Foreign engine. */}
           this.emit(JSON.stringify({method:THREAD_ACCESS_REVOKED,params:{threadId,serverId,local}}));
@@ -123,6 +139,7 @@ export class ThreadAccessSession {
       this.emit(JSON.stringify({method:THREAD_ACCESS_CHANGED,params:{}}));
     });
   }
+  private platformCurrent() { return !!this.context && this.platformAdmin?.allows(this.context) === true; }
   private key(packet: Value) { return JSON.stringify([packet.__opencraftClient ?? '',packet.id]); }
   private allowed(id: string, serverId?: string) { return this.store.allows(this.server(id,serverId),id,this.context); }
   private denial(packet: Value) { return JSON.stringify({id:packet.id, ...(packet.__opencraftClient === undefined ? {} : {__opencraftClient:packet.__opencraftClient}),error:{code:-32004,message:'Conversation not found or unavailable',data:{code:'THREAD_NOT_FOUND'}}}); }
@@ -160,7 +177,35 @@ export class ThreadAccessSession {
         if (packet.id !== undefined) this.emit(this.denial(packet)); return true;
       }
     }
-    if ([...this.requestRefs(String(packet.method),params),...['parentThreadId','ancestorThreadId'].map(key => params[key]).filter(validId).map(id=>({id}))].some(ref => !this.permits(ref))) { if (packet.id !== undefined) this.emit(this.denial(packet)); return true; }
+    const refs = [...this.requestRefs(packet.method, params),
+      ...["parentThreadId", "ancestorThreadId"].map(key => params[key]).filter(validId).map(id => ({ id, serverId: undefined }))];
+    const platform = new Set<string>();
+    if (packet.id !== undefined && validId(params.threadId) && PLATFORM_CONVERSATION_METHODS.has(packet.method)
+      && this.platformCurrent()) {
+      const serverId = this.server(params.threadId);
+      await this.platformAdmin!.audit(this.context!, { serverId, threadId: params.threadId }, packet.method);
+      this.assertCurrent();
+      if (this.platformCurrent()) {
+        const key = JSON.stringify([serverId, params.threadId]);
+        platform.add(key);
+        if (packet.method === "thread/resume" || packet.method === "thread/read" && params.watch === true
+          || packet.method === "turn/start" || packet.method === "turn/steer")
+          this.platformSubscriptions.add(key);
+        else if (packet.method === "thread/unsubscribe") this.platformSubscriptions.delete(key);
+      }
+    }
+    // Collaboration admits and audits these operations itself. The RPC lane
+    // may forward their target references but cannot authorize the operation.
+    const platformCollaboration = packet.method === "opencraft/collaboration"
+      && typeof params.action === "string" && PLATFORM_COLLABORATION_ACTIONS.has(params.action) && this.platformCurrent();
+    if (platformCollaboration) {
+      for (const ref of refs) platform.add(JSON.stringify([this.server(ref.id, ref.serverId), ref.id]));
+    }
+    if (refs.some(ref => !platform.has(JSON.stringify([this.server(ref.id, ref.serverId), ref.id]))
+      && !this.permits(ref))) {
+      if (packet.id !== undefined) this.emit(this.denial(packet));
+      return true;
+    }
     if (packet.method === THREAD_NOTE_EXCHANGE) {
       const envelope = {id:packet.id,...(packet.__opencraftClient === undefined ? {} : {__opencraftClient:packet.__opencraftClient})};
       try {
@@ -194,13 +239,18 @@ export class ThreadAccessSession {
     }
     if (packet.id !== undefined) {
       if (this.pending.size >= 4096) throw new Error('Thread access request limit');
-      this.pending.set(this.key(packet),{method:packet.method,params});
+      this.pending.set(this.key(packet),{method:packet.method,params,platform});
     }
     return false;
   }
   project(frame: string): string | null {
     this.assertCurrent();
     // Permission rows come from the storage owner's current committed memory projection.
+    const packet = object(JSON.parse(frame));
+    const pending = packet.method === undefined ? this.pending.get(this.key(packet)) : undefined;
+    let platform = this.platformCurrent() ? pending?.platform ?? (packet.method ? this.platformSubscriptions : undefined) : undefined;
+    if (platform && pending?.method === "opencraft/collaboration" && pending.params.action === "platformMaintenance")
+      platform = new Set([...platform, ...this.refs(packet.result).map(ref => JSON.stringify([this.server(ref.id, ref.serverId), ref.id]))]);
     const servers = new Map<string,string>();
     const policies = new Map<string,ThreadAccessPolicy | null>();
     const serverFor = (id: string, override?: string) => {
@@ -210,13 +260,11 @@ export class ThreadAccessSession {
     };
     const policyFor = (id: string, override?: string) => {
       const serverId=serverFor(id,override),key=JSON.stringify([serverId,id]);
-      if(!policies.has(key))policies.set(key,this.store.readablePolicy(serverId,id,this.context));
+      if(!policies.has(key))policies.set(key,platform?.has(key) ? this.store.read(serverId,id) : this.store.readablePolicy(serverId,id,this.context));
       return policies.get(key)!;
     };
     const allowed = (id: string, override?: string) => policyFor(id,override) !== null;
     const track = (id: string, override?: string) => this.seen.add(JSON.stringify([serverFor(id,override),id]));
-    const packet = object(JSON.parse(frame));
-    const pending = packet.method === undefined ? this.pending.get(this.key(packet)) : undefined;
     // An uncorrelated response has no method-specific projection authority.
     if (packet.id !== undefined && packet.method === undefined && !pending) return null;
     if (pending) {
@@ -305,5 +353,5 @@ export class ThreadAccessSession {
     }
     return JSON.stringify(projected);
   }
-  close() { this.unsubscribe(); this.pending.clear(); this.serverRequests.clear(); this.seen.clear(); }
+  close() { this.unsubscribe(); this.pending.clear(); this.serverRequests.clear(); this.seen.clear(); this.platformSubscriptions.clear(); }
 }

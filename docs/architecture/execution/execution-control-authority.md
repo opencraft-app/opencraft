@@ -75,3 +75,41 @@ fence, idle/active/unattributed Goal control, anonymous rejection, failure to
 confirm native state, failed ENV handoffs and direct-shell refusal. These are
 not physical-device, employee-account or production-Goal mutation tests. Native
 CAS/receipt limitations remain as documented in the Goal contract.
+
+## Platform administration and maintenance
+
+On an instance with membership enabled, `--platform-admin-actor HUMAN_ACTOR_ID`
+(or `OPENCRAFT_PLATFORM_ADMIN_ACTORS`, a comma-separated list) designates current,
+admitted Humans who can read private conversations and control their turns and
+Goals. Ordinary instance membership and instance membership administration do
+not confer this role. It is checked at command admission and before delivery.
+The server commits an audit row in `actor_collaboration_audit` before it admits a
+platform admin operation. The row contains the actor, server, conversation,
+operation, and time; it contains no conversation content or credentials.
+
+An authenticated platform admin uses `opencraft/collaboration` with
+`action: "platformMaintenance"` on the serving installation:
+
+| Operation | Parameters |
+| --- | --- |
+| `register` | `id` (32 lowercase hex digits) and `targets` (array of `{serverId, threadId, turnId}`) |
+| `resume` | Same `id` and one registered `target` |
+| `read` | Same `id`, to read target receipts |
+
+Register the active targets before a hard stop. The installation checks what
+is running and records exact Turn authority when available. After restart,
+resume each registered target, including ones that may have completed between
+registration and the stop. The Host rechecks the predecessor before starting
+one continuation. A live, completed, or superseded predecessor cannot trigger
+another turn. Normal crash recovery yields the reserved predecessor to the
+maintenance operation.
+
+A successful receipt has `status: "resumed"` and `newTurnId`. A refused or
+failed operation has `status: "failed"` and a stable reason. Each dispatched
+receipt and audit row identifies the Human whose authority it used:
+`executor.source` is `original` when the recorded Human authority remains
+valid, and `platform-admin` otherwise. The admin's authority cannot transfer
+the previous owner's personal credentials. After a transport failure, repeat
+the same resume request; the journal reads the exact Host receipt without
+sending another turn. A temporary `maintenance_receipt_pending` RPC error
+means the Host has not yet supplied enough evidence to settle the receipt.

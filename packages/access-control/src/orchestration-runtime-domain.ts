@@ -284,6 +284,7 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
                   turn_id: turnId ?? row.turn_id,
                   execution_relation: ledger.relation(payload.threadId),
                   direct_human: directHuman,
+                  original_turn: turnId !== undefined && row.turn_id === turnId,
                   execution_binding: executionBinding,
                 }
               : null;

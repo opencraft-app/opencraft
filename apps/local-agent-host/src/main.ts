@@ -185,6 +185,7 @@ export async function startLocalAgentHost(
     readonly dshUrl?: string;
     readonly executionCli?: import("@opencraft/session-capabilities/execution-cli").ScopedExecutionCliPort;
     readonly sessionCapabilities?: import("@opencraft/session-capabilities").SessionCapabilityPort;
+    readonly maintenanceDirectory?: string;
     readonly authorizeHostInput?: (threadId: string, inputId: string) => boolean | Promise<boolean>;
     readonly dshExecutable?: string;
     readonly dshRepository?: string;
@@ -751,9 +752,9 @@ export async function startLocalAgentHost(
       ? {
           policy: rawInputs.policy,
           receipt: (threadId, inputId, includeCompletion) => options.ownerHandoff!.run(() => rawInputs.receipt(threadId, inputId, includeCompletion), true),
-          submit: (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke) =>
+          submit: (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke, maintenanceTurnId) =>
             options.ownerHandoff!.run(() =>
-              rawInputs.submit(threadId, inputId, text, async () => options.ownerHandoff!.open() && (await canAdmit()), permissionSnapshot, releaseSmoke),
+              rawInputs.submit(threadId, inputId, text, async () => options.ownerHandoff!.open() && (await canAdmit()), permissionSnapshot, releaseSmoke, maintenanceTurnId),
             ),
         }
       : rawInputs;
@@ -784,6 +785,7 @@ export async function startLocalAgentHost(
       prepareThreadExecution,
       recoveryOwner,
       () => options.ownerHandoff?.open() ?? true,
+      options.maintenanceDirectory,
     );
     cleanup.push(() => interrupted.close());
     if (schedules) cleanup.push(() => schedules.close());

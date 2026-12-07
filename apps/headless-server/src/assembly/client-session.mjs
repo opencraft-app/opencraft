@@ -50,6 +50,7 @@ export function assembleClientSession() {
       identity,
       anonymousHandoff,
       releaseSmokeCreationSpace,
+      platformAdmin,
     }) {
       accessServerForHost = (hostId, threadId) =>
         conversationAccessServer(conversationExecution, machineIdentity.machineId, hostId, threadId);
@@ -87,6 +88,7 @@ export function assembleClientSession() {
           threadNotes,
           false,
           () => LOCAL_HOSTS.includes(hostId) && anonymousHandoff(),
+          platformAdmin,
         );
       createThreadAccessSession = (hostId, context, emit) => {
         // Anonymous installations retain their legacy path until an explicit human

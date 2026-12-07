@@ -39,6 +39,7 @@ export interface CodexContinuationOptions {
   readonly clients: CodexHostServiceClients;
   /** False while maintenance pauses new Codex work. */
   readonly admissionOpen: () => boolean;
+  readonly maintenanceReserves?: (threadId: string, turnId: string) => Promise<boolean>;
   /** Routing facts of the account pool, for when a rate-limited Thread may run again. */
   readonly accounts?: () => Promise<unknown>;
   /** Optional native reader + identity map to rediscover active goals across Host restarts. */
@@ -158,6 +159,7 @@ export function codexContinuationService(options: CodexContinuationOptions): Cod
     {
       serialize,
       inspect: async (turn) => {
+        if (await options.maintenanceReserves?.(turn.threadId, turn.turnId)) return "handled";
         const current = await thread(turn.threadId);
         if (handledThread(current)) return "handled";
         if (!idle(current)) return "live";
@@ -225,13 +227,14 @@ export function codexContinuationService(options: CodexContinuationOptions): Cod
       void serialize(threadId, async () => {
         if (closed || !options.admissionOpen() || recovery.snapshot(threadId)?.handledReason === "execution_fault") return;
         if (!activeGoals.has(threadId) || (await queued(threadId)) || !idle(await thread(threadId))) return;
+        const prior = turnId || text((await latestTurn(threadId)).id);
+        if (prior && await options.maintenanceReserves?.(threadId, prior)) return;
         const goal = object(object(await request("thread/goal/get", { threadId })).goal);
         if (goal.status !== "active") {
           activeGoals.delete(threadId);
           return;
         }
         if (options.executionContext) {
-          const prior = turnId || text((await latestTurn(threadId)).id);
           if (!prior) return;
           try {
             const context = await options.executionContext.forTurn(threadId, prior);

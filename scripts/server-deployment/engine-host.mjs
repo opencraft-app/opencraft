@@ -175,9 +175,9 @@ export async function startIndependentEngineHost(options) {
         return pi.inputs.policy(threadId);
       },
       receipt: (threadId,inputId,includeCompletion) => threadId.startsWith('pi_') ? pi.inputs.receipt(threadId,inputId,includeCompletion) : remoteInputCustody.receipt(threadId,inputId),
-      submit: (threadId,inputId,text,admit,permissionSnapshot,releaseSmoke) => threadId.startsWith('pi_')
-        ? pi.inputs.submit(threadId,inputId,text,admit,permissionSnapshot,releaseSmoke)
-        : permissionSnapshot === undefined ? remoteInputCustody.submit(threadId,inputId,text,admit) : { state: 'discarded', turnId: null },
+      submit: (threadId,inputId,text,admit,permissionSnapshot,releaseSmoke,maintenanceTurnId) => threadId.startsWith('pi_')
+        ? pi.inputs.submit(threadId,inputId,text,admit,permissionSnapshot,releaseSmoke,maintenanceTurnId)
+        : permissionSnapshot === undefined && !maintenanceTurnId ? remoteInputCustody.submit(threadId,inputId,text,admit) : { state: 'discarded', turnId: null },
     };
     const control = (request, response) => {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');

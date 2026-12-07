@@ -6,7 +6,7 @@ import type {ExecutionGitPort} from '@opencraft/execution-environment/execution-
 import type { ExecutionEnvironmentRuntime } from '@opencraft/execution-environment';
 import { createPiTranscriptCache, readPiSnapshot } from "./read-history.js";
 import { nodeObserver } from "@opencraft/observability-contract/node";
-import { InterruptedTurnRecovery } from "@opencraft/host-recovery";
+import { InterruptedTurnRecovery, isMaintenanceTurnReserved } from "@opencraft/host-recovery";
 import { TURN_RECOVERY_EXTENSION, SHARED_INTERACTIONS_READ } from "@opencraft/appserver-protocol";
 import type { SessionCapabilityPort } from "@opencraft/session-capabilities";
 import type { HostInputPort } from "@opencraft/appserver-protocol/host-inputs";
@@ -170,6 +170,7 @@ export class PiEngine {
       this.recovery = new InterruptedTurnRecovery(this.options.directory, {
         serialize: (id, operation) => this.serialize(id, operation),
         inspect: async turn => {
+          if (this.options.dataDirectory && await isMaintenanceTurnReserved(this.options.dataDirectory, turn.threadId, turn.turnId)) return "handled";
           const session = this.sessions.get(turn.threadId);
           if (!session || session.archived || session.ephemeral) return "handled";
           await this.refresh(session);
@@ -583,14 +584,18 @@ export class PiEngine {
         : submission.status === "done" ? "completed" : submission.status === "unanswered" ? "failed" : undefined;
       return { state: "delivered" as const, turnId, ...(completion ? { completion } : {}) };
     }, true),
-    submit: (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke) => this.admit(() => this.serialize(threadId, async () => {
+    submit: (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke, maintenanceTurnId) => this.admit(() => this.serialize(threadId, async () => {
       const prior = await this.inputs.receipt(threadId, inputId); if (prior) return prior;
       const session = await this.session(threadId);
       if (session.archived || session.ephemeral) return { state: "discarded", turnId: null };
       if (permissionSnapshot !== undefined && (await this.scheduledInputPolicy(threadId)).snapshot !== permissionSnapshot)
         return { state: "discarded", turnId: null };
       if (!this.admissionOpen()) return null;
-      if (session.active) return permissionSnapshot === undefined ? null
+      if (maintenanceTurnId) {
+        await this.refresh(session);
+        if (!session.needsResume || session.active?.id !== maintenanceTurnId) return { state: "discarded", turnId: null };
+      }
+      if (session.active && !maintenanceTurnId) return permissionSnapshot === undefined ? null
         : { state: "discarded", reason: "steer_unavailable", turnId: session.active.id };
       if (!await canAdmit()) return null;
       const owner: EngineClient = { notify() {}, request: async () => { throw new Error("No browser tool owner"); } };
