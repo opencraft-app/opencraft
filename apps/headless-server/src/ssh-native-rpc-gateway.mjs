@@ -133,7 +133,7 @@ async function createSshNativeRpcGateway(appHostServer, { connectTimeoutMs = 3e4
             if (message.hostId === "local-codex" && message.generation === generation) write(message.frame);
           } else if (message.type === "fatal" || message.type === "host/status" && ["failed", "closed"].includes(message.status.state)) close();
         }
-      }, id, submissionContext);
+      }, id, { ...submissionContext, queueDiscardSource: "cli" });
       receive?.({ type: "hello", protocolVersion: APP_HOST_PROTOCOL_VERSION, rendererId: id });
     } catch {
       close();

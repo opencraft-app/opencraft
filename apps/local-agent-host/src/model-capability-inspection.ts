@@ -37,6 +37,16 @@ function publicDirectory(fetcher: typeof fetch): Promise<Json> {
   value.catch(() => { if (directory?.value === value) directory = undefined; });
   return value;
 }
+
+export async function discoverPublicCatalogModels(catalogId: string, fetcher: typeof fetch = fetch): Promise<RuntimeDiscoveredModelView[]> {
+  const data = await publicDirectory(fetcher);
+  const provider = Object.hasOwn(data, catalogId) ? record(data[catalogId]) : {};
+  return Object.entries(record(provider.models)).flatMap(([id, value]) => {
+    if (!id.trim()) return [];
+    const model = record(value);
+    return [{ id, ...(typeof model.name === 'string' && model.name.trim() ? { name: model.name } : {}), ...declaredModelCapabilities(model) }];
+  });
+}
 function endpointKey(url: string): string | undefined {
   try { const u = new URL(url); return u.origin + u.pathname.replace(/\/v\d+\/?$/, '').replace(/\/$/, ''); } catch { return undefined; }
 }

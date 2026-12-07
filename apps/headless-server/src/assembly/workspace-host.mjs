@@ -282,6 +282,11 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
         codexEnvironmentLaunch,
       };
     },
+    async maintenanceInputs(engine) {
+      if (engine === "dsh") return (await dshStart.get()()).inputs;
+      if (engine === "pi") return independentEngine?.inputs ?? piEngine?.inputs;
+      return undefined;
+    },
     /**
      * The routed conversation execution: Thread to Host and server routing, and
      * explicit Host input submission recorded in the execution lease store.
@@ -550,8 +555,15 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
           );
           return threadOrchestration.cli(session, request);
         },
-        authorizeInput: (session, inputId) =>
-          actorCollaboration.authorizeInput(session.threadId, inputId, "queue", undefined, session.serverId),
+        authorizeInput: async (session, inputId) => {
+          if (!/^maintenance:[a-f0-9]{64}$/u.test(inputId))
+            return actorCollaboration.authorizeInput(session.threadId, inputId, "queue", undefined, session.serverId);
+          if (session.serverId !== conversationExecution.serverForThread(session.threadId)) return false;
+          try {
+            await actorCollaboration.admittedExecution(session.threadId, inputId);
+            return !lifecycle.closing();
+          } catch { return false; }
+        },
         orchestration: async (session, request) => {
           const fields = ["turnId", "callId", "name", "arguments", "inputId", "incarnation", "toolCallKey"];
           if (

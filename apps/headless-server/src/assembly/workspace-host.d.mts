@@ -94,6 +94,7 @@ export interface WorkspaceHostEngine extends WorkspaceHostClosable {
 export interface WorkspaceHostEngineInputs {
   policy?(threadId: string): Promise<import("@opencraft/appserver-protocol/host-inputs").HostInputPolicy | undefined>;
   receipt(...args: unknown[]): unknown;
+  settleMaintenance?(threadId: string, inputId: string): Promise<import("@opencraft/appserver-protocol/host-inputs").HostInputReceipt | null>;
   submit(
     threadId: string,
     inputId: string,
@@ -101,6 +102,7 @@ export interface WorkspaceHostEngineInputs {
     admit: () => Promise<boolean>,
     permissionSnapshot?: string,
     releaseSmoke?: true,
+    maintenanceTurnId?: string,
   ): Promise<{ state?: string; turnId?: string | null } | null | undefined>;
 }
 
@@ -180,6 +182,7 @@ export interface WorkspaceHostAssembly {
       options: WorkspaceHostGitExecutionInputs,
     ): WorkspaceHostClosable & { handoff(locator: unknown): Promise<unknown> };
   }): Promise<WorkspaceHostExecutionDelivery>;
+  maintenanceInputs(engine: string): Promise<WorkspaceHostEngineInputs | undefined>;
   /** Refuses engines this process cannot run, then creates the routed conversation execution. */
   openConversationExecution(options: {
     engines: readonly string[];

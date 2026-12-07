@@ -57,9 +57,13 @@ async function fixture(streamDelayMs = 250, nativeCompletion = false) {
     syntheticMaintenance: true,
     runtimeDirectory: root, nativeCodexHomeDirectory: join(root, "unused"), executable: process.execPath,
     upstreamBaseUrl: `http://127.0.0.1:${(upstream.address() as any).port}`, proxyPort: 0 };
-  const reserve = createServer(); await new Promise<void>(r => reserve.listen(0, "127.0.0.1", r));
-  options.proxyPort = (reserve.address() as any).port; await new Promise<void>(r => reserve.close(() => r()));
-  const config = join(root, "core.json"); await writeFile(config, JSON.stringify(options), { mode: 0o600 });
+  const config = join(root, "core.json");
+  async function chooseProxyPort() {
+    const reserve = createServer(); await new Promise<void>(r => reserve.listen(0, "127.0.0.1", r));
+    options.proxyPort = (reserve.address() as any).port; await new Promise<void>(r => reserve.close(() => r()));
+    await writeFile(config, JSON.stringify(options), { mode: 0o600 });
+  }
+  await chooseProxyPort();
   async function start(extraEnvironment: Record<string, string> = {}) {
     const environment = { PATH: process.env.PATH, HOME: root, ...extraEnvironment };
     const child = spawn(process.execPath, ["--import", "tsx", "tests/fixtures/split-codex-owner.ts", "core", config], {
@@ -72,6 +76,17 @@ async function fixture(streamDelayMs = 250, nativeCompletion = false) {
     const descriptor = join(root, `descriptor-${child.pid}.json`);
     await writeFile(descriptor, JSON.stringify({ schemaVersion: 1, pid: child.pid, endpoint: socket, token }), { mode: 0o600 });
     return { child, environment, adapter: accountCoreOwner(descriptor), logs: () => errors };
+  }
+  // Ordinary cold boots have no old client or handoff proof requiring the
+  // same TCP address. The split Core still needs a fixed port at startup.
+  async function startCold() {
+    for (let attempts = 0; ; attempts++) {
+      try { return await start(); }
+      catch (error) {
+        if (attempts >= 2 || !(error instanceof Error) || !/listen EADDRINUSE:.*127\.0\.0\.1:/u.test(error.message)) throw error;
+        await chooseProxyPort();
+      }
+    }
   }
   async function stop(child: ChildProcess) {
     if (child.exitCode !== null || child.signalCode !== null) return;
@@ -96,7 +111,7 @@ async function fixture(streamDelayMs = 250, nativeCompletion = false) {
     const code = await new Promise<number | null>((resolve, reject) => { child.once("exit", resolve); child.once("error", reject); });
     return { code, output, errors };
   }
-  return { root, data, options, hostToken, start, stop, model, account, accountRpc, maintenance, consumeCalls: () => consumeCalls, modelCalls: () => modelCalls, input, async close() { for (const child of children) await stop(child); upstream.closeAllConnections(); await new Promise<void>(r => upstream.close(() => r())); await rm(root, { recursive: true, force: true }); } };
+  return { root, data, options, hostToken, start, startCold, stop, model, account, accountRpc, maintenance, consumeCalls: () => consumeCalls, modelCalls: () => modelCalls, input, async close() { for (const child of children) await stop(child); upstream.closeAllConnections(); await new Promise<void>(r => upstream.close(() => r())); await rm(root, { recursive: true, force: true }); } };
 }
 
 test("split account handoff drains full streams, freezes account RPC, preserves image affinity and repeats across owners", async () => {
@@ -614,9 +629,9 @@ test("ordinary Core cold boot tolerates a missing external credential and recove
     await writeFile(join(f.data, "secrets/account-a.json"), reference, { mode: 0o600 });
     const unknown = [{ id: "historical-before-power-loss", route: "/v1/responses" }];
     await writeFile(join(f.data, "account-handoff.json"), JSON.stringify({ schemaVersion: 1, epoch: 7, phase: "open", uncertain: unknown }), { mode: 0o600 });
-    const first = await f.start(); await f.stop(first.child);
+    const first = await f.startCold(); await f.stop(first.child);
     await rm(auth);
-    const restarted = await f.start();
+    const restarted = await f.startCold();
     assert.equal(await f.account(), 200);
     assert.equal((await restarted.adapter.snapshot()).handoff.phase, "open");
     const unavailable = await f.model(); await unavailable.text();

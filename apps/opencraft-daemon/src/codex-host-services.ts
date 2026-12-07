@@ -42,7 +42,7 @@ export interface CodexHostService {
   handles(method: string): boolean;
   /** Answer clients that have not initialized yet; default false. */
   readonly beforeInitialize?: boolean;
-  request(method: string, params: unknown, context: TransportSubmissionContext, clientId?: string): unknown;
+  request(method: string, params: unknown, context: TransportSubmissionContext, clientId?: string, requestId?: unknown): unknown;
   /** Initialize capability extensions this service contributes. */
   capabilities?(): Value;
   /** RPC methods this service answers, added to method-access manifests when present. */
@@ -302,7 +302,7 @@ export class CodexHostServices implements DuplexTransport, CodexHostServiceClien
     }
     try {
       this.emit(
-        { id: frame.id, result: (await service.request(method, frame.params, context, client || undefined)) ?? null },
+        { id: frame.id, result: (await service.request(method, frame.params, context, client || undefined, frame.id)) ?? null },
         client || undefined,
       );
     } catch (cause) {

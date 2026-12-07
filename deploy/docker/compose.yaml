@@ -236,6 +236,7 @@ services:
       - /run/opencraft-gateway:uid=${OPENCRAFT_UID},gid=${OPENCRAFT_GID},mode=0700,size=1m
     entrypoint: ["/opt/opencraft/bin/node", "/opt/opencraft/runtime/container-service.mjs", "gateway"]
     environment:
+      OPENCRAFT_PLATFORM_ADMIN_ACTORS: ${OPENCRAFT_PLATFORM_ADMIN_ACTORS:-}
       <<: *environment
       OPENCRAFT_WORKSPACE_AUTHORITY_SOCKET:
       # Where the default workspace runs (one URI per environment; Brain and Hands are

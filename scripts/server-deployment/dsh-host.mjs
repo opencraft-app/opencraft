@@ -93,6 +93,7 @@ export async function startIndependentDshHost(configuration) {
       options.releaseSmokeModel = { dataDirectory: dirname(options.dataDirectory),
         serverId: `server:${machineIdentity.machineId}:dsh`, proxyOrigin: caller.baseUrl };
     }
+    options.maintenanceDirectory ??= machineIdentityDirectory ?? dirname(options.dataDirectory);
     options.authorizeHostInput ??= (threadId, inputId) => sessionCapabilities.authorizeInput(threadId, inputId);
     options.taskServerId ??= "opencraft-server";
     options.taskSkillDirectories ??= [resolve(options.dataDirectory, "../codex/runtime/skills")];

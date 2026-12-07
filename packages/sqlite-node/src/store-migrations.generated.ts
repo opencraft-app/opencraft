@@ -53,6 +53,11 @@ export const STORE_MIGRATIONS = {
         "version": 8,
         "name": "0005_route_archive_state",
         "sql": "ALTER TABLE `routes` ADD `archive_state` text DEFAULT 'active' NOT NULL;--> statement-breakpoint\nCREATE INDEX `commands_pending_archive` ON `commands` (`route`) WHERE method IN ('session/archive','session/unarchive') AND state IN ('registered','dispatching');--> statement-breakpoint\nWITH latest_archive AS (\n  SELECT route, method, state, row_number() OVER (PARTITION BY route ORDER BY rowid DESC) AS position\n  FROM commands\n  WHERE method IN ('session/archive','session/unarchive')\n    AND state IN ('accepted','unknown','dispatching')\n)\nUPDATE routes\nSET archive_state=COALESCE((\n  SELECT CASE\n    WHEN state != 'accepted' THEN 'unconfirmed'\n    WHEN method = 'session/archive' THEN 'archived'\n    ELSE 'active'\n  END\n  FROM latest_archive WHERE latest_archive.route=routes.route AND position=1\n), 'active');\n"
+      },
+      {
+        "version": 9,
+        "name": "0006_queue_discard_audit",
+        "sql": "CREATE TABLE `queue_discard_audit` (\n\t`queue_row_id` text PRIMARY KEY NOT NULL,\n\t`route` text NOT NULL,\n\t`operation` text NOT NULL,\n\t`subject_kind` text NOT NULL,\n\t`subject_id` text,\n\t`source` text NOT NULL,\n\t`request_id` text NOT NULL,\n\t`occurred_at_ms` integer NOT NULL\n) STRICT;\n--> statement-breakpoint\nCREATE INDEX `commands_queue_delete_fence` ON `commands` (`route`) WHERE method='session/delete' AND state IN ('registered','dispatching','accepted');"
       }
     ]
   },

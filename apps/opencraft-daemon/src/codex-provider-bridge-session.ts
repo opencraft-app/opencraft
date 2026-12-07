@@ -25,6 +25,7 @@ import {
   type InputCompletion,
 } from "@opencraft/appserver-protocol";
 import { CODEX_MAINTENANCE_READ, codexMaintenanceError, isCodexAdmission } from "./codex-admission-policy.js";
+import { queueDiscardOrigin } from "./queue-discard-origin.js";
 import { CollaborationQueueRefusal } from "./codex-bridge-owners.js";
 import { readQueuedInputCompletion } from "./input-completion.js";
 import { projectThreadTopologyResult } from "./thread-orchestration-projection.js";
@@ -41,6 +42,9 @@ type BridgeQueueRow = {
 type BridgeClient = { evidence: boolean; sharedInteractions: boolean; epoch: number };
 type BridgeSubscription = { mode: "observing" | "live" | "archive" };
 /** Internal reply metadata consumed by BridgeExecutionAdmissionTransport. */
+function bridgeMutationId(threadId: string, method: string, inputId: string): string {
+  return "bridge-mutation:" + createHash("sha256").update(JSON.stringify([threadId, method, inputId])).digest("hex");
+}
 export const BRIDGE_ACCEPTED_REPLAY = "__opencraftBridgeAcceptedReplay";
 const object = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -860,6 +864,10 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     this.adoptions.set(threadId, operation);
     return operation;
   }
+  maintenanceTurnReceipt(threadId: string, inputId: string) {
+    return this.gateway.turnStartReceipt(threadId, bridgeMutationId(threadId, "turn/start", inputId));
+  }
+
   /** What this bridge and its Host still hold, for the Host's maintenance snapshot. */
   async maintenance(): Promise<{
     pendingAdmissions: number;
@@ -1339,9 +1347,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     const requestKey = optIn ? optInRequest.clientRequestId : p.clientUserMessageId;
     const commandId =
       typeof requestKey === "string" && requestKey
-        ? `bridge-mutation:${createHash("sha256")
-            .update(JSON.stringify([threadId, method, requestKey]))
-            .digest("hex")}`
+        ? bridgeMutationId(threadId, method, requestKey)
         : `bridge-query:${randomUUID()}`;
     const command = (method: string, params: Record<string, unknown>) =>
       this.gateway.command(threadId, commandId, method, params);
@@ -1467,6 +1473,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
                 });
               started = await this.gateway.command(threadId, commandId, "turn/start", {
                 native,
+                ...(context.maintenanceTurnId ? { maintenanceTurnId: this.gateway.nativeTurn(threadId, context.maintenanceTurnId) } : {}),
                 executionSource: opencraftExecutionAdmission,
                 ...(sessionMcp !== undefined ? { sessionMcp } : {}),
                 ...(preparedReleaseSmokeModel && this.policy.recordAutomationSmoke ? { reportAutomationSmoke: true } : {}),
@@ -1481,7 +1488,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
                 }
                 dispatching = true;
               }, {
-                ...(context.collaborationRequestId === undefined && !String(requestKey).startsWith("actor-input:")
+                ...(context.maintenanceTurnId === undefined && context.collaborationRequestId === undefined && !String(requestKey).startsWith("actor-input:")
                   ? { retryRejectedTurn: true }
                   : {}),
                 onAcceptedReplay: () => { acceptedReplay = true; },
@@ -1607,7 +1614,9 @@ export class CodexProviderBridgeSession implements DuplexTransport {
           this.notify(threadId, archiving ? "thread/archived" : "thread/unarchived", { threadId });
         }
       } else if (method === "thread/delete") {
-        result = await command("session/delete", {});
+        result = await this.gateway.command(threadId, commandId, "session/delete", {}, undefined, {
+          queueDiscardOrigin: queueDiscardOrigin(context, frame.id),
+        });
         this.notify(threadId, "thread/deleted", { threadId });
       } else if (method === "thread/goal/get") result = await command("goal/get", { native: {} });
       else if (method === "thread/goal/set") {
@@ -1628,10 +1637,11 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         if (method === "thread/queue/fail" || method === "thread/queue/start-ready" || method === "thread/queue/start-result")
           throw Object.assign(Error("Method unavailable for this bridge thread"), { code: -32601, kind: "explicit-reject" });
         const { threadId: _, ownerHoldReason: _hold, startReceiptId: _startReceipt, ...params } = p;
+        const discardOrigin = method === "thread/queue/delete" ? queueDiscardOrigin(context, frame.id) : undefined;
         const guarded = this.policy.queueGuard
           ? await this.policy
               .queueGuard(
-                threadId, method, params, context,
+                threadId, method, params, discardOrigin ? { ...context, queueDiscardOrigin: discardOrigin } : context,
                 async (by) => {
                   const found = object(
                     this.publicTurns(threadId, await this.gateway.queue(threadId, "thread/queue/find", by)),
@@ -1675,7 +1685,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
           delete params.gitEnvironment;
           delete params.environmentLaunch;
           delete params.environmentLaunchRequired;
-          const queued = await this.gateway.queue(threadId, method, params);
+          const queued = await this.gateway.queue(threadId, method, params, discardOrigin);
           result = method === "thread/queue/list" ? queued : this.publicTurns(threadId, queued);
           if (startInAccountEnvironment) this.scheduleEnvironmentQueue(threadId);
         }

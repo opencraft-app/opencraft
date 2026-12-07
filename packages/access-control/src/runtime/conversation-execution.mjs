@@ -16,7 +16,7 @@ export function conversationAccessServer(execution, machineId, hostId, threadId)
 }
 
 /** Narrow internal logical-client lane; no client-supplied RPC method or Host is forwarded. */
-export function callConversationHost(appHost, binding, requestId, method, params, submissionContext, timeoutMs = 35_000, selectRequest, followRequest) {
+export function callConversationHost(appHost, binding, requestId, method, params, submissionContext, timeoutMs = 35_000, selectRequest, followRequest, queueDiscardOrigin) {
   const clientId = `actor-service:${randomUUID()}`, leaseId = randomUUID();
   const controls = new Set(['prepare','create','publish','finalize','ack','status','inspect','interrupt'].map(name=>'opencraft/orchestration/'+name));
   controls.add('thread/name/set');
@@ -151,7 +151,7 @@ export function callConversationHost(appHost, binding, requestId, method, params
             } catch (error) { finish(error); }
           } else if (message.type === 'fatal' || message.type === 'host/status' && ['failed', 'closed'].includes(message.status.state)) finish(new Error('Actor Host closed'));
         },
-      }, clientId, context ?? { sender: null, collaborationRequestId: requestId }, submissionContext === undefined || trustedOrchestration);
+      }, clientId, context ?? { sender: null, collaborationRequestId: requestId, ...(queueDiscardOrigin ? { queueDiscardOrigin } : {}) }, submissionContext === undefined || trustedOrchestration);
       receive?.({ type: 'hello', protocolVersion: APP_HOST_PROTOCOL_VERSION, rendererId: clientId });
     } catch (error) { finish(error); }
   });
@@ -335,10 +335,10 @@ async function createManagedConversation({
 
 export function createConversationExecution(getAppHost, {serverId, hostId, engine, projectHostId = hostId, readProjects, modelCatalog = false, ownsThread = () => true}) {
   if (typeof hostId !== 'string' || !hostId.trim() || hostId.length > 256 || /[\x00-\x1f]/u.test(hostId)) throw new Error('Conversation execution Host required');
-  const invoke = (binding, id, method, params, timeoutMs) => {
+  const invoke = (binding, id, method, params, timeoutMs, queueDiscardOrigin) => {
     if (binding.hostId !== hostId) throw new Error('Unsupported Actor execution Host');
     const host = getAppHost(); if (!host) throw new Error('Actor Host unavailable');
-    return callConversationHost(host, binding, id, method, params, undefined, timeoutMs);
+    return callConversationHost(host, binding, id, method, params, undefined, timeoutMs, undefined, undefined, queueDiscardOrigin);
   };
   const binding = threadId => ({hostId, threadId});
   return {
@@ -561,7 +561,7 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       const result = await invoke(binding, id, 'thread/queue/steer', { queuedSubmissionId: queueId, expectedTurnId });
       if (result?.turnId !== expectedTurnId) throw Error('Steer acknowledgment did not confirm the expected turn');
     },
-    async cancel(binding, id, queueId) { return (await invoke(binding, id, 'thread/queue/delete', { queuedSubmissionId: queueId })).deleted === true; },
+    async cancel(binding, id, queueId, origin) { return (await invoke(binding, id, 'thread/queue/delete', { queuedSubmissionId: queueId }, undefined, origin)).deleted === true; },
   };
 }
 

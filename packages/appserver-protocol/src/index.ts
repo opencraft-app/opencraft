@@ -55,3 +55,4 @@ export * from "./catalog-merkle-pages";
 
 export * from "./native-conversation-project";
 export * from "./portable-runtime";
+export type { QueueDiscardOrigin, QueueDiscardSource } from "./queue-discard-origin";

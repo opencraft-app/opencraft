@@ -21,6 +21,7 @@ import {
 import { InteractionFault } from "@opencraft/app-host-server/interactions";
 import { nodeObserver } from "@opencraft/observability-contract/node";
 import { dshHostInputs } from "./dsh-host-inputs.js";
+import { fenceMaintenanceHostInputs } from "@opencraft/host-recovery/maintenance-inputs";
 import { handleHostInput } from "./host-input-http.js";
 import type { DshExecutionOwner } from "./dsh-execution-authority.js";
 import { serializeHistoryReply } from "@opencraft/appserver-client";
@@ -185,6 +186,7 @@ export async function startLocalAgentHost(
     readonly dshUrl?: string;
     readonly executionCli?: import("@opencraft/session-capabilities/execution-cli").ScopedExecutionCliPort;
     readonly sessionCapabilities?: import("@opencraft/session-capabilities").SessionCapabilityPort;
+    readonly maintenanceDirectory?: string;
     readonly authorizeHostInput?: (threadId: string, inputId: string) => boolean | Promise<boolean>;
     readonly dshExecutable?: string;
     readonly dshRepository?: string;
@@ -746,19 +748,21 @@ export async function startLocalAgentHost(
       identity: { id: "opencraft-host-input", username: "Host input" },
     };
     capabilities.allowHostExecution(hostInputOwner);
-    const rawInputs = dshHostInputs(adapter, authority, lifecycle, prepareThreadExecution, hostInputOwner);
+    const scheduleDirectory = options.dataDirectory ?? (await mkdtemp(join(tmpdir(), "opencraft-schedules-")));
+    if (!options.dataDirectory) cleanup.push(() => rm(scheduleDirectory, { recursive: true, force: true }));
+    const rawInputs = fenceMaintenanceHostInputs(join(scheduleDirectory, "dsh-maintenance-inputs"),
+      dshHostInputs(adapter, authority, lifecycle, prepareThreadExecution, hostInputOwner));
     const inputs: typeof rawInputs = options.ownerHandoff
       ? {
           policy: rawInputs.policy,
           receipt: (threadId, inputId, includeCompletion) => options.ownerHandoff!.run(() => rawInputs.receipt(threadId, inputId, includeCompletion), true),
-          submit: (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke) =>
+          settleMaintenance: (threadId, inputId) => options.ownerHandoff!.run(() => rawInputs.settleMaintenance(threadId, inputId)),
+          submit: (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke, maintenanceTurnId) =>
             options.ownerHandoff!.run(() =>
-              rawInputs.submit(threadId, inputId, text, async () => options.ownerHandoff!.open() && (await canAdmit()), permissionSnapshot, releaseSmoke),
+              rawInputs.submit(threadId, inputId, text, async () => options.ownerHandoff!.open() && (await canAdmit()), permissionSnapshot, releaseSmoke, maintenanceTurnId),
             ),
         }
       : rawInputs;
-    const scheduleDirectory = options.dataDirectory ?? (await mkdtemp(join(tmpdir(), "opencraft-schedules-")));
-    if (!options.dataDirectory) cleanup.push(() => rm(scheduleDirectory, { recursive: true, force: true }));
     const schedules = options.legacyConversationSchedules === false ? undefined : new ConversationSchedules(
       scheduleDirectory,
       dshScheduleExecutionPort(adapter, authority, lifecycle, prepareThreadExecution),
@@ -784,6 +788,7 @@ export async function startLocalAgentHost(
       prepareThreadExecution,
       recoveryOwner,
       () => options.ownerHandoff?.open() ?? true,
+      options.maintenanceDirectory,
     );
     cleanup.push(() => interrupted.close());
     if (schedules) cleanup.push(() => schedules.close());

@@ -570,6 +570,7 @@ export class CodexBridgeRuntime {
           deadline,
           sessionMcp,
           launch,
+          p.maintenanceTurnId === undefined ? undefined : identifier(p.maintenanceTurnId),
           p.reportAutomationSmoke === true,
         );
       }

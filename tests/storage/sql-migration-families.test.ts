@@ -240,7 +240,7 @@ test("Bridge selected history seeks native and public IDs after upgrading the pr
       [{ id: workspace.id, status: "migrated", applied: 1, version: indexVersion }]);
     else {
       applySqlMigrations(database, node);
-      assert.equal(database.prepare("SELECT max(version) AS version FROM schema_migrations").get()?.version, 8);
+      assert.equal(database.prepare("SELECT max(version) AS version FROM schema_migrations").get()?.version, node.at(-1)?.version);
     }
 
     const indexed = prepareSelectedHistory({

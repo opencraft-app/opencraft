@@ -1,3 +1,4 @@
+import type { QueueDiscardOrigin } from "@opencraft/appserver-protocol";
 import {
   BRIDGE_HISTORY_SELECTION_LIMIT, existingSteerInputRefusal, isOutboxId,
   type BridgeHistorySelection, type BridgeStreamMessage, type EphemeralEvent, type EphemeralEventPage,
@@ -1050,10 +1051,11 @@ export class BridgeGatewaySession {
   }
 
   /** Host-owned queue of a bridge Thread; changes arrive as thread/queue/changed events. */
-  async queue(threadId: string, method: string, params: Record<string, unknown>): Promise<unknown> {
+  async queue(threadId: string, method: string, params: Record<string, unknown>, queueDiscardOrigin?: QueueDiscardOrigin): Promise<unknown> {
     await this.hydrateThread(threadId);
     if (method === "thread/queue/list") return this.queueList(threadId, params);
-    const result = await this.rpc("/queue", { serverId: this.ports.serverId, threadId, method, params });
+    const result = await this.rpc("/queue", { serverId: this.ports.serverId, threadId, method, params,
+      ...(queueDiscardOrigin ? { queueDiscardOrigin } : {}) });
     await this.pull().catch(() => {}); // The queue owner has already committed its result.
     if (method === "thread/queue/find") {
       const page = record(result), row = record(page?.queuedSubmission);
@@ -1130,17 +1132,32 @@ export class BridgeGatewaySession {
       return thread ? { ...value, thread: { ...thread, turns: [] } } : result;
     }, { turnId: params.turnId, metadataOnly });
   }
+  async turnStartReceipt(threadId: string, commandId: string): Promise<
+    { state: "accepted"; turnId: string } | { state: "failed" | "pending" | "unconfirmed" }
+  > {
+    const receipt = await this.rpc(`/command?id=${encodeURIComponent(commandId)}`) as Receipt | null;
+    if (!receipt) return { state: "failed" };
+    if (receipt.route !== JSON.stringify([this.ports.serverId, threadId])) {
+      throw Error("Bridge maintenance receipt route changed");
+    }
+    if (receipt.state === "accepted" && receipt.identities?.turn?.id)
+      return { state: "accepted", turnId: receipt.identities.turn.id };
+    if (receipt.state === "rejected") return { state: "failed" };
+    if (receipt.state === "unknown" || receipt.state === "accepted") return { state: "unconfirmed" };
+    return { state: "pending" };
+  }
   async command(
     threadId: string,
     commandId: string,
     method: string,
     params: Record<string, unknown>,
     beforeDispatch?: () => void,
-    options?: { retryRejectedTurn?: true; onAcceptedReplay?: () => void; onDurableArchiveNotification?: () => void },
+    options?: { retryRejectedTurn?: true; onAcceptedReplay?: () => void; onDurableArchiveNotification?: () => void; queueDiscardOrigin?: QueueDiscardOrigin },
   ): Promise<unknown> {
     await this.hydrateThread(threadId);
     const body = { serverId: this.ports.serverId, threadId, commandId, method, params,
-      ...(options?.retryRejectedTurn ? { retryRejectedTurn: true } : {}) };
+      ...(options?.retryRejectedTurn ? { retryRejectedTurn: true } : {}),
+      ...(options?.queueDiscardOrigin ? { queueDiscardOrigin: options.queueDiscardOrigin } : {}) };
     beforeDispatch?.();
     let alreadyAccepted = false;
     try {

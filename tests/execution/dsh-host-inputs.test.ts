@@ -14,10 +14,119 @@ import { DshAppServerAdapter } from '../../apps/local-agent-host/src/dsh-appserv
 import { dshHostInputs } from '../../apps/local-agent-host/src/dsh-host-inputs.js';
 import { handleHostInput } from '../../apps/local-agent-host/src/host-input-http.js';
 import { attachDshHost } from '../../apps/headless-server/src/server-deployment/dsh-host-client.mjs';
+import { assembleWorkspaceHost } from '../../apps/headless-server/src/assembly/workspace-host.mjs';
+import { fenceMaintenanceHostInputs } from '@opencraft/host-recovery/maintenance-inputs';
+import { openPlatformMaintenance, platformMaintenanceHost } from '../../apps/headless-server/src/platform-maintenance-routing.mjs';
+import type { HostInputReceipt } from '@opencraft/appserver-protocol/host-inputs';
 
 const hostOwner={connectionId:'host-input',identity:{id:'host-input',username:'Host input'}};
 const browser={connectionId:'browser',identity:{id:'human',username:'Human'}};
 const signal=()=>new AbortController().signal;
+
+test('the independent Host closes an unclaimed maintenance input after lost delivery without replaying it', {timeout: 20_000}, async t => {
+ const directory = await mkdtemp(join(tmpdir(), 'maintenance-host-settlement-'));
+ t.after(() => rm(directory, { recursive: true, force: true }));
+ const { promise: started, resolve: start } = Promise.withResolvers<void>();
+ const { promise: allowedToFinish, resolve: finish } = Promise.withResolvers<void>();
+ const { promise: settlementArrived, resolve: arriving } = Promise.withResolvers<void>();
+ t.after(() => finish());
+ const accepted = new Map<string, HostInputReceipt>();
+ let nativeStarts = 0;
+ const native = {
+   async receipt(_threadId: string, inputId: string) { return accepted.get(inputId) ?? null; },
+   async submit(_threadId: string, inputId: string) {
+     nativeStarts++;
+     start();
+     await allowedToFinish;
+     const receipt = { state: 'delivered', turnId: 'new-turn' } as const;
+     accepted.set(inputId, receipt);
+     return receipt;
+   },
+ };
+ const rebuildHost = () => fenceMaintenanceHostInputs(join(directory, 'host'), native);
+ let host = rebuildHost();
+ const inFlight = `maintenance:${'1'.repeat(64)}`;
+ const token = 'fixture-maintenance-host';
+ const server = createServer((request, response) => {
+   if (request.url === '/health') {
+     response.end(JSON.stringify({ok: true, engine: 'dsh', pid: process.pid, enginePid: process.pid, hostInputs: 1, storage: []}));
+     return;
+   }
+   void handleHostInput(request, response, token, {
+     ...host,
+     settleMaintenance(threadId, inputId) {
+       const receipt = host.settleMaintenance(threadId, inputId);
+       if (inputId === inFlight) arriving();
+       return receipt;
+     },
+   }, () => true);
+ });
+ await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+ t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+ const websocketUrl = `ws://127.0.0.1:${(server.address() as { port: number }).port}/rpc?token=${token}`;
+ const { inputs } = await attachDshHost(async () => ({schemaVersion: 1, pid: process.pid, dataDirectory: directory, websocketUrl}), directory);
+ const ref = { serverId: 'fixture-dsh', threadId: 'private', turnId: 'interrupted' };
+ let delayed: Parameters<typeof inputs.submit> | undefined;
+ let reconnecting = true;
+ const engineInputs = {
+   ...inputs,
+   async settleMaintenance(threadId: string, inputId: string) {
+     if (reconnecting) {
+       reconnecting = false;
+       throw Error('Host was unavailable while the Gateway tried to settle');
+     }
+     return inputs.settleMaintenance(threadId, inputId);
+   },
+   async submit(...args: Parameters<typeof inputs.submit>) {
+     delayed = args;
+     throw Error('Gateway could not connect; the Host did not receive the send');
+   },
+ };
+ const realHost = platformMaintenanceHost({
+   conversationExecution: { serverForThread: () => ref.serverId, hostForServer: () => 'fixture-host',
+     directory: () => ({ servers: [{ serverId: ref.serverId, engine: 'dsh' }] }) },
+   engineInputs: async () => engineInputs,
+   appHost: () => { throw Error('test supplies the interrupted native turn'); },
+   codexHost: () => undefined,
+ });
+ const service = () => openPlatformMaintenance({
+   dataDirectory: join(directory, 'gateway'), instanceId: 'fixture', actorStore: {},
+   actorCollaboration: { async executionContext() { return { originalTurn: false }; }, async prepareMaintenanceExecution() {} },
+   async auditPlatformAdmin() {},
+   maintenanceHost: async target => ({ ...await realHost(target),
+     async maintenanceObserve(_threadId: string, afterRestart: boolean) {
+       return { id: ref.turnId, state: afterRestart ? 'interrupted' : 'active' };
+     },
+   }),
+ });
+ const admin = { context: {actorId: 'fixture-admin'}, assertCurrent() {}, async audit() {} } as any;
+ const id = 'a'.repeat(32);
+ await service().register(id, [ref], admin);
+ await assert.rejects(service().resume(id, ref, admin), {code: 'maintenance_receipt_pending'});
+ const result = await service().resume(id, ref, admin);
+ assert.equal(result.status, 'failed');
+ assert.equal('reason' in result && result.reason, 'delivery_failed');
+ assert.deepEqual(await service().read(id, admin), { entries: [result] });
+ assert.deepEqual(await service().resume(id, ref, admin), result);
+ await service().register('b'.repeat(32), [ref], admin);
+ assert.equal(nativeStarts, 0);
+ assert.ok(delayed);
+ host = rebuildHost();
+ assert.deepEqual(await inputs.submit(...delayed), { state: 'discarded', turnId: null });
+ assert.equal(nativeStarts, 0);
+
+ const submission = inputs.submit(ref.threadId, inFlight, 'continue', () => true, undefined, undefined, ref.turnId);
+ await started;
+ const settlement = inputs.settleMaintenance(ref.threadId, inFlight);
+ await settlementArrived;
+ finish();
+ assert.deepEqual(await settlement, await submission);
+ assert.deepEqual(await inputs.settleMaintenance(ref.threadId, inFlight), { state: 'delivered', turnId: 'new-turn' });
+ const unconfirmed = `maintenance:${'2'.repeat(64)}`;
+ accepted.set(unconfirmed, { state: 'unknown', turnId: null });
+ assert.deepEqual(await inputs.settleMaintenance(ref.threadId, unconfirmed), { state: 'unknown', turnId: null });
+ assert.equal(nativeStarts, 1);
+});
 
 test('independent DSH consumes signed session tools, preserves browser owner and reconnects to successor MCP',async t=>{
  const directory=await mkdtemp(join(tmpdir(),'dsh-host-input-'));t.after(()=>rm(directory,{recursive:true,force:true}));
@@ -107,4 +216,75 @@ test('HTTP input and ACK wait for durable custody boundaries without executing e
  let returned=false;const pending=post({action:'submit',threadId:'thread',inputId:'actor-input:one',text:'fixture'}).then(r=>{returned=true;return r;});
  await begun.promise;assert.equal(submissions,0);begin.release();await finished.promise;assert.equal(submissions,1);assert.equal(returned,false);finish.release();const response=await pending;assert.equal(response.status,200);const body=await response.json();assert.deepEqual(body.ownerReceipt,{id:'one',receipt:'exact'});
  returned=false;const acknowledging=post({action:'ack',ownerReceipt:body.ownerReceipt}).then(r=>{returned=true;return r;});await acking.promise;assert.equal(returned,false);ack.release();assert.equal((await acknowledging).status,200);
+});
+
+test("independent maintenance input passes the real signed admission endpoint only for its authorized thread", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "maintenance-host-input-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const id = "maintenance:" + "a".repeat(64);
+  const serverId = "server:fixture:dsh";
+  let admitted = true, closing = false, actorInputChecks = 0;
+  const capabilities = new SessionCapabilities();
+  const key = await capabilitySigningKey(fileKeyMaterial(directory));
+  const workspace = assembleWorkspaceHost({ capabilities, lifecycle: { closing: () => closing } } as any);
+  const { capabilityMcp: mcp } = await workspace.openCapabilityMcp({
+    capabilityKey: key,
+    conversationExecution: { serverForThread: threadId => threadId === "other-server" ? "server:fixture:pi" : serverId },
+    actorCollaboration: {
+      async admittedExecution(threadId, inputId) {
+        if (!admitted || threadId !== "same" || inputId !== id) throw Error("execution_delegation_revoked");
+      },
+      authorizeInput(threadId, inputId, mode, turn, server) {
+        actorInputChecks++;
+        assert.equal(mode, "queue");
+        assert.equal(turn, undefined);
+        return threadId === "same" && inputId === "actor-input:ordinary" && server === serverId;
+      },
+    },
+    createCapabilityMcp: (registry, signingKey, bindings, options) => new SessionCapabilityMcp(registry, signingKey, bindings, {
+      descriptorPath: join(directory, "session-capabilities.json"), ...options,
+    }),
+    openExecutionCli: async () => ({}),
+  } as any);
+  t.after(() => mcp.close());
+  const remote = new RemoteSessionCapabilities(directory, serverId);
+  const deliveries = new Map();
+  let nativeStarts = 0;
+  const inputs = {
+    async receipt(threadId, inputId) { return deliveries.get(JSON.stringify([threadId, inputId])) ?? null; },
+    async submit(threadId, inputId, _text, canAdmit, _permission, _smoke, predecessor) {
+      assert.equal(predecessor, "interrupted-turn");
+      const prior = await inputs.receipt(threadId, inputId);
+      if (prior || !(await canAdmit())) return prior;
+      nativeStarts++;
+      const receipt = { state: "delivered" as const, turnId: "new-turn" };
+      deliveries.set(JSON.stringify([threadId, inputId]), receipt);
+      return receipt;
+    },
+  } satisfies import("@opencraft/appserver-protocol/host-inputs").HostInputPort;
+  const server = createServer((req, res) => {
+    if (req.url === "/health") {
+      res.end(JSON.stringify({ ok: true, engine: "dsh", pid: process.pid, enginePid: process.pid, hostInputs: 1 }));
+    } else void handleHostInput(req, res, "fixture-private-token", inputs, (threadId, inputId) => remote.authorizeInput(threadId, inputId));
+  });
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  t.after(() => new Promise<void>(done => server.close(() => done())));
+  const descriptor = join(directory, "connection.json");
+  await writeFile(descriptor, JSON.stringify({ schemaVersion: 1, pid: process.pid, machineId: "fixture", dataDirectory: directory,
+    websocketUrl: `ws://127.0.0.1:${(server.address() as { port: number }).port}/rpc?token=fixture-private-token` }), { mode: 0o600 });
+  const host = await attachDshHost(descriptor, directory, "fixture");
+  const send = (threadId: string) => host.inputs.submit(threadId, id, "Continue", () => true, undefined, undefined, "interrupted-turn");
+  assert.equal(await send("other"), null);
+  assert.equal(await send("other-server"), null);
+  closing = true;
+  assert.equal(await send("same"), null);
+  closing = false;
+  admitted = false;
+  assert.equal(await send("same"), null);
+  admitted = true;
+  assert.deepEqual(await send("same"), { state: "delivered", turnId: "new-turn" });
+  assert.deepEqual(await host.inputs.receipt("same", id), { state: "delivered", turnId: "new-turn" });
+  assert.equal(nativeStarts, 1);
+  assert.equal(await remote.authorizeInput("same", "actor-input:ordinary"), true);
+  assert.equal(actorInputChecks, 1);
 });

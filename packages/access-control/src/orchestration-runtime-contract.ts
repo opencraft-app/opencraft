@@ -85,6 +85,7 @@ export interface OrchestrationRuntimeMethods {
   automation: { payload: AutomationRequest; result: unknown };
   observe: { payload: { snapshot: ThreadOrchestrationSnapshot; now: number }; result: void };
   admission: { payload: { threadId: string; inputId: string }; result: Record<string, unknown> | null };
+  releaseMaintenanceExecution: { payload: { threadId: string; inputId: string }; result: boolean };
   executionAuthority: {
     payload: { threadId: string; execution: { inputId?: string; turnId?: string } };
     result: (Record<string, unknown> & { execution_binding?: ExecutionBindingEvidence }) | null;
@@ -117,6 +118,7 @@ const METHODS: Readonly<Record<OrchestrationRuntimeMethod, true>> = {
   automation: true,
   observe: true,
   admission: true,
+  releaseMaintenanceExecution: true,
   executionAuthority: true,
   updateExecution: true,
   targets: true,

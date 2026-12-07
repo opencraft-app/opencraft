@@ -75,12 +75,26 @@ test('running headless gateway resolves a new Host address on reconnect and reje
   }
 });
 
-test("Codex-only headless Gateway does not open a legacy AppServer", async () => {
+test("Codex-only headless Gateway keeps platform services without opening a legacy AppServer", async t => {
   const root = await mkdtemp(join(tmpdir(), 'opencraft-codex-only-'));
   const webRoot = join(root, 'web');
   await mkdir(webRoot);
   await writeFile(join(webRoot, 'index.html'), '<html><head></head><body>fixture</body></html>');
   await writeHeadlessVersion(webRoot);
+  const fetchOriginal = globalThis.fetch;
+  let catalogRequests = 0;
+  let savedModelRequests = 0;
+  t.mock.method(globalThis, 'fetch', (url, options) => {
+    if (url === 'https://example.com/v1/responses') {
+      savedModelRequests++;
+      assert.equal(options.method, 'POST');
+      assert.equal(JSON.parse(options.body).model, 'configured-model');
+      return Promise.resolve(Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'OK' }] }] }));
+    }
+    if (url !== 'https://models.dev/api.json') return fetchOriginal(url, options);
+    catalogRequests++;
+    return Promise.resolve(Response.json({ openai: { models: { 'catalog-model': { name: 'Catalog model' } } } }));
+  });
   let server;
   try {
     const legacy = new ThreadIdentityDatabase(join(root, 'data', 'thread-identities', 'opencraft-server'));
@@ -94,6 +108,16 @@ test("Codex-only headless Gateway does not open a legacy AppServer", async () =>
     try {
       legacyTasks.handle('opencraft/tasks/create', { id: 'existing', title: 'Existing task', description: '', status: 'todo', projectId: null, projectServerId: null });
     } finally { legacyTasks.close(); }
+    const modelsDirectory = join(root, 'data', 'models');
+    await mkdir(modelsDirectory, { recursive: true });
+    await writeFile(join(modelsDirectory, 'models.json'), JSON.stringify({
+      schemaVersion: 1, revision: 1, defaultModel: null,
+      providers: [{
+        id: 'existing-provider', catalogId: 'openai', name: 'Existing provider',
+        protocol: 'openai-responses', baseUrl: 'https://example.com/v1', credentialRef: null,
+        authentication: 'none', enabled: true, models: [{ id: 'configured-model', enabled: true }],
+      }],
+    }), { mode: 0o600 });
     try {
       server = await startHeadlessServer({
         root, webRoot, dataDirectory: join(root, 'data'), port: 0, engines: [], defaultEngine: 'codex',
@@ -142,8 +166,21 @@ test("Codex-only headless Gateway does not open a legacy AppServer", async () =>
       assert.deepEqual(new Set((await rpc('opencraft/tasks/list')).result.tasks.map(task => task.title)), new Set(['Existing task', title]));
       assert.equal((await rpc('runtime/status/read')).result.engineId, 'codex');
       assert.ok((await rpc('runtime/settings/describe')).result.namespaces.length);
-      assert.ok(Array.isArray((await rpc('runtime/providers/list')).result.providers));
-      assert.ok(Array.isArray((await rpc('runtime/models/list')).result.groups));
+      const directory = (await rpc('runtime/providers/list')).result.providers;
+      assert.equal(directory.find(provider => provider.provider === 'existing-provider').configuration.canCheckSaved, true);
+      const models = await rpc('runtime/models/list');
+      assert.equal(models.error, undefined);
+      assert.deepEqual(models.result.groups.find(group => group.id === 'existing-provider').models.map(model => model.id), ['configured-model']);
+      assert.equal(catalogRequests, 0, 'saved model reads do not depend on the public catalog');
+      assert.deepEqual((await rpc('runtime/models/discover', {
+        source: 'catalog', settingsNs: 'llm-pi-ai', provider: 'existing-provider',
+      })).result, { models: [{ id: 'catalog-model', name: 'Catalog model' }] });
+      assert.equal(catalogRequests, 1);
+      const saved = { provider: 'existing-provider', model: 'configured-model', expectedRevision: 1 };
+      assert.match((await rpc('runtime/models/check', { ...saved, expectedRevision: 0 })).error.message, /配置已更新/u);
+      assert.equal(savedModelRequests, 0, 'stale revisions never reach the saved endpoint');
+      assert.equal((await rpc('runtime/models/check', saved)).result.ok, true);
+      assert.equal(savedModelRequests, 1);
       assert.equal((await rpc('opencraft/token-usage/query')).error.code, 401, 'usage still checks the signed-in Actor');
       assert.equal((await rpc('thread/start')).error.code, -32601);
     } finally { socket.terminate(); }

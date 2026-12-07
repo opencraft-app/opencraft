@@ -229,6 +229,7 @@ export class CodexBridge {
     cliPreparationDeadlineMs?: number,
     sessionMcp?: Record<string, unknown> | null,
     environmentLaunch?: CodexExecutionEnvironmentLaunch,
+    maintenanceTurnId?: string,
     reportAutomationSmoke = false,
   ): Promise<unknown> {
     const session = this.session(threadId);
@@ -240,6 +241,19 @@ export class CodexBridge {
     session.starting = true;
     let nativeStartAttempted = false;
     try {
+      if (maintenanceTurnId) {
+        const thread = record(record(await this.owner.request("thread/read", {
+          threadId: session.nativeId, includeTurns: false,
+        })).thread);
+        const result = record(await this.owner.request("thread/turns/list", {
+          threadId: session.nativeId, limit: 1, sortDirection: "desc", itemsView: "notLoaded",
+        }));
+        const latest = record(Array.isArray(result.data) ? result.data[0] : null);
+        if (session.activeTurn || thread.id !== session.nativeId || thread.archived || thread.ephemeral
+          || !["idle", "notLoaded"].includes(String(record(thread.status).type))
+          || latest.id !== maintenanceTurnId || !["interrupted", "inProgress"].includes(String(latest.status)))
+          throw new CodexBridgeError("stale-target", "Interrupted Turn changed");
+      }
       if (cliEnvironment || sessionMcp !== undefined || environmentLaunch !== undefined) {
         if (!this.owner.configureExecution)
           throw new NativeConfigurationFailure({ stage: "begin", nativeStatus: "not-observed", category: "unsupported" });
@@ -273,6 +287,7 @@ export class CodexBridge {
       return shell ? { ...record(result), opencraftShellCliSmoke: shell } : result;
     } catch (error) {
       if (!nativeStartAttempted) {
+        if (error instanceof CodexBridgeError && error.kind === "stale-target") throw error;
         // The configuration RPC can be uncertain even though this input is
         // definitively unsent. Only the turn boundary can make that distinction.
         if (error instanceof NativeConfigurationFailure) throw new NativeConfigurationFailure(error.diagnostic);
