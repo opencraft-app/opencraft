@@ -83,6 +83,14 @@ export function migrationFamilyLedger(table: string, family: string): SqlMigrati
   };
 }
 
+/** Remove a suffix inside an offline owner's verified schema transaction. */
+export function truncateMigrationFamilyLedger(database: SqlDatabase, table: string, family: string, version: number): void {
+  migrationFamilyLedger(table, family);
+  if (!database.inTransaction || !Number.isSafeInteger(version) || version < 0)
+    throw new SqlMigrationError("history-mismatch", "Family truncation requires a transaction and a valid target");
+  database.prepare(`DELETE FROM ${table} WHERE family=? AND version>?`).run(family, version);
+}
+
 /** Why a family history was refused; an owner with its own messages maps it (the Server core does). */
 export type SqlMigrationFamilyRefusal =
   "unknown-family" | "newer" | "changed" | "single-chain" | "unledgered" | "incomplete";

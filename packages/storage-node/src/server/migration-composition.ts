@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
-import type {Migration} from '@opencraft/sqlite-node';
+import type { Migration } from '@opencraft/sqlite-node';
+import type { MigrationIdentity } from '@opencraft/sqlite-node/offline';
 import {SERVER_MIGRATIONS,SERVER_ALTERNATE_MIGRATIONS,SERVER_MIGRATION_CONTRACT_HASH,OPENCRAFT_VERSION} from './migrations.generated.js';
 
 export interface ServerDataContract {
@@ -155,3 +156,13 @@ const registry=createServerMigrationRegistry(DEFAULT_SERVER_MIGRATION_COMPOSITIO
 export const installServerMigrationComposition=registry.install;
 export const serverMigrationComposition=registry.current;
 export const installedServerMigrationComposition=registry.installed;
+
+/** Same preference as the Server opener, based on every published identity. */
+export function selectServerMigrationLineage(composition: ServerMigrationComposition, rows: readonly MigrationIdentity[]) {
+  if (!rows.length) return;
+  return [{ id: CORE_FAMILY, migrations: composition.canonical, adopts: undefined }, ...composition.alternates]
+    .find(({ migrations }) => rows.length <= migrations.length && rows.every((row, index) => {
+      const step = migrations[index]!;
+      return row.version === step.version && row.name === step.name && row.checksum === digest(step.sql);
+    }));
+}

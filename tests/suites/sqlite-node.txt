@@ -1,6 +1,7 @@
 tests/execution/capability-binding-projection.test.ts
 tests/storage/automation-migrate.test.ts
 tests/storage/drizzle-owner-rollout.test.ts
+tests/storage/offline-ledger.test.ts
 tests/storage/process-writer-lock.test.ts
 tests/storage/published-ledger-adoption.test.ts
 tests/storage/server-core-owner.test.ts

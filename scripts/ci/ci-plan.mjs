@@ -238,6 +238,9 @@ export const quickTestSuites = [
   {
     id: 'sqlite-node',
     patterns: [
+      /^packages\/(?:sql|sqlite-node|storage-node)\//,
+      /^scripts\/admin\/storage\.ts$/,
+      /^tests\/storage\/offline-ledger\.test\.ts$/,
       /^packages\/worker-owner\//,
       /^apps\/headless-server\/src\/(?:server-core-worker|server-core-domains|assembly\/)/,
     ],

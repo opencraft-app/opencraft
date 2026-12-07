@@ -1,8 +1,7 @@
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { SqliteLifecycleError, type Migration } from "@opencraft/sqlite-node";
-import type { ServerMigrationComposition } from "./migration-composition.js";
+import { selectServerMigrationLineage, type ServerMigrationComposition } from "./migration-composition.js";
 import type { AdoptableLineage } from "./extension-families.js";
 
 export interface ServerOpenPlan {
@@ -21,17 +20,14 @@ export function planServerOpen(path: string, composition: ServerMigrationComposi
   const db = new DatabaseSync(path, {readOnly:true});
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'").get()) return { chain: composition.canonical };
-    const rows=db.prepare("SELECT version,name,checksum FROM schema_migrations ORDER BY version").all();
-    // Canonical first: a ledger that is also a canonical prefix stays on core.
-    const histories = [{ id: "", migrations: composition.canonical }, ...composition.alternates];
-    for (const history of histories) {
-      const chain = history.migrations;
-      if (rows.length <= chain.length && rows.every((row,index)=>{
-        const expected=chain[index]!;
-        return row.version === index+1 && row.name === expected.name && row.checksum === createHash("sha256").update(expected.sql).digest("hex");
-      })) return "adopts" in history && history.adopts ? { chain, adopt: history as AdoptableLineage } : { chain };
-    }
-    if (rows.some(row=>Number(row.version)>Math.max(...histories.map(history=>history.migrations.length)))) throw new SqliteLifecycleError("newer-schema","Unsupported newer Server history");
+    const rows = db.prepare("SELECT version,name,checksum FROM schema_migrations ORDER BY version").all() as unknown as Parameters<typeof selectServerMigrationLineage>[1];
+    const history = selectServerMigrationLineage(composition, rows);
+    if (history) return history.adopts
+      ? { chain: history.migrations, adopt: history as AdoptableLineage }
+      : { chain: history.migrations };
+    if (!rows.length) return { chain: composition.canonical };
+    const histories = [composition.canonical, ...composition.alternates.map(history => history.migrations)];
+    if (rows.some(row=>Number(row.version)>Math.max(...histories.map(chain=>chain.length)))) throw new SqliteLifecycleError("newer-schema","Unsupported newer Server history");
     throw new SqliteLifecycleError("history-mismatch","Server ledger does not match a declared published lineage");
   } catch(error) {
     if (error instanceof SqliteLifecycleError) throw error;

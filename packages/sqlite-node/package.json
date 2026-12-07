@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./offline": "./src/offline.ts",
     "./writer-lock": "./src/writer-lock.ts",
     "./locks": "./src/locks.ts",
     "./store-migrations-data": "./src/store-migrations.generated.ts"
