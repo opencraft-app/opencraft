@@ -92,12 +92,19 @@ test(
       piToken = randomBytes(16).toString("hex");
     let activeIssuer = "old-issuer";
     const piConnections = new Set();
+    const codexControlConnections = new Set();
+    const trackConnections = (server, connections) =>
+      server.on("connection", (socket) => {
+        connections.add(socket);
+        socket.once("close", () => connections.delete(socket));
+      });
     const brainOwners = (run) => [
       [
         "codex-control",
         (path) =>
           listen(
-            createHttpServer((request, response) => {
+            trackConnections(createHttpServer((request, response) => {
+              response.setHeader("connection", "close");
               if (request.headers.authorization !== `Bearer ${controlToken}`) {
                 response.writeHead(401).end("{}");
                 return;
@@ -110,7 +117,7 @@ test(
                   nativeSocket: join(run, "codex-native.sock"),
                 }),
               );
-            }),
+            }), codexControlConnections),
             path,
           ),
         () => ({ token: controlToken, environmentIssuer: activeIssuer }),
@@ -120,7 +127,7 @@ test(
         "pi",
         (path) =>
           listen(
-            createHttpServer((request, response) => {
+            trackConnections(createHttpServer((request, response) => {
               if (request.url !== "/health" || request.headers.authorization !== `Bearer ${piToken}`) {
                 response.writeHead(403).end();
                 return;
@@ -135,10 +142,7 @@ test(
                   defaultEngine: "pi",
                 }),
               );
-            }).on("connection", socket => {
-              piConnections.add(socket);
-              socket.once("close", () => piConnections.delete(socket));
-            }),
+            }), piConnections),
             path,
           ),
         () => ({
@@ -177,15 +181,15 @@ test(
         .map((event) => `${event.environment} ${event.change}`)
         .sort();
     const roundTrip = async (path, text) => {
-      const socket = createConnection({ path, allowHalfOpen: true });
-      await once(socket, "connect");
+      const socket = createConnection({ path });
+      const closed = once(socket, "close");
       let received = "";
       socket.on("data", (data) => {
         received += data;
       });
-      socket.write(text);
-      await until(() => received === text);
-      socket.destroy();
+      socket.end(text);
+      await closed;
+      assert.equal(received, text);
     };
 
     let workspace = await open();
@@ -205,7 +209,7 @@ test(
       new RegExp(`^ws\\+unix://${workspace.sockets.pi}:/rpc\\?token=`),
     );
     assert.deepEqual(await readEngineHostIdentity(workspace.piDescriptor), { pid: 43 });
-    await until(() => piConnections.size === 0, 1_000);
+    await until(() => piConnections.size === 0);
     // Legacy clients each consume a physical relay. They can fill their own
     // pool without taking the shared Pi/DSH AppHost/control path with them.
     const held = [];
@@ -220,10 +224,28 @@ test(
       assert.deepEqual(await readEngineHostIdentity(workspace.piDescriptor), { pid: 43 });
       assert.equal((await workspace.codexHealth()).codexPid, 42);
     } finally {
-      held.forEach(socket => socket.destroy());
+      await Promise.all(held.map((socket) => {
+        if (socket.closed) return;
+        const closed = once(socket, "close");
+        socket.destroy();
+        return closed;
+      }));
     }
     await until(() => piConnections.size === 0);
-    assert.deepEqual(await readEngineHostIdentity(workspace.piProxyDescriptor), { pid: 43 });
+    // The upstream count can reach zero before the local listener releases the
+    // slot. Observe successful admission rather than racing its close callback.
+    let proxyIdentity;
+    await until(async () => {
+      try {
+        proxyIdentity = await readEngineHostIdentity(workspace.piProxyDescriptor);
+        return true;
+      } catch (error) {
+        if (error.code === "EPIPE" || error.code === "ECONNRESET") return false;
+        throw error;
+      }
+    });
+    assert.deepEqual(proxyIdentity, { pid: 43 });
+    await until(() => piConnections.size === 0 && codexControlConnections.size === 0);
     assert.equal((await readFile(workspace.tokenFiles.terminal, "utf8")).trim(), terminalToken);
     assert.deepEqual(changes(), ["static-docker://brain created", "static-docker://hands created"]);
     const placement = JSON.parse(await readFile(join(data, "workspaces", "default", "host", "placement.json"), "utf8"));
