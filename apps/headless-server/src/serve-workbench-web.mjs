@@ -366,7 +366,7 @@ function isWorkbenchApplicationRoute(pathname) {
   return /^\/(?:local|settings|threads|views)\/[^/]+\/?$/u.test(pathname);
 }
 
-async function serveFile(request, response, path, pathname, instanceId = null, assetVersion = null, userPlugins = null, browserBackend = null, workbenchAssetsPlugin = null) {
+async function serveFile(request, response, path, pathname, instanceId = null, assetVersion = null, userPlugins = null, browserBackend = null, workbenchAssetsPlugin = null, platformOnlyHost = false) {
   let metadata = await stat(path);
   if (!metadata.isFile()) return false;
   let selectedPath = path;
@@ -388,6 +388,8 @@ async function serveFile(request, response, path, pathname, instanceId = null, a
   let html = extname(path) === '.html' ? await readFile(path, 'utf8') : null;
   if (html !== null && shell && userPlugins?.length) html = injectUserPluginBootstrap(html,userPlugins);
   if (html !== null && shell && workbenchAssetsPlugin) html = injectWorkbenchAssetsPlugin(html, workbenchAssetsPlugin);
+  if (html !== null && shell && platformOnlyHost) html = html.replace(/<head(?:\s[^>]*)?>/iu,
+    head => head + '<meta name="opencraft-platform-only-host" content="opencraft-server">');
   if (html !== null && shell && browserBackend !== null) html = html.replace(/<head(?:\s[^>]*)?>/iu,
     head => head + '<meta name="opencraft-browser-backend" content="' + (browserBackend ? 'remote' : 'iframe') + '">');
   if (html !== null) {
@@ -511,6 +513,7 @@ export async function createWorkbenchWebServer({
   const userPluginCatalog = userPluginDirectory ? await createUserPluginCatalog(userPluginDirectory, loadUserPlugins) : null;
   if (sshServerDescriptors.length && !loopbackOnly && !sshManagement?.options.publicAccess) throw new Error("SSH Server catalog requires a protected listener");
   const normalizedTarget = appServerTarget === null ? null : normalizeTarget(appServerTarget);
+  const platformOnlyHost = appHostServer !== null && normalizedTarget === null && resolveAppServerTarget === undefined;
   const sameOrigin = (request, requireOrigin) => {
     const localOrigin = localAccess?.origin(request);
     return (!!localOrigin && (!requireOrigin || request.headers.origin === localOrigin))
@@ -817,7 +820,7 @@ export async function createWorkbenchWebServer({
         return;
       }
       try {
-        if (await serveFile(request, response, requestedPath, resourcePath, instanceId, assetVersion, userPlugins, !!remoteBrowserService, workbenchAssetsPlugin)) return;
+        if (await serveFile(request, response, requestedPath, resourcePath, instanceId, assetVersion, userPlugins, !!remoteBrowserService, workbenchAssetsPlugin, platformOnlyHost)) return;
         // Product-owned standalone documents can share the static origin without
         // booting the Workbench SPA. Admission and reserved API routing stay above.
         if (extname(url.pathname) === "" && await serveFile(request, response, join(requestedPath, "index.html"), url.pathname, instanceId, assetVersion)) return;
@@ -837,7 +840,7 @@ export async function createWorkbenchWebServer({
         acceptsHtml &&
         (extname(url.pathname) === "" || isWorkbenchApplicationRoute(url.pathname))
       ) {
-        await serveFile(request, response, join(staticRoot, "index.html"), "/index.html", instanceId, assetVersion, userPlugins, !!remoteBrowserService, workbenchAssetsPlugin);
+        await serveFile(request, response, join(staticRoot, "index.html"), "/index.html", instanceId, assetVersion, userPlugins, !!remoteBrowserService, workbenchAssetsPlugin, platformOnlyHost);
         return;
       }
       sendJson(response, 404, { ok: false, error: "Not found" });

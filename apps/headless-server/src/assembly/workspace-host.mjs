@@ -292,7 +292,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
      * explicit Host input submission recorded in the execution lease store.
      * Refuses engines this process cannot run before any engine starts.
      */
-    openConversationExecution({ engines, engineHostDescriptor, machineIdentity, isReleaseSmokeThread }) {
+    openConversationExecution({ engines, engineHostDescriptor, machineIdentity, isReleaseSmokeThread, readProjects }) {
       if (engines.some((engine) => !["dsh", "pi"].includes(engine)) && !engineHostDescriptor)
         throw new Error("ACP and Claude execution require an independent Engine Host descriptor");
       // Pi inside Main cannot host a receiver: delivered ENV must not reach this
@@ -302,6 +302,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       conversationExecution = createRoutedConversationExecution(() => appHost.current(), {
         machineId: machineIdentity.machineId,
         engines,
+        readProjects,
         modelCatalog: true,
         connectedAgentsOwner: engines.includes("dsh") ? "dsh" : undefined,
         getInputs: async (engine) => {
@@ -630,6 +631,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       createPiEngine,
       startPiEngineHost,
     }) {
+      if (engines.length === 0) return undefined;
       const startDsh = dshStart.bind(
         () =>
           (dshAgent ??= startDshAgent({
@@ -695,6 +697,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       observeOwnProcess,
       createExecutionRecovery,
     }) {
+      if (!agent) return { agentIdentity: undefined, executionStore: undefined, resolveExecutionNative: async () => null };
       if (createThreadMetadata)
         agentIdentity = createIdentityOverlay({
           resolveTarget: async () =>

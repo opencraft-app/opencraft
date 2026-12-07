@@ -59,8 +59,8 @@ export async function relaunchBrainOwners(
   owners,
   { configure, startAppServer, startHosts, appServerReady, hostsReady, publishIssuer },
 ) {
-  await agent.retire(owners.engineHost, { timeoutMs: 30_000 });
-  await agent.retire(owners.dshHost, { timeoutMs: 30_000 });
+  if (owners.engineHost) await agent.retire(owners.engineHost, { timeoutMs: 30_000 });
+  if (owners.dshHost) await agent.retire(owners.dshHost, { timeoutMs: 30_000 });
   await agent.retire(owners.appServer);
   if (agent.signal.aborted) return;
   await configure();
@@ -83,6 +83,7 @@ export const holdBrainDataDirectory = (dataDirectory) =>
 export const brainRole = {
   name: "brain",
   async start(agent, { paths, root, env }) {
+    const codexOnly = env.OPENCRAFT_BRAIN_CODEX_ONLY === '1';
     await privateDirectory(paths.dataDirectory, "The data directory must be owned by this user with mode 0700");
     await mkdir(paths.runtimeDirectory, { recursive: true, mode: 0o700 });
     await mkdir(paths.runDirectory, { recursive: true, mode: 0o700 });
@@ -233,7 +234,7 @@ export const brainRole = {
       paths.proxyMode === "external"
         ? { OPENCRAFT_PROXY_CALLER_FILE: join(paths.runDirectory, "proxy-callers", name + ".json") }
         : {};
-    const startHosts = () => ({
+    const startHosts = () => codexOnly ? {} : ({
       dshHost: start("dsh-host", "dsh-host.mjs", [], {
         OPENCRAFT_DSH_HOST_CONFIG: paths.dshConfig,
         ...callerFile("dsh"),
@@ -247,7 +248,7 @@ export const brainRole = {
       agent.waitUntil(() => coreHealth(paths.appServerEndpoint, appServerTokenFile), {
         description: "Codex execution owner",
       });
-    const hostsReady = () =>
+    const hostsReady = () => codexOnly ? appServerReady() :
       agent.waitUntil(
         () =>
           Promise.all([
@@ -266,11 +267,13 @@ export const brainRole = {
       ...(activeIssuer === undefined ? {} : { environmentIssuer: activeIssuer }),
     }));
     await agent.publishEndpoint("codex-native", paths.appServerNativeSocket);
-    await agent.publishEndpoint("pi", paths.engineSocket, () => readPrivateJson(paths.engineDescriptor));
-    await agent.publishEndpoint("dsh", paths.dshSocket, async () => {
-      const { ownerHandoff: _ownerHandoff, ...descriptor } = await readPrivateJson(paths.dshDescriptor);
-      return descriptor;
-    });
+    if (!codexOnly) {
+      await agent.publishEndpoint("pi", paths.engineSocket, () => readPrivateJson(paths.engineDescriptor));
+      await agent.publishEndpoint("dsh", paths.dshSocket, async () => {
+        const { ownerHandoff: _ownerHandoff, ...descriptor } = await readPrivateJson(paths.dshDescriptor);
+        return descriptor;
+      });
+    }
     // AppServer replacements (Hands rebinding, issuer rotation) run one at a time.
     let replacing = Promise.resolve();
     const serially = (operation) => (replacing = replacing.catch(() => {}).then(operation));

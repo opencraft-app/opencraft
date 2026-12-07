@@ -94,7 +94,11 @@ async function ollamaModelMetadata(baseURL: string, models: readonly { id: strin
 export class RuntimeProviderService {
   private modelInfoReader?: RuntimeModelInfoReader;
   setModelInfoReader(reader: RuntimeModelInfoReader) { this.modelInfoReader = reader; }
-  constructor(private readonly client: Pick<DshClient, "call">, private readonly applicationModels = false) {}
+  constructor(
+    private readonly client: Pick<DshClient, "call">,
+    private readonly applicationModels = false,
+    private readonly options: { catalogOrigin?: "engine" | "configured" } = {},
+  ) {}
 
   probe(input: RuntimeModelProbeParams) { return probeRuntimeModel(input); }
 
@@ -154,7 +158,7 @@ export class RuntimeProviderService {
       const provider = directory.providers.find(entry => entry.provider === group.id && entry.active) ?? directory.providers.find(entry => entry.provider === group.id);
       const declared = object(object(config.providers)[group.id]).models;
       const builtin = object(object(config.providers)[group.id]).api !== HUNYUAN_SPEECH.api && provider?.settingsNs === CUSTOM_NS && Array.isArray(declared) && declared.length
-        ? provider.declared || provider.provider === "ollama-cloud" ? new Set<string>() : new Set((await this.client.call<RuntimeModelsDiscoverResponse>("llm.discoverModels", { settingsNs: CUSTOM_NS, provider: group.id })).models.map(model => model.id))
+        ? provider.declared || provider.provider === "ollama-cloud" || this.options.catalogOrigin === "configured" ? new Set<string>() : new Set((await this.client.call<RuntimeModelsDiscoverResponse>("llm.discoverModels", { settingsNs: CUSTOM_NS, provider: group.id })).models.map(model => model.id))
         : null;
       const disabled = new Set(Array.isArray(policy[group.id]) ? policy[group.id] as string[] : []);
       return { ...group, models: (await Promise.all(group.models.map(async model => {

@@ -15,6 +15,9 @@ import { parseHeadlessArguments, startHeadlessServer } from "../../apps/headless
 import { applyExecutionProfile } from "../../scripts/server-deployment/headless-gateway-application.mjs";
 import { assertHeadlessBuildHost, buildHeadlessBundle, buildHumanAccountBundle, headlessWebHostDefinitions } from "../../scripts/packaging/package-headless-linux.mjs";
 import { createWorkbenchWebServer } from "../../apps/headless-server/src/serve-workbench-web.mjs";
+import { ThreadIdentityDatabase } from '@opencraft/opencraft-daemon/thread-identity-database';
+import { ExecutionLeaseStore } from '@opencraft/opencraft-daemon/execution-lease-store';
+import { TasksService } from '@opencraft/plugin-tasks/server';
 import { ownedCleanup } from '../support/owned-cleanup.mjs';
 
 async function writeHeadlessVersion(webRoot) {
@@ -68,6 +71,121 @@ test('running headless gateway resolves a new Host address on reconnect and reje
   } finally {
     await server?.close();
     await Promise.all(backends.map(backend => { for (const socket of backend.clients) socket.terminate(); return new Promise(done => backend.close(done)); }));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Codex-only headless Gateway keeps platform services without opening a legacy AppServer", async t => {
+  const root = await mkdtemp(join(tmpdir(), 'opencraft-codex-only-'));
+  const webRoot = join(root, 'web');
+  await mkdir(webRoot);
+  await writeFile(join(webRoot, 'index.html'), '<html><head></head><body>fixture</body></html>');
+  await writeHeadlessVersion(webRoot);
+  const fetchOriginal = globalThis.fetch;
+  let catalogRequests = 0;
+  let savedModelRequests = 0;
+  t.mock.method(globalThis, 'fetch', (url, options) => {
+    if (url === 'https://example.com/v1/responses') {
+      savedModelRequests++;
+      assert.equal(options.method, 'POST');
+      assert.equal(JSON.parse(options.body).model, 'configured-model');
+      return Promise.resolve(Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'OK' }] }] }));
+    }
+    if (url !== 'https://models.dev/api.json') return fetchOriginal(url, options);
+    catalogRequests++;
+    return Promise.resolve(Response.json({ openai: { models: { 'catalog-model': { name: 'Catalog model' } } } }));
+  });
+  let server;
+  try {
+    const legacy = new ThreadIdentityDatabase(join(root, 'data', 'thread-identities', 'opencraft-server'));
+    const lease = new ExecutionLeaseStore(legacy.database);
+    lease.capture('legacy-thread', 'input', { ownership: 'unowned' });
+    lease.begin('legacy-thread', 'input', 'legacy-owner');
+    lease.started('legacy-thread', 'turn', 'input', 'legacy-owner');
+    const state = () => legacy.database.prepare('SELECT state FROM execution_leases WHERE thread_id=?').get('legacy-thread').state;
+    assert.equal(state(), 'active');
+    const legacyTasks = new TasksService(join(root, 'data', 'agent', 'tasks.sqlite'), () => {});
+    try {
+      legacyTasks.handle('opencraft/tasks/create', { id: 'existing', title: 'Existing task', description: '', status: 'todo', projectId: null, projectServerId: null });
+    } finally { legacyTasks.close(); }
+    const modelsDirectory = join(root, 'data', 'models');
+    await mkdir(modelsDirectory, { recursive: true });
+    await writeFile(join(modelsDirectory, 'models.json'), JSON.stringify({
+      schemaVersion: 1, revision: 1, defaultModel: null,
+      providers: [{
+        id: 'existing-provider', catalogId: 'openai', name: 'Existing provider',
+        protocol: 'openai-responses', baseUrl: 'https://example.com/v1', credentialRef: null,
+        authentication: 'none', enabled: true, models: [{ id: 'configured-model', enabled: true }],
+      }],
+    }), { mode: 0o600 });
+    try {
+      server = await startHeadlessServer({
+        root, webRoot, dataDirectory: join(root, 'data'), port: 0, engines: [], defaultEngine: 'codex',
+        startAgentHost: async () => assert.fail('the disabled DSH owner must not start'),
+      });
+      assert.equal(state(), 'active', 'running without legacy engines may not suspend their existing execution leases');
+    } finally { legacy.close(); }
+    const health = await fetch(`${server.url}/__opencraft_health`);
+    assert.equal((await health.json()).appServerConfigured, false);
+    const page = await fetch(server.url);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<meta name="opencraft-platform-only-host" content="opencraft-server">/u);
+    const socket = new WebSocket(server.url.replace(/^http/u, 'ws') + '/apphost', { origin: server.url });
+    try {
+      await once(socket, 'open');
+      const received = [];
+      socket.on('message', frame => received.push(JSON.parse(frame)));
+      const waitFor = async match => {
+        for (let attempt = 0; attempt < 200; attempt++) {
+          const message = received.find(match);
+          if (message) return message;
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        assert.fail(`Expected platform reply, got ${JSON.stringify(received)}`);
+      };
+      const send = message => socket.send(JSON.stringify(message));
+      send({ type: 'hello', protocolVersion: 2, rendererId: 'platform-smoke' });
+      await waitFor(row => row.type === 'ready');
+      const hostId = 'opencraft-server', leaseId = 'platform';
+      send({ type: 'host/connect', requestId: 'connect', hostId, leaseId });
+      const connected = await waitFor(row => row.type === 'response' && row.requestId === 'connect');
+      assert.equal(connected.ok, true);
+      let sequence = 0;
+      const rpc = async (method, params = {}) => {
+        const id = `platform-${++sequence}`;
+        send({ type: 'host/send', requestId: id, hostId, leaseId, generation: connected.result.generation,
+          frame: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
+        return JSON.parse((await waitFor(row => row.type === 'host/frame' && JSON.parse(row.frame).id === id)).frame);
+      };
+      const initialized = (await rpc('initialize')).result;
+      assert.equal(initialized.capabilities.extensions['opencraft/token-usage'].query, true);
+      assert.equal(initialized.capabilities.extensions['opencraft/execution-engines'], undefined);
+      assert.deepEqual((await rpc('opencraft/tasks/list')).result.tasks.map(task => task.id), ['existing']);
+      const title = 'Retain platform tasks';
+      assert.ok((await rpc('opencraft/tasks/create', { id: 'task-1', title, description: '', status: 'todo', projectId: null, projectServerId: null })).result);
+      assert.deepEqual(new Set((await rpc('opencraft/tasks/list')).result.tasks.map(task => task.title)), new Set(['Existing task', title]));
+      assert.equal((await rpc('runtime/status/read')).result.engineId, 'codex');
+      assert.ok((await rpc('runtime/settings/describe')).result.namespaces.length);
+      const directory = (await rpc('runtime/providers/list')).result.providers;
+      assert.equal(directory.find(provider => provider.provider === 'existing-provider').configuration.canCheckSaved, true);
+      const models = await rpc('runtime/models/list');
+      assert.equal(models.error, undefined);
+      assert.deepEqual(models.result.groups.find(group => group.id === 'existing-provider').models.map(model => model.id), ['configured-model']);
+      assert.equal(catalogRequests, 0, 'saved model reads do not depend on the public catalog');
+      assert.deepEqual((await rpc('runtime/models/discover', {
+        source: 'catalog', settingsNs: 'llm-pi-ai', provider: 'existing-provider',
+      })).result, { models: [{ id: 'catalog-model', name: 'Catalog model' }] });
+      assert.equal(catalogRequests, 1);
+      const saved = { provider: 'existing-provider', model: 'configured-model', expectedRevision: 1 };
+      assert.match((await rpc('runtime/models/check', { ...saved, expectedRevision: 0 })).error.message, /配置已更新/u);
+      assert.equal(savedModelRequests, 0, 'stale revisions never reach the saved endpoint');
+      assert.equal((await rpc('runtime/models/check', saved)).result.ok, true);
+      assert.equal(savedModelRequests, 1);
+      assert.equal((await rpc('opencraft/token-usage/query')).error.code, 401, 'usage still checks the signed-in Actor');
+      assert.equal((await rpc('thread/start')).error.code, -32601);
+    } finally { socket.terminate(); }
+  } finally {
+    await server?.close();
     await rm(root, { recursive: true, force: true });
   }
 });

@@ -27,6 +27,8 @@ import { codexAdmissionPaused,createServerCodexBridge,openCodexRollbackHistory,r
 import { loadReleaseSmokeModelScope } from "@opencraft/account-pool-host/release-smoke-model";
 import { createReleaseSmokeRouting } from "./release-smoke-routing.ts";
 import { CodexHostServices, codexAccountsService, codexModelsService, codexPinsService, codexTasksService } from '@opencraft/opencraft-daemon/codex-host-services';
+import { createPlatformHostTransport } from './platform-host-transport.mjs';
+import { openPlatformModelSettings } from '@opencraft/local-agent-host/platform-model-settings';
 import { CodexNativeReader } from '@opencraft/opencraft-daemon/codex-native-reader';
 import { startCodexEngineHost } from '@opencraft/opencraft-daemon/codex-bridge-stack';
 import { createServerCodexBridgeHost, resolveCodexPermissions } from '@opencraft/opencraft-daemon/codex-bridge-host';
@@ -82,6 +84,7 @@ import { ExecutionLeaseStore } from "@opencraft/opencraft-daemon/execution-lease
 import { ThreadIdentityDatabase } from "@opencraft/opencraft-daemon/thread-identity-database";
 import { observeNativeExecutionProcess, reportedExecutionProcess } from "@opencraft/opencraft-daemon/native-execution-origin";
 import { createWebSocketExecutionTurnInspector } from "@opencraft/opencraft-daemon/native-execution-inspector";
+import { ProjectRepository } from "@opencraft/local-agent-host/project-repository";
 import { AgentDriverTransport } from "@opencraft/opencraft-daemon/agent-driver-transport";
 import { WebSocketTransport } from "@opencraft/appserver-transport-websocket";
 import { WebSocket } from 'ws';
@@ -587,8 +590,10 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     const engines = options.engines ?? ["dsh"];
     let releaseSmokeRouting;
     const isReleaseSmokeThread = threadId => releaseSmokeRouting?.isManagedThread(threadId) === true;
+    const projects = engines.length === 0 ? new ProjectRepository(fileStateDocumentStore(join(dataDirectory, "projects"))) : undefined;
     const conversationExecution = workspaceHost.openConversationExecution({ engines,
-      engineHostDescriptor: options.engineHostDescriptor, machineIdentity, isReleaseSmokeThread });
+      engineHostDescriptor: options.engineHostDescriptor, machineIdentity, isReleaseSmokeThread,
+      ...(projects ? { readProjects: params => projects.list(params) } : {}) });
     const { serverSpaces, threadAccess, threadNotes } = await installation.openSpaces(defaultSpaceId, composition.shouldEnrollDefaultSpace);
     const releaseSmokeScope = await loadReleaseSmokeModelScope();
     if (releaseSmokeScope && (!options.codexCoreEndpoint || !options.codexCoreAuthToken
@@ -880,6 +885,17 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         channels: () => new ImChannelsAppServer(() => actorCollaboration),
         server: () => {
           const machine = new MachineIdentityTransport(machineIdentity,'OpenCraft',async () => {
+            if (!agent) {
+              const models = join(dataDirectory, 'models');
+              const settings = await openPlatformModelSettings(models);
+              const platform = new CodexHostServices(createPlatformHostTransport(settings), clients => [
+                codexTasksService(join(dataDirectory, 'agent', 'tasks.sqlite'), clients),
+              ]);
+              return new ModelCapabilityTransport(new ImageModelTransport(platform,
+                new ImageGenerationConfiguration(fileStateDocumentStore(models), new ModelCredentialRepository(fileSecretStore(models)))),
+                { read: () => new ModelConfigurationRepository(fileStateDocumentStore(models)).read(),
+                  credential: async ref => (await new ModelCredentialRepository(fileSecretStore(models)).resolve(ref)) ?? process.env[ref] });
+            }
             const engine = new WebSocketTransport({
               url: agent.resolveWebsocketUrl ? await agent.resolveWebsocketUrl() : agent.websocketUrl,
               createSocket: url => new WebSocket(url),

@@ -48,7 +48,7 @@ export interface EdgeAssembly {
       readonly websocketUrl?: string;
       readonly resolveWebsocketUrl?: unknown;
       readonly storageOutcomes?: readonly unknown[];
-    };
+    } | undefined;
     agentIdentity: { readonly store: { readonly outcome: EdgeStoreOutcome } } | null | undefined;
     mcpApps: { readonly outcome: EdgeStoreOutcome };
     imPlugins: LateBinding<

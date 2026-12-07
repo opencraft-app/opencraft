@@ -158,8 +158,9 @@ test(
     let hands = await container(root, "hands", handsOwners);
     t.after(() => Promise.allSettled([brain.stop(), hands.stop()]));
     const events = [];
-    const open = () =>
+    const open = (codexOnly = false) =>
       openGatewayWorkspace({
+        codexOnly,
         dataDirectory: data,
         env: { OPENCRAFT_WORKSPACE_LINK_ROOT: join(root, "links") },
         endpointDirectories: { brain: brain.endpoints, hands: hands.endpoints },
@@ -233,6 +234,14 @@ test(
       hands.incarnation,
     );
     await roundTrip(workspace.sockets.terminal, "new Hands incarnation");
+    await workspace.close();
+
+    workspace = await open(true);
+    assert.equal(workspace.sockets.pi, undefined);
+    assert.equal(workspace.sockets.dsh, undefined);
+    await roundTrip(workspace.sockets['codex-native'], 'Codex-only native bytes');
+    await roundTrip(workspace.sockets.browser, 'Codex-only browser bytes');
+    assert.equal((await workspace.codexHealth()).codexPid, 42);
     await workspace.close();
 
     // The shared run directory is never consulted for Brain/Hands owners: it does not exist.

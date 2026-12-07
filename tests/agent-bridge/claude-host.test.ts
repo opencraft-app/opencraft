@@ -25,7 +25,7 @@ async function until<T>(read: () => Promise<T>, predicate: (value: T) => boolean
   throw Error('Condition timed out');
 }
 
-async function setup(t: any) {
+async function setup(t: any, holdFirstResultForSteer = false) {
   const root = await mkdtemp(join(tmpdir(), 'claude-bridge-host-'));
   const host = await BridgeHost.open({ path: join(root, 'host.db'), policy, backend: localTestBackend() });
   t.after(async () => { await host.close(); await rm(root, { recursive: true, force: true }); });
@@ -37,7 +37,7 @@ async function setup(t: any) {
     launch: {
       command: [process.execPath, '--import', tsxLoader, artifact],
       cwd: root,
-      env: { ...process.env } as Record<string, string>,
+      env: { ...process.env, CLAUDE_FIXTURE_HOLD_FOR_STEER: holdFirstResultForSteer ? '1' : '0' } as Record<string, string>,
     },
   };
   await host.add(config);
@@ -58,7 +58,7 @@ async function accepted(host: BridgeHost, id: string) {
 }
 
 test('Host + scripted Claude bridge holds a turn for a steer result and projects one turn', async (t) => {
-  const { host } = await setup(t);
+  const { host } = await setup(t, true);
   await host.accept(command('create', 'session/create', { cwd: '/tmp/claude-host-test', model: 'haiku' }));
   const created = await accepted(host, 'create');
   assert.ok(created.response && 'result' in created.response);

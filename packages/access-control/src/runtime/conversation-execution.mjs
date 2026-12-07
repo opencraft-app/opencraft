@@ -333,7 +333,7 @@ async function createManagedConversation({
   return { operationKey, ref, creationState: ref ? 'created' : 'unknown', firstMessageState };
 }
 
-export function createConversationExecution(getAppHost, {serverId, hostId, engine, projectHostId = hostId, modelCatalog = false, ownsThread = () => true}) {
+export function createConversationExecution(getAppHost, {serverId, hostId, engine, projectHostId = hostId, readProjects, modelCatalog = false, ownsThread = () => true}) {
   if (typeof hostId !== 'string' || !hostId.trim() || hostId.length > 256 || /[\x00-\x1f]/u.test(hostId)) throw new Error('Conversation execution Host required');
   const invoke = (binding, id, method, params, timeoutMs, queueDiscardOrigin) => {
     if (binding.hostId !== hostId) throw new Error('Unsupported Actor execution Host');
@@ -420,6 +420,7 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
     async projects(requestedServer, cursor, context) {
       if (requestedServer !== serverId || engine) throw fault(409, 'unsupported_capability');
       return readConversationProjectPage((method, params) =>
+        readProjects ? readProjects(params) :
         callConversationHost(getAppHost(), { hostId: projectHostId, threadId: '' }, 'project-discovery', method, params, context, 10_000)
           .catch(error => { if (error.code === -32601) throw fault(409, 'unsupported_capability'); throw error; }),
         serverId, cursor);
@@ -446,7 +447,7 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       if (engine) throw fault(409, 'unsupported_capability');
       const invoke = (host, method, params) =>
         callConversationHost(getAppHost(), { hostId: host, threadId: '' }, 'automation-prepare-creation', method, params, context, 5_000);
-      const workspace = await prepareCreation(params => invoke(projectHostId, 'project/list', params), target);
+      const workspace = await prepareCreation(params => readProjects ? readProjects(params) : invoke(projectHostId, 'project/list', params), target);
       const mode = target.initialPermissionMode ?? 'read-only';
       const { permissionModes } = await readConversationPermissionModes((method, params) => invoke(hostId, method, params), workspace.cwd);
       const profile = permissionModes?.find(item => item.mode === mode);
@@ -472,7 +473,7 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       const assertCurrent = () => context.resourceOwner.assertCurrent();
       const scoped = (hostId, threadId, control, method, params, timeoutMs) =>
         callConversationHost(getAppHost(), { hostId, threadId }, control, method, params, context, timeoutMs);
-      const workspace = await prepareCreation(params => scoped(projectHostId, '', 'create-project', 'project/list', params, 5_000), target);
+      const workspace = await prepareCreation(params => readProjects ? readProjects(params) : scoped(projectHostId, '', 'create-project', 'project/list', params, 5_000), target);
       assertCurrent();
       const permission = permissionModeProfileId(target.initialPermissionMode ?? 'read-only');
       const firstInput = { clientUserMessageId: 'input:' + randomUUID(), input: [{ type: 'text', text: content }] };
@@ -566,10 +567,10 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
 
 /** Full conversation identity selects the native engine. Actor run bindings and
  * delegation stay on the default Codex authority until explicitly extended. */
-export function createRoutedConversationExecution(getAppHost, { machineId, engines, getInputs, connectedAgentsOwner, agentHostId = 'opencraft-server', modelCatalog = false }) {
+export function createRoutedConversationExecution(getAppHost, { machineId, engines, getInputs, connectedAgentsOwner, agentHostId = 'opencraft-server', readProjects, modelCatalog = false }) {
   const agentEngine = threadId => threadId.startsWith('dsh_acp_') ? 'dsh-acp' : threadId.startsWith('pi_') ? 'pi'
     : threadId.startsWith('claude_') ? 'claude-code' : threadId.startsWith('acp_') ? 'acp' : 'dsh';
-  const descriptors = [{ serverId: `server:${machineId}:codex`, hostId: 'local-codex', projectHostId: agentHostId, modelCatalog, label:'Codex' },
+  const descriptors = [{ serverId: `server:${machineId}:codex`, hostId: 'local-codex', projectHostId: agentHostId, readProjects, modelCatalog, label:'Codex' },
     ...engines.map(engine => ({ serverId: `server:${machineId}:${engine}`, hostId: agentHostId, engine, label:engine==='pi'?'Pi':'DSH' }))];
   const ports = new Map(descriptors.map(server => [server.serverId, createConversationExecution(getAppHost, {
     ...server, ownsThread: threadId => serverForHost(server.hostId, threadId) === server.serverId,

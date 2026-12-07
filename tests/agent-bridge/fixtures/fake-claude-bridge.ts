@@ -11,9 +11,10 @@ import type { NativeStartOptions } from '../../../apps/claude-code-bridge/src/ty
 class ScriptedFactory extends FakeClaudeFactory {
   override start(options: NativeStartOptions) {
     const native = super.start(options) as FakeClaudeNative;
+    const holdForSteer = process.env.CLAUDE_FIXTURE_HOLD_FOR_STEER === '1';
+    let firstResult: (() => void) | undefined;
     native.onPush = (push, index) => {
-      const delay = index === 0 ? 300 : 60;
-      setTimeout(() => {
+      const emitResult = () => {
         native.emit({
           type: 'assistant',
           uuid: `assistant-${index}-${push.uuid}`,
@@ -27,7 +28,16 @@ class ScriptedFactory extends FakeClaudeFactory {
           queued_turn_count: 0,
           usage: { input_tokens: 10, output_tokens: 2 },
         });
-      }, delay);
+      };
+      if (holdForSteer && index === 0) {
+        firstResult = emitResult;
+        return;
+      }
+      setImmediate(() => {
+        firstResult?.();
+        firstResult = undefined;
+        setImmediate(emitResult);
+      });
     };
     return native;
   }

@@ -4,6 +4,57 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { initializeHeadlessCodexHost, maintainHeadlessCodexHost, maintainIndependentEngineHost } from '../../apps/headless-server/src/headless-host-readiness.mjs';
 import { AppHostServer } from '@opencraft/app-host-server';
 import { createRoutedConversationExecution } from '@opencraft/access-control/conversation-execution';
+
+test('Codex-only catalog lists one engine and reads projects without the legacy Host', async () => {
+  const execution = createRoutedConversationExecution(() => undefined, {
+    machineId: 'fixture',
+    engines: [],
+    readProjects: async () => ({
+      data: [{ id: 'project', name: 'Project', roots: [{ path: '/work/project' }] }],
+      nextCursor: null,
+    }),
+  });
+  assert.deepEqual(execution.directory().servers.map(server => server.engine), ['codex']);
+  const page = await execution.projects('server:fixture:codex', null);
+  assert.deepEqual(page.projects.map(project => project.id), ['project']);
+  assert.equal(execution.owns('server:fixture:pi'), false);
+  assert.equal(execution.owns('server:fixture:dsh'), false);
+});
+
+test('Codex-only project creation and scheduled permissions use the Codex Host', async () => {
+  const sent = [];
+  const host = { accept(port) {
+    const off = port.subscribe(message => {
+      if (message.type === 'hello') port.postMessage({ type: 'ready' });
+      if (message.type === 'host/connect') port.postMessage({ type: 'response', requestId: 'connect', ok: true, result: { generation: 1 } });
+      if (message.type !== 'host/send') return;
+      assert.equal(message.hostId, 'local-codex');
+      const { id, method, params } = JSON.parse(message.frame);
+      sent.push({ method, params });
+      const results = {
+        initialize: {}, 'configRequirements/read': { requirements: null },
+        'permissionProfile/list': { data: [{ id: ':read-only', allowed: true }], nextCursor: null },
+        'thread/start': { thread: { id: 'thread-1' } }, 'turn/start': { turn: { id: 'turn-1' } },
+      };
+      assert.ok(Object.hasOwn(results, method), `unexpected ${method}`);
+      port.postMessage({ type: 'host/frame', hostId: message.hostId, generation: 1, frame: JSON.stringify({ id, result: results[method] }) });
+    });
+    return { close: () => { if (typeof off === 'function') off(); } };
+  } };
+  const cwd = process.cwd();
+  const execution = createRoutedConversationExecution(() => host, { machineId: 'fixture', engines: [],
+    readProjects: async () => ({ data: [{ id: 'project', roots: [{ path: cwd }] }], nextCursor: null }),
+  });
+  const target = { serverId: 'server:fixture:codex', projectId: 'project', initialPermissionMode: 'read-only' };
+  const context = { sender: null, resourceOwner: { assertCurrent() {} } };
+  assert.deepEqual(await execution.prepareScheduledCreation(target, context),
+    { cwd, runtimeWorkspaceRoots: [cwd], projectId: 'project', permissions: ':read-only', approvalPolicy: 'on-request' });
+  const result = await execution.create(target, 'first message', 'key', context);
+  assert.equal(result.creationState, 'created');
+  assert.equal(result.firstMessageState, 'submitted');
+  assert.deepEqual(sent.find(row => row.method === 'thread/start').params,
+    { cwd, runtimeWorkspaceRoots: [cwd], projectId: 'project', permissions: 'opencraft:permission-mode:read-only' });
+});
 import { MemoryTransport } from '@opencraft/appserver-transport-memory';
 
 function hostFixture() {

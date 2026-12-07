@@ -46,3 +46,34 @@ export async function openHostProfiles(options: IndexedDbHostConnectionProfileSt
     return { store: new DeploymentHostProfileStore([...(options.seed ?? []), ...(options.ephemeral ?? [])]), storageError: error };
   }
 }
+
+/** A deployment can keep its server's management RPCs without offering a
+ * conversation engine. Project the bundled profile only for this page so a
+ * rollback can read the original browser profile and endpoint again. */
+export function projectPlatformOnlyHost(store: HostConnectionProfileStore, appHostUrl: string): HostConnectionProfileStore {
+  let previous: HostConnectionProfileSnapshot | undefined;
+  let projected: HostConnectionProfileSnapshot | undefined;
+  return {
+    getSnapshot() {
+      const current = store.getSnapshot();
+      if (!projected || current !== previous) {
+        projected = { ...current, profiles: current.profiles.map(profile => profile.hostId === "opencraft-server"
+          ? normalizeHostConnectionProfile({ ...profile, providerId: "opencraft.websocket",
+              providerConfig: { url: appHostUrl, appHost: true }, enabled: true, hideFromNewChat: true, includeInSidebar: false })
+          : profile) };
+        previous = current;
+      }
+      return projected;
+    },
+    subscribe: listener => store.subscribe(listener),
+    put(profile) {
+      const underlying = profile.hostId === "opencraft-server"
+        ? store.getSnapshot().profiles.find(row => row.hostId === profile.hostId) : undefined;
+      return store.put(underlying ? { ...profile, providerId: underlying.providerId, providerConfig: underlying.providerConfig,
+        enabled: underlying.enabled, includeInSidebar: underlying.includeInSidebar, hideFromNewChat: underlying.hideFromNewChat } : profile);
+    },
+    remove: hostId => store.remove(hostId),
+    close: () => store.close(),
+    ...(store.recordMachineIdentity ? { recordMachineIdentity: store.recordMachineIdentity.bind(store) } : {}),
+  };
+}

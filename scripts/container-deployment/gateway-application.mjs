@@ -22,6 +22,7 @@ export async function startContainerGateway(composition = {}, compositionSha256,
   const manifest = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
   const web = await loadGatewayWebRelease();
   const options = parseHeadlessArguments(process.argv.slice(2));
+  const codexOnly = process.env.OPENCRAFT_GATEWAY_CODEX_ONLY === '1';
   if (options.help) throw new Error('Configure this deployment through deploy/docker/compose.yaml; see deploy/docker/README.md');
   if (options.dataDirectory !== paths.dataDirectory || (options.engines ?? ['dsh']).join() !== 'dsh,pi')
     throw new Error('The container gateway requires the shared data directory and external execution Hosts');
@@ -35,11 +36,12 @@ export async function startContainerGateway(composition = {}, compositionSha256,
   const bridgePrograms = await codexBridgePrograms(root, options, process.env, 'runtime/codex-bridge');
   // Brain and Hands owners are workspace endpoints, reached through the configured
   // provider; a missing or unready workspace fails startup like a missing owner did.
-  const workspace = await openGatewayWorkspace({ dataDirectory: paths.dataDirectory });
+  const workspace = await openGatewayWorkspace({ dataDirectory: paths.dataDirectory, codexOnly });
   const healthIdentity = { version: manifest.version, buildId: manifest.buildId };
   const unavailable = async () => { throw new Error('Execution health is unavailable'); };
   const unavailableHealth = await observeExecutionHealth({
-    ...healthIdentity, core: unavailable, dsh: unavailable, engineHost: unavailable,
+    ...healthIdentity, core: unavailable,
+    ...(!codexOnly ? { dsh: unavailable, engineHost: unavailable } : {}),
   });
   const observation = new AbortController();
   let lastHealth;
@@ -48,8 +50,10 @@ export async function startContainerGateway(composition = {}, compositionSha256,
       const health = await observeExecutionHealth({
         ...healthIdentity,
         core: async () => { await workspace.observe(observation.signal); return workspace.executionHealth(paths.coreEndpoint, paths.tokenPath); },
-        dsh: () => readDshHostIdentity(workspace.dshDescriptor),
-        engineHost: () => readEngineHostIdentity(workspace.piDescriptor),
+        ...(!codexOnly ? {
+          dsh: () => readDshHostIdentity(workspace.dshDescriptor),
+          engineHost: () => readEngineHostIdentity(workspace.piDescriptor),
+        } : {}),
       });
       lastHealth = { health, observedAt: performance.now() };
       await delay(5_000, undefined, { signal: observation.signal }).catch(() => {});
@@ -57,7 +61,9 @@ export async function startContainerGateway(composition = {}, compositionSha256,
   };
   let app;
   try {
-    await Promise.all([workspace.codexHealth(), readEngineHostIdentity(workspace.piDescriptor), readDshHostIdentity(workspace.dshDescriptor)]);
+    await Promise.all([workspace.codexHealth(), ...(!codexOnly
+      ? [readEngineHostIdentity(workspace.piDescriptor), readDshHostIdentity(workspace.dshDescriptor)]
+      : [])]);
     app = await startHeadlessServer({
       ...options, root, workbenchAssetsPlugin, webRoot: web?.webRoot ?? join(root, 'web'),
       ...(web ? { productPluginRelease: { root: web.root, metadata: web.productPlugins } } : {}),
@@ -70,8 +76,10 @@ export async function startContainerGateway(composition = {}, compositionSha256,
       terminalOwner: { directory: join(home, 'terminal'), endpoint: workspace.sockets.terminal, tokenFile: workspace.tokenFiles.terminal },
       fileSystemOwner: { endpoint: workspace.sockets.files, tokenFile: workspace.tokenFiles.files },
       browserOwnerSocket: workspace.sockets.browser,
-      engineHostDescriptor: workspace.piDescriptor,
-      startAgentHost: options => attachDshHost(workspace.dshDescriptor, options.dataDirectory, options.machineIdentity.machineId),
+      ...(codexOnly ? { engines: [], defaultEngine: 'codex', engineHostDescriptor: undefined } : {
+        engineHostDescriptor: workspace.piDescriptor,
+        startAgentHost: options => attachDshHost(workspace.dshDescriptor, options.dataDirectory, options.machineIdentity.machineId),
+      }),
       codexCoreEndpoint: paths.coreEndpoint,
       codexCoreAuthToken: token,
       codexRuntime: workspace.codexRuntime,

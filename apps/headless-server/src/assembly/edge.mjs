@@ -89,8 +89,8 @@ export function assembleEdge() {
         getExecutionHealth,
         getHostReadiness: () => hostReadiness(),
         ...sessions,
-        appServerTarget: agent.websocketUrl,
-        resolveAppServerTarget: agent.resolveWebsocketUrl,
+        appServerTarget: agent?.websocketUrl ?? null,
+        resolveAppServerTarget: agent?.resolveWebsocketUrl,
         appServerIdentity: agentIdentity ?? null,
         mcpAppsService: mcpApps,
         getImService: () => imPlugins.current(),
@@ -140,7 +140,7 @@ export function assembleEdge() {
                   },
                 ]
               : []),
-            ...(agent.storageOutcomes ?? []),
+            ...(agent?.storageOutcomes ?? []),
             ...(remoteBrowser?.storageOutcomes() ?? []),
             ...(connectorService?.outcomes() ?? []),
             ...(turnPush

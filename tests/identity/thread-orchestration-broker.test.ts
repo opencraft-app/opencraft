@@ -129,6 +129,9 @@ test('inspect remains text-only and an absent or revoked delegation cannot use s
 
 test('an exhausted root notifies once and direct human input is preserved in the parent notice',async t=>{
  const f=await fixture(t),child=await f.invoke('spawn','thread_spawn',{title:'Delegated review',prompt:'Review'});
+ // Settle the spawn handoff before creating the parent notice. A pump already
+ // draining the spawn has snapshotted its rows and does not include later input.
+ await f.service.pump();
  f.service.authorizeExecution(f.a,child.threadId,'direct-input',[{type:'text',text:'Human correction'}]);f.service.executionStarted(child.threadId,'direct-input','human-turn');
  const state={threadId:child.threadId,turnId:'human-turn',rootTurnId:'human-root',state:'exhausted' as const};f.states.set(child.threadId,state);await f.broker.observe(state);f.advance(2100);
  await f.broker.reconcile();await f.service.pump();let notices=f.inputs.filter(input=>input.threadId==='parent');assert.equal(notices.length,1);assert.match(notices[0]!.input,/Direct user input occurred/);

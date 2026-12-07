@@ -15,7 +15,7 @@ import { createHostComposerCommandPort } from "@opencraft/workbench-runtime";
 import { ThreadParticipationContributionRegistry } from "./thread-participation-contributions";
 import { createBrowserConversationOutbox } from "./browser-conversation-outbox";
 import { bindSidebarLayoutPersistReporting } from "../runtime-error-reporting";
-import { serverAdmissionOrigin, serverFetch, serverStorageKey } from "./server-context";
+import { serverAdmissionOrigin, serverFetch, serverStorageKey, serverUrl } from "./server-context";
 import { displayTimingCounts } from "./display-timing-diagnostics";
 import { reportDisplayEvent, reportRecoveryEvent } from "./recovery-diagnostics";
 import { TurnCompletionObserver, WORKBENCH_RESOURCE_POLICIES } from "@opencraft/workbench-runtime";
@@ -113,7 +113,7 @@ import { connectorProviderAdapter } from "./connector-contributions";
 import { connectRecoveringElectronAppHost } from "./electron-app-host";
 import { environmentSourceAdapter } from "./environment-directory/contribution-adapter";
 import { HostMachineIdentityObserver } from "./host-machine-identity";
-import { openHostProfiles } from "./host-profile-bootstrap";
+import { openHostProfiles, projectPlatformOnlyHost } from "./host-profile-bootstrap";
 import { IndexedDbSidebarLayoutStorage } from "./indexeddb-sidebar-layout-storage";
 import { LocalClientPersistenceScope } from "./local-client-persistence-scope";
 import { BrowserModuleUrlExtensionLoader } from "./module-url-extension-loader";
@@ -286,6 +286,8 @@ export async function createWebWorkbenchApplicationSupervisor(
     }) : null;
     if (admissionRecovery) startupRollback.push(() => admissionRecovery.dispose());
     const hasHeadlessAppHost = platform === "web" && import.meta.env.VITE_INCLUDE_HEADLESS_APPHOST === "true";
+    const platformOnlyHost = hasHeadlessAppHost
+      && document.querySelector('meta[name="opencraft-platform-only-host"]')?.getAttribute("content") === "opencraft-server";
     const hasDeploymentAppHost = platform === "web" && bootstrapDefinitions.some(host => host.appHost);
     const appHostModules = hasHeadlessAppHost || hasDeploymentAppHost
       ? await Promise.all([import("./websocket-app-host"), import("./app-host-admission")]) : null;
@@ -374,7 +376,7 @@ export async function createWebWorkbenchApplicationSupervisor(
     const stopSidebarLayoutPersistReporting = bindSidebarLayoutPersistReporting(sidebarLayout);
     startupRollback.push(() => sidebarLayout.close());
     startupRollback.push(stopSidebarLayoutPersistReporting);
-    await extensions.activate(hasDeploymentAppHost && webAppHost
+    await extensions.activate((hasDeploymentAppHost || platformOnlyHost) && webAppHost
       ? createDeploymentWebSocketHostConnectionExtension(webAppHost.createTransport)
       : BuiltinWebSocketHostConnectionExtension);
     let hasStoredRelaySessions = false;
@@ -721,9 +723,12 @@ export async function createWebWorkbenchApplicationSupervisor(
       })))
     : storedHostProfiles;
   if (!fixedPresentation) await refreshBundledHostProfiles(configuredHostProfiles, bootstrapDefinitions);
-  const hostProfiles: HostConnectionProfileStore = options.hostProfileMode === "configured"
+  const resolvedProfiles: HostConnectionProfileStore = options.hostProfileMode === "configured"
     ? configuredHostProfiles
     : new EnvironmentProfileStore(configuredHostProfiles, environmentDirectory);
+  const platformHostUrl = platformOnlyHost ? new URL(serverUrl("/apphost"), window.location.href) : null;
+  if (platformHostUrl) platformHostUrl.protocol = platformHostUrl.protocol === "https:" ? "wss:" : "ws:";
+  const hostProfiles = platformHostUrl ? projectPlatformOnlyHost(resolvedProfiles, platformHostUrl.href) : resolvedProfiles;
   startupRollback.push(() => hostProfiles.close());
   let connectedCommands: ReturnType<typeof createWebWorkbenchCommands> | null = null;
   if (!fixedPresentation) {
