@@ -17,6 +17,9 @@ import { createPersonalAssistantHost, spawnAssistant } from '@opencraft/personal
 import { LocalAttachmentStagingService } from '@opencraft/local-agent-host/attachments/local-staging';
 import { deploymentOperator } from "@opencraft/access-control/deployment-operator";
 import { localExecutionCli } from "@opencraft/session-capabilities/execution-cli";
+import { readConversationCurrentTurn } from "./conversation-execution.mjs";
+import { openAutomationReleaseSmoke } from "./automation-release-smoke.mjs";
+import { createAutomationCapability } from "@opencraft/session-capabilities/automation";
 import { executionCliSourceToken } from '@opencraft/session-capabilities/credentials';
 import { codexAdmissionPaused,createServerCodexBridge,openCodexRollbackHistory,readCodexBridgeConfiguration } from '@opencraft/opencraft-daemon/bridge-execution-admission';
 import { loadReleaseSmokeModelScope } from "@opencraft/account-pool-host/release-smoke-model";
@@ -290,7 +293,8 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   if (options.terminalOwner && !['directory', 'endpoint', 'tokenFile'].every(key =>
     typeof options.terminalOwner[key] === 'string' && isAbsolute(options.terminalOwner[key]) && resolve(options.terminalOwner[key]) !== '/'))
     throw new Error('Terminal owner requires absolute private paths');
-  if (options.threadCliDirectory !== undefined && (!isAbsolute(options.threadCliDirectory) || resolve(options.threadCliDirectory) === '/'))
+  if (options.executionShellCli !== false && options.threadCliDirectory !== undefined &&
+    (!isAbsolute(options.threadCliDirectory) || resolve(options.threadCliDirectory) === '/'))
     throw new Error('Thread CLI directory must be an absolute non-root execution path');
   // A composition (e.g. a workspace endpoint listener) or the environment names the remote browser owner.
   const browserOwnerSocket = options.browserOwnerSocket ?? process.env.OPENCRAFT_BROWSER_OWNER_SOCKET;
@@ -432,13 +436,14 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   const ownerWake = options.ownerWake ?? timeoutOwnerWake();
   // The lifecycle publishes the shared promise before invoking any disposer
   // (including a synchronous failure or reentrant close). Retire listeners before stores.
+  let automationReleaseSmoke;
   const close = (update = null) => lifecycle.shutdown(async () => {
     const results = [];
     const settle = async disposers => {
       results.push(...await Promise.allSettled(disposers.map(dispose => Promise.resolve().then(dispose))));
     };
     capabilitiesReadyResolve();
-    await settle([() => accessOperator?.close()]);
+    await settle([() => accessOperator?.close(), () => automationReleaseSmoke?.close()]);
     workspaceHost.closeResourceReconciliation();
     await settle([workspaceHost.closeConversationResources]);
     let entryClosing;
@@ -606,6 +611,45 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       createConnectors: ({ access, hosts, admitted, resolveServer }) => new HeadlessConnectors(join(dataDirectory, "connectors"), access,
         hosts, capabilities, admitted, undefined, resolveServer, ownerWake),
       machineId: machineIdentity.machineId, defaultEngine: options.defaultEngine ?? (engines.includes("dsh") ? "dsh" : "pi"), conversationExecution });
+    if (threadOrchestration && actorCollaboration.supportsScheduledCreation) {
+      connectorService.attachAutomation();
+      const automationSource = async (session, live) => {
+        if (!session.context?.actor || !session.execution) throw Error("automation_execution_unavailable");
+        const source = await actorCollaboration.executionContext(session.threadId, session.execution);
+        const { context, turnId, directHuman } = source;
+        if (!directHuman || !actorCollaboration.actors.allows(context, "automation.manage") || context.actorId !== session.context.actor.id || context.generation !== session.context.actor.generation
+          || !connectorService.prepareAutomation(context)) throw Error("automation_execution_unavailable");
+        if (live) {
+          const turn = await readConversationCurrentTurn(clientSession.appHost.current(),
+            { hostId: session.context.host.id, threadId: session.threadId },
+            { sender: null, actorContext: context });
+          if (!turnId || turn?.id !== turnId || turn.status !== "inProgress") throw Error("automation_execution_unavailable");
+        }
+        return context;
+      };
+      capabilities.register(createAutomationCapability({
+        enabled: actorId => connectorService.automationEnabled(actorId),
+        refresh: async session => {
+          if (session.context?.actor && session.execution) await automationSource(session, false).catch(() => undefined);
+        },
+        destination: async session => {
+          await automationSource(session, false);
+          const metadata = await conversationExecution.metadata(session);
+          return { serverId: conversationExecution.serverId, cwd: metadata.cwd };
+        },
+        approve: async (session, tool, request, signal) => connectorService.approveAutomation(
+          await automationSource(session, true), session,
+          { tool: tool.name, description: tool.description, arguments: request.arguments }, signal,
+        ),
+        execute: async (session, request, signal) => {
+          const context = await automationSource(session, true);
+          return threadOrchestration.conversationAutomation(session, request, () => {
+            signal.throwIfAborted();
+            if (!connectorService.automationEnabled(context.actorId)) throw Error("automation_connector_disabled");
+          });
+        },
+      }));
+    }
     let serverCodexIdentities;
     const { remoteBrowser, browserCapabilities } = workspaceHost.openBrowser({
       nativeCodex: codexBridgeCapabilityRoute(lateCodexBridge, () => serverCodexIdentities),
@@ -626,15 +670,32 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         : undefined,
       createCapabilityMcp: (registry, key, bindings, handlers) => new SessionCapabilityMcp(registry, key, bindings, {
         descriptorPath:join(dataDirectory,'session-capabilities.json'), retainEndpoint: true,
-        cliDirectory:options.threadCliDirectory ?? join(dataDirectory,'thread-cli'), ...handlers }),
-      openExecutionCli: ({ endpoint, key }) => localExecutionCli({directory:join(dataDirectory,"connected-execution-cli"),endpoint,key}),
+        ...(options.executionShellCli !== false ? { cliDirectory: options.threadCliDirectory ?? join(dataDirectory,'thread-cli') } : {}),
+        ...handlers }),
+      openExecutionCli: options.executionShellCli !== false
+        ? ({ endpoint, key }) => localExecutionCli({directory:join(dataDirectory,"connected-execution-cli"),endpoint,key})
+        : undefined,
       startCodexEngineHost: options.codexBridgePrograms!==undefined ? ({ cliEndpoint }) => startCodexEngineHost({programs:options.codexBridgePrograms,node:process.execPath,
         coreEndpoint:options.codexCoreEndpoint,coreToken:options.codexCoreAuthToken,
         ...(options.codexRuntime?{coreNativeSocket:options.codexRuntime.nativeSocket}:{}),
         runtimeDirectory:join(dataDirectory,'codex'),stateDirectory:join(dataDirectory,'codex-bridge'),
-        cli:{directory:join(dataDirectory,'codex-bridge','cli'),signingKey:join(dataDirectory,'session-capabilities.key'),endpoint:cliEndpoint},
+        ...(options.executionShellCli !== false ? {
+          cli:{directory:join(dataDirectory,'codex-bridge','cli'),signingKey:join(dataDirectory,'session-capabilities.key'),endpoint:cliEndpoint},
+        } : {}),
         serverId:`server:${machineIdentity.machineId}:codex`,
         log:line=>console.error(line)}) : undefined });
+    if (options.automationSmokeDirectory && releaseSmokeScope && threadOrchestration) {
+      automationReleaseSmoke = await openAutomationReleaseSmoke(options.automationSmokeDirectory,
+        bridgeSessionMcp.automationSmokeBinding, async session => {
+          const inputId = session.execution?.inputId;
+          if (!inputId || !serverSpaces.hasAssignment(session.serverId, session.threadId)) return false;
+          const spaceId = serverSpaces.spaceFor(session.serverId, session.threadId);
+          const allowed = releaseSmokeScope.actors(spaceId);
+          if (!allowed || !serverSpaces.hasOnlyAllowedMembers(spaceId, allowed)) return false;
+          const { actorId } = await actorCollaboration.admittedExecution(session.threadId, inputId);
+          return allowed.has(actorId) && serverSpaces.hasMember(actorId, spaceId);
+        });
+    }
     const codexRollbackHistory = options.codexCoreEndpoint && !lateCodexBridge.get()
       ? await openCodexRollbackHistory(join(dataDirectory, "codex-bridge", "engine-host.sqlite"), `server:${machineIdentity.machineId}:codex`)
       : undefined;
@@ -876,6 +937,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
             creationTools: codexBridgeCreationTools,
             filterGatewayModelCatalog: serverStorage.call.filterGatewayModelCatalog,
             prepareReleaseSmokeModel,
+            ...(automationReleaseSmoke ? { recordAutomationSmoke: bridgeSessionMcp.recordAutomationSmoke } : {}),
             modelViewer: context => context.actorContext && actorStore.isCurrent(context.actorContext)
               ? actorStore.get(context.actorContext.actorId)?.id ?? null : null,
             desktop,
@@ -999,6 +1061,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
           desktop,
         }), lateCodexBridge.get(), serverCodexAdmission, {admissionPaused:()=>codexAdmissionPaused(join(dataDirectory,"codex")),
           prepareReleaseSmokeModel,
+          ...(automationReleaseSmoke ? { recordAutomationSmoke: bridgeSessionMcp.recordAutomationSmoke } : {}),
           // Bridge Threads get the conversation tools the local Host gives its own, then the browser tools.
           nativeTool:codexBridgeConversationTools(actorCollaboration,codexNativeTool),creationTools:codexBridgeCreationTools,
           ...(codexEngineHost&&codexReader?{adoptExisting:true,newThreads:true,

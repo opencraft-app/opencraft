@@ -36,9 +36,9 @@ function fixture(options:{history?:boolean;headerUnmaterialized?:boolean;duringR
   };
   const frames:any[]=[];
   const runtime=new CodexBridgeRuntime(owner,f=>frames.push(f));
-  const create=async(config:Record<string,unknown>={})=>{
+  const create=async(config:Record<string,unknown>={}, cliEnvironment:Record<string,string> | null=environment)=>{
     await runtime.handle({jsonrpc:'2.0',id:'init',method:'initialize',params:{protocolVersion:1,grammarRange:{min:1,max:1}}});
-    await runtime.handle({jsonrpc:'2.0',id:'create',method:'session/create',params:{threadId:'canonical',cliEnvironment:environment,native:{cwd:'/workspace',sandbox:'workspace-write',approvalPolicy:'on-request',approvalsReviewer:'user',config:{model_reasoning_effort:'low',...config}}}});
+    await runtime.handle({jsonrpc:'2.0',id:'create',method:'session/create',params:{threadId:'canonical',...(cliEnvironment ? {cliEnvironment} : {}),native:{cwd:'/workspace',sandbox:'workspace-write',approvalPolicy:'on-request',approvalsReviewer:'user',config:{model_reasoning_effort:'low',...config}}}});
     assert.equal(frames.find(f=>f.id==='create').error,undefined);
   };
   return {owner,calls,frames,runtime,create};
@@ -234,6 +234,28 @@ test('a preauthorized platform tool keeps its creation-installed first-Turn appr
   await f.owner.configureExecution('native',environment,undefined,configuration);
   assert.deepEqual(f.calls.find(c=>c.method==='thread/start')!.params.config['mcp_servers.opencraft_session'],configuration);
   assert.ok(!f.calls.some(c=>['thread/resume','thread/settings/update'].includes(c.method)));
+});
+
+
+test('session MCP is installed for first and resumed turns without installing a shell launcher', async () => {
+  const f = fixture();
+  const mcp = (turn: string) => ({url:'http://127.0.0.1:1/mcp',
+    http_headers:{Authorization:'synthetic-' + turn},tools:{automation_create_new:{approval_mode:'approve'}}});
+  await f.create({'mcp_servers.opencraft_session': mcp('first')}, null);
+  await f.runtime.handle({
+    jsonrpc:'2.0', id:'first', method:'turn/start',
+    params:{threadId:'canonical',native:{input:[{type:'text',text:'fixture'}]},sessionMcp:mcp('first'),reportAutomationSmoke:true},
+  });
+  const reply = f.frames.find(row=>row.id==='first');
+  assert.equal(reply.error, undefined);
+  assert.deepEqual(reply.result.opencraftShellCliSmoke, { launcher:false,connection:false,pathEntry:false });
+  await f.owner.configureExecution('native', {}, Date.now()+5_000, mcp('second'));
+  const creation = f.calls.find(row=>row.method==='thread/start')!.params.config;
+  const resumed = f.calls.find(row=>row.method==='thread/resume' && row.params.config)!.params.config;
+  for (const [turn, config] of [['first', creation], ['second', resumed]] as const) {
+    assert.deepEqual(config['mcp_servers.opencraft_session'], mcp(turn));
+    assert.equal(config['shell_environment_policy.set'], undefined);
+  }
 });
 
 test('a thread read in the first moments of a session answers with no turns for both native refusals, and fails for others',async()=>{

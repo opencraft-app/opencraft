@@ -18,7 +18,9 @@
     "./session-authority": "./src/session-authority.ts",
     "./native-invocation": "./src/native-invocation.ts",
     "./execution-tools": "./src/execution-tools.ts",
-    "./thread-cli-instruction": "./src/thread-cli-instruction.ts"
+    "./thread-cli-instruction": "./src/thread-cli-instruction.ts",
+    "./automation": "./src/automation.ts",
+    "./automation-smoke": "./src/automation-smoke.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
