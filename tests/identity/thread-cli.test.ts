@@ -18,6 +18,7 @@ import { OrchestrationRuntimeWorker } from '../../packages/access-control/src/or
 import { ThreadOrchestrationBroker, type OrchestrationExecutionPort } from '../../packages/access-control/src/thread-orchestration-broker';
 import { SessionCapabilities } from '../../packages/session-capabilities/src/index';
 import { createConversationCapability } from '../../packages/session-capabilities/src/conversation';
+import { createConversationCommandExecutor } from '../../apps/headless-server/src/conversation-capability-execution';
 import { createBridgeSessionMcp } from '../../apps/opencraft-daemon/src/bridge-execution-admission';
 import { executionCliSourceToken } from '../../packages/session-capabilities/src/credentials';
 import { hostExecutionCli,waitForExecutionCliBinding } from '../../packages/session-capabilities/src/execution-cli';
@@ -344,12 +345,20 @@ test('execution-bound MCP collaboration shares the CLI ledger and refuses other 
     } catch { return { host }; }
   });
   let lostReplyAttempts = 0;
-  f.capabilities.register(createConversationCapability(async (session, request) => {
-    const result = await f.broker.cli(session, request);
-    if (request.idempotencyKey === 'lost-reply' && ++lostReplyAttempts === 1)
-      throw Object.assign(new Error('Lost response after commit'), { code: 'conversation_outcome_unknown' });
-    return result;
-  }));
+  const turns = new Map([
+    ['parent', { id: 'human-turn', status: 'inProgress' }],
+    ['other-parent', { id: 'other-turn', status: 'inProgress' }],
+  ]);
+  f.capabilities.register(createConversationCapability(createConversationCommandExecutor({
+    source: (threadId, execution) => f.service.executionContext(threadId, execution),
+    currentTurn: async (_hostId, threadId) => turns.get(threadId) ?? null,
+    command: async (session, request) => {
+      const result = await f.broker.cli(session, request);
+      if (request.idempotencyKey === 'lost-reply' && ++lostReplyAttempts === 1)
+        throw Object.assign(new Error('Lost response after commit'), { code: 'conversation_outcome_unknown' });
+      return result;
+    },
+  })));
   const bridge = createBridgeSessionMcp(f.mcp, threadId => ({ serverId: 'server', threadId }),
     session => f.capabilities.refresh(session));
   t.after(() => bridge.close());
@@ -373,7 +382,8 @@ test('execution-bound MCP collaboration shares the CLI ledger and refuses other 
   f.service.authorizeExecution(f.other, 'other-parent', 'other-input');
   f.service.executionStarted('other-parent', 'other-input', 'other-turn');
 
-  const configuration = (await bridge.sessionMcp(f.session))!;
+  const { turnId: initialTurnId, ...inputExecution } = f.session.execution;
+  const configuration = (await bridge.sessionMcp({ ...f.session, execution: inputExecution }))!;
   const client = await connect(configuration);
   const catalog = await client.listTools();
   assert.ok(catalog.tools.some(tool => tool.name === 'conversation_spawn'));
@@ -423,4 +433,23 @@ test('execution-bound MCP collaboration shares the CLI ledger and refuses other 
   assert.equal(f.created.size, 2);
   bridge.completed('parent', 'human-input');
   await assert.rejects(client.listTools());
+
+  f.service.executionContinuing('parent', initialTurnId, 'continued-input');
+  f.service.executionContinued('parent', initialTurnId, 'continued-turn');
+  turns.set('parent', { id: 'continued-turn', status: 'inProgress' });
+  const continued = await connect((await bridge.sessionMcp({ ...f.session, execution: {
+    inputId: 'continued-input', executionId: 'continued-execution',
+  } }))!);
+  assert.equal((await call(continued, 'tell', tell)).operationId, queued.operationId);
+  const stale = await connect({
+    ...configuration, http_headers: { Authorization: 'Bearer ' + f.mcp.token(f.session) },
+  });
+  assert.equal((await call(stale, 'context', {}, true)).error, 'execution_delegation_required');
+
+  f.service.authorizeExecution(f.owner, 'parent', 'unrelated-input');
+  f.service.executionStarted('parent', 'unrelated-input', 'unrelated-turn');
+  turns.set('parent', { id: 'unrelated-turn', status: 'inProgress' });
+  const denied = await call(continued, 'spawn', { ...spawn, idempotencyKey: 'wrong-active-turn' }, true);
+  assert.equal(denied.error, 'execution_delegation_revoked');
+  assert.equal(f.created.size, 2);
 });
