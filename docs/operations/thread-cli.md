@@ -4,7 +4,7 @@ Ordinary conversations may work directly or coordinate child conversations. Ther
 
 ## Opening the CLI
 
-The configured Host publishes a private launcher after Server domain admission. No `thread_cli` discovery tool is injected. Use `opencraft context` after compaction to rediscover the current authorized context. Each execution has its own namespace; do not copy another execution's descriptor. Unsupported execution adapters report `cliUnavailable` and do not restore orchestration MCP tools.
+The configured Host publishes a private launcher after Server domain admission. No `thread_cli` discovery tool is injected. Use `opencraft context` after compaction to rediscover the current authorized context. Each execution has its own namespace; do not copy another execution's descriptor. Unsupported shell adapters report `cliUnavailable`. In managed deployments with an execution-bound `opencraft_session` connector, agents can use the conversation tools below.
 
 The endpoint is loopback-only, rejects browser Origin headers, and requires a live opaque Host credential. Host retains the Server-signed execution capability for forwarding. Source server, conversation and execution come from that signed scope, not command arguments. Each operation rechecks the original bounded human delegation and target resource permission. Session-only credentials and unbound executions cannot invoke the CLI. The generated private launcher/configuration live under the managed Host data directory; expiry or revocation of their delegation invalidates operations even if the files remain.
 
@@ -35,6 +35,29 @@ New spawn requests require a nonblank, single-line `--title`. Output is JSON. Wr
 The CLI adds no engine owner, database or task queue. It shares the existing delegation budget, durable tool receipts, input queue and parent notifications. The configured Host negotiates CLI capability independently of other MCP tools. Interrupt delivery remains explicitly unsupported by the current Broker permission contract; it never becomes queue implicitly. Legacy DSH, arbitrary ACP providers, expired delegation recovery, and native tool schema migration are not implied by the command interface.
 
 An input claimed by the Codex Host immediately before an ambiguous transport loss can remain `unknown` and block later input. The CLI does not blindly replay or discard such input. A new idempotency key is not a safe recovery strategy; inspect delivery and the original conversation. This boundary is independent of CLI operation-receipt deduplication.
+
+## Built-in conversation tools
+
+In a managed conversation, use the `opencraft_session` connector when shell
+CLI access is unavailable. It provides the same delegation and receipts:
+
+- `conversation_context` and `conversation_list_children` find your current
+  conversation, readable parent, and existing children.
+- `conversation_spawn` delegates independent work; `conversation_tell` sends
+  a follow-up. Both need explicit idempotency keys. A native steer needs the
+  exact expected turn; there is no automatic fallback.
+- `conversation_show` previews recent messages; `conversation_output` reads
+  paginated output. `conversation_operation_show` and
+  `conversation_input_status` inspect an operation and its input delivery.
+- `conversation_wait` waits for at most five seconds before returning an
+  unsettled ticket. Let the existing parent notification continue the work.
+
+A bound, active Human execution is required. These tools use its existing
+delegation without a second approval prompt. If transport loses a receipt,
+inspect the original operation and conversation; a new key may duplicate work.
+Codex Bridge uses MCP; participating Pi and DSH hosts use their existing
+native session capability ports. Engine-specific orchestration restrictions
+still apply.
 
 ## Project automations
 

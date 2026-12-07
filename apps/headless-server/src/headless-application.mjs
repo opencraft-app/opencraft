@@ -19,6 +19,8 @@ import { deploymentOperator } from "@opencraft/access-control/deployment-operato
 import { localExecutionCli } from "@opencraft/session-capabilities/execution-cli";
 import { readConversationCurrentTurn } from "./conversation-execution.mjs";
 import { openAutomationReleaseSmoke } from "./automation-release-smoke.mjs";
+import { createConversationCapability } from "@opencraft/session-capabilities/conversation";
+import { createConversationCommandExecutor } from "./conversation-capability-execution.ts";
 import { createAutomationCapability } from "@opencraft/session-capabilities/automation";
 import { executionCliSourceToken } from '@opencraft/session-capabilities/credentials';
 import { codexAdmissionPaused,createServerCodexBridge,openCodexRollbackHistory,readCodexBridgeConfiguration } from '@opencraft/opencraft-daemon/bridge-execution-admission';
@@ -611,6 +613,12 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       createConnectors: ({ access, hosts, admitted, resolveServer }) => new HeadlessConnectors(join(dataDirectory, "connectors"), access,
         hosts, capabilities, admitted, undefined, resolveServer, ownerWake),
       machineId: machineIdentity.machineId, defaultEngine: options.defaultEngine ?? (engines.includes("dsh") ? "dsh" : "pi"), conversationExecution });
+    if (threadOrchestration) capabilities.register(createConversationCapability(createConversationCommandExecutor({
+      source: (threadId, execution) => actorCollaboration.executionContext(threadId, execution),
+      currentTurn: (hostId, threadId, actorContext) => readConversationCurrentTurn(
+        clientSession.appHost.current(), { hostId, threadId }, { sender: null, actorContext }),
+      command: (session, request) => threadOrchestration.cli(session, request),
+    })));
     if (threadOrchestration && actorCollaboration.supportsScheduledCreation) {
       connectorService.attachAutomation();
       const automationSource = async (session, live) => {
