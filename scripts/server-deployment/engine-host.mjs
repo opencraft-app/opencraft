@@ -175,6 +175,7 @@ export async function startIndependentEngineHost(options) {
         return pi.inputs.policy(threadId);
       },
       receipt: (threadId,inputId,includeCompletion) => threadId.startsWith('pi_') ? pi.inputs.receipt(threadId,inputId,includeCompletion) : remoteInputCustody.receipt(threadId,inputId),
+      settleMaintenance: (threadId,inputId) => threadId.startsWith('pi_') ? pi.inputs.settleMaintenance(threadId,inputId) : null,
       submit: (threadId,inputId,text,admit,permissionSnapshot,releaseSmoke,maintenanceTurnId) => threadId.startsWith('pi_')
         ? pi.inputs.submit(threadId,inputId,text,admit,permissionSnapshot,releaseSmoke,maintenanceTurnId)
         : permissionSnapshot === undefined && !maintenanceTurnId ? remoteInputCustody.submit(threadId,inputId,text,admit) : { state: 'discarded', turnId: null },

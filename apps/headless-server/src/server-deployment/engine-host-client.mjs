@@ -77,6 +77,7 @@ export async function attachEngineHost(source, dataDirectory, machineId, engines
     inputs: {
       policy: threadId => input('policy', threadId).catch(() => undefined),
       receipt: (threadId, inputId, includeCompletion) => input('receipt', threadId, { inputId, includeCompletion }),
+      settleMaintenance: (threadId, inputId) => input('settle', threadId, { inputId }),
       submit: async (threadId, inputId, text, canAdmit, permissionSnapshot, releaseSmoke, maintenanceTurnId) =>
         (await canAdmit()) ? input('submit', threadId, { inputId, text, permissionSnapshot, ...(releaseSmoke ? { releaseSmoke } : {}), ...(maintenanceTurnId ? { maintenanceTurnId } : {}) }) : null,
     },

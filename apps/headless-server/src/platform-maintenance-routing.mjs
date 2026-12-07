@@ -151,7 +151,11 @@ export function platformMaintenanceHost({ conversationExecution, appHost, codexH
         return receipt?.state === "delivered" ? receipt.turnId : null;
       },
       async maintenanceReceipt(threadId, _turnId, inputId) {
-        const receipt = await inputs.receipt(threadId, inputId);
+        // Only the Host can close an unclaimed input. A plain read may race a
+        // submit whose HTTP request did not return to this Gateway.
+        const receipt = await (inputs.settleMaintenance
+          ? inputs.settleMaintenance(threadId, inputId)
+          : inputs.receipt(threadId, inputId));
         if (receipt?.state === "delivered" && receipt.turnId) return { state: "accepted", turnId: receipt.turnId };
         return { state: receipt?.state === "discarded" ? "failed" : "pending" };
       },

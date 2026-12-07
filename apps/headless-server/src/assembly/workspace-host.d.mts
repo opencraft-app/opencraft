@@ -93,6 +93,7 @@ export interface WorkspaceHostEngine extends WorkspaceHostClosable {
 export interface WorkspaceHostEngineInputs {
   policy?(threadId: string): Promise<import("@opencraft/appserver-protocol/host-inputs").HostInputPolicy | undefined>;
   receipt(...args: unknown[]): unknown;
+  settleMaintenance?(threadId: string, inputId: string): Promise<import("@opencraft/appserver-protocol/host-inputs").HostInputReceipt | null>;
   submit(
     threadId: string,
     inputId: string,

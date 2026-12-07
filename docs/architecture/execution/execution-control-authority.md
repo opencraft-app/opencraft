@@ -116,3 +116,7 @@ the previous owner's personal credentials. After a transport failure, repeat
 the same resume request; the journal reads the exact Host receipt without
 sending another turn. A temporary `maintenance_receipt_pending` RPC error
 means the Host has not yet supplied enough evidence to settle the receipt.
+For an independent Host, an empty lookup alone cannot prove that a delayed
+request will never arrive. The Host reconciles within its input admission lane
+and durably closes an unclaimed input before it reports failure. In-progress
+or accepted input instead keeps its original receipt path.

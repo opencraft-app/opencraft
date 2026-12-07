@@ -6,7 +6,7 @@ import type {ExecutionGitPort} from '@opencraft/execution-environment/execution-
 import type { ExecutionEnvironmentRuntime } from '@opencraft/execution-environment';
 import { createPiTranscriptCache, readPiSnapshot } from "./read-history.js";
 import { nodeObserver } from "@opencraft/observability-contract/node";
-import { InterruptedTurnRecovery, isMaintenanceTurnReserved } from "@opencraft/host-recovery";
+import { fenceMaintenanceHostInputs, InterruptedTurnRecovery, isMaintenanceTurnReserved } from "@opencraft/host-recovery";
 import { TURN_RECOVERY_EXTENSION, SHARED_INTERACTIONS_READ } from "@opencraft/appserver-protocol";
 import type { SessionCapabilityPort } from "@opencraft/session-capabilities";
 import type { HostInputPort } from "@opencraft/appserver-protocol/host-inputs";
@@ -121,11 +121,17 @@ export class PiEngine {
   private resolvedModels?: Awaited<ReturnType<typeof createPiModels>>;
   private readonly transcriptCache: ReturnType<typeof createPiTranscriptCache>;
   private readonly cliLeases = new Map<string, ExecutionCliLease>();
+  readonly inputs: HostInputPort;
   constructor(private readonly options: { legacyConversationSchedules?: false; executionCli?: ScopedExecutionCliPort; modelPolicyPath?: string; dataDirectory?: string; directory: string; cwd: string; executionEnvironment?: ExecutionEnvironmentRuntime; executionGit?:ExecutionGitPort; executionLaunch?: PiExecutionLaunchPort; modelDirectory?: string; models?: Awaited<ReturnType<typeof createPiModels>>; configuration?: PiModelConfiguration; sessionCapabilities?: SessionCapabilityPort;
     releaseSmokeModelFetch?: (threadId: string, inputId: string, send?: typeof fetch) => typeof fetch; attachmentDirectory?: string; prepareAttachmentInput?: (threadId: string, input: Value[]) => Promise<Value[]>; admission?: { open(): boolean; run<T>(operation: () => Promise<T>, reconciliation?: boolean): Promise<T> } }) {
     // Delivered ENV has one owner and travels beside the Git grant of the same admission.
     if (options.executionLaunch && options.executionEnvironment) throw new Error("Execution ENV cannot have two owners");
     if (options.executionLaunch && !options.executionGit) throw new Error("Environment delivery requires the Git execution port");
+    const inputs = fenceMaintenanceHostInputs(options.directory, this.nativeInputs);
+    this.inputs = {
+      ...inputs,
+      settleMaintenance: (threadId, inputId) => this.admit(() => inputs.settleMaintenance(threadId, inputId)),
+    };
     nodeObserver("pi", { processResources: false });
     this.modelsRuntime = (options.models ? Promise.resolve(options.models) : createPiModels(options.modelDirectory ?? options.directory))
       .then(models => { this.resolvedModels = models; return models; });
@@ -573,7 +579,7 @@ export class PiEngine {
       snapshot: createHash("sha256").update(JSON.stringify({ cwd, sandbox, approvalPolicy, activePermissionProfile })).digest("hex") };
   }
   /** In-process Host admission; native submission identity is the receipt. */
-  readonly inputs: HostInputPort = {
+  private readonly nativeInputs: HostInputPort = {
     policy: threadId => this.scheduledInputPolicy(threadId),
     receipt: (threadId, inputId, includeCompletion) => this.admit(async () => {
       const session = await this.session(threadId), turnId = `${threadId}:turn:client:${inputId}`;

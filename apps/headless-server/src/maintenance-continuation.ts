@@ -132,7 +132,13 @@ export function maintenanceContinuation(directory: string, instanceId: string, e
       .update(JSON.stringify([instanceId, id, serverId, threadId, turnId]))
       .digest("hex");
   const reconcile = async (key: string, window: Window, row: Entry, inputId: string) => {
-    const result = await execution.reconcile(row, inputId);
+    let result: Result | undefined;
+    try {
+      result = await execution.reconcile(row, inputId);
+    } catch (error) {
+      if (error instanceof MaintenanceConflict && error.status !== 503) throw error;
+      throw new MaintenanceConflict(503, "maintenance_receipt_pending");
+    }
     if (result === undefined) throw new MaintenanceConflict(503, "maintenance_receipt_pending");
     return replace(key, window, row, result);
   };
