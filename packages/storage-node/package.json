@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./offline-ledger": "./src/offline-ledger.ts",
     ".": "./src/index.ts",
     "./server-borrow": "./src/server/borrow.ts",
     "./server": "./src/server/index.ts",

@@ -50,13 +50,13 @@ export function verifyManagedDatabaseHistory(database: DatabaseSync, migrations:
   }
 }
 
-function schemaObjects(database: DatabaseSync) {
-  return database.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name!='schema_migrations' ORDER BY type,name")
-    .all() as unknown as Array<{ type: string; name: string; sql: string }>;
+export function schemaObjects(database: DatabaseSync) {
+  return database.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name!='schema_migrations' ORDER BY type,name")
+    .all() as unknown as Array<{ type: string; name: string; tbl_name: string; sql: string }>;
 }
 
 /** Ignore layout whitespace, not whitespace inside SQL literals or identifiers. */
-function normalizeDefinition(definition: string): string {
+export function normalizeDefinition(definition: string): string {
   return definition.replace(/^CREATE (TABLE|INDEX) IF NOT EXISTS /i, "CREATE $1 ")
     .replace(/'(?:''|[^'])*'|"(?:""|[^"])*"|\s+/g, token => /^\s/.test(token) ? "" : token);
 }

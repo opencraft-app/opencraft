@@ -78,6 +78,25 @@ interface SqlDatabase {
 | 迁移后 schema 校验 | `:memory:` 重放比对 | 待设计（DO 内不能另开数据库） |
 | 连接策略 | WAL、`busy_timeout`、`foreign_keys` | DO 默认强制外键 |
 
+#### 可逆加法与离线降级
+
+Node 安装回退由**候选版本**在原部署锁内执行。先停止全部写者，仍按既有流程拍摄冷备。旧镜像不需要安装新命令，也不会放宽其账本或 schema 校验。Cloudflare DO 不启用离线降级，继续使用前滚和 PITR。
+
+- 新迁移默认只加表、索引或追加普通列。旧表上的唯一索引、触发器、视图、改写旧数据、重建表属于破坏性变更。允许向本次新增的表或列回填，不允许间接改写旧数据。先扩展并双写或回填，等旧版本退出回滚范围后再收缩。
+- SQLite 只能证明结构与 SQL 写入范围，不能判断候选业务代码写入旧列的语义。旧版本无法读取的新枚举值等变化，以及其他破坏性迁移，必须加 `-- opencraft:rollback breaking`，写明 expand/contract 路径并走冷备。历史 SQL 不改写。
+- 取证快照保留候选新增对象的数据。每个文件在一个事务中逆序移除增量对象、截断对应账本，并校验外键、`quick_check` 和旧链重放的完整 schema。任一校验失败不提交该文件。多个文件不是一个 SQLite 事务，任何拒绝均不得启动旧版，按整套已核冷备恢复。
+
+```sh
+opencraft-server storage ledger --data-dir /path/to/stopped-state --json > ledger-before.json
+opencraft-server storage plan --from ledger-before.json --json > migration-plan.json
+# 激活候选后再次执行 ledger，生成 ledger-after.json。
+opencraft-server storage plan --from ledger-before.json --after ledger-after.json --json
+# 所有写者退出，仍持部署锁。取证目录须已存在且在数据目录之外。
+opencraft-server storage downgrade --data-dir /path/to/stopped-state --to ledger-before.json --forensic-dir /path/to/forensics --json
+```
+
+比较和降级须使用同一候选、同一数据范围与同一已验证的 Gateway 装配。传入 `--include` 可覆盖有特殊文件名或没有账本的已知平台库，`--exclude-dir` 排除其他 runtime 明确持有的目录。库存只跟踪账本和结构，不是业务数据备份。发布新增或移除整个文件、采用旧私有线性账本、无法匹配的变更、遗留恢复 journal 都不自动降级。降级成功后再用实际旧镜像启动并验收，前滚将重新执行已移除的迁移及其回填。
+
 #### 伴随 Worker 的位置
 
 Node Headless 当前由 `Collaboration` 按数据库文件路径启动 `OrchestrationRuntimeWorker`。文件路径是 Node 拓扑事实，不属于 SQL 端口：`ServerDatabaseSource` 的对象形式以可选 `location` 显式携带它，只有 Node owner 填写。DO 中同一 owner 直接执行这些命令，不存在伴随 Worker。`@opencraft/storage-node/server-repository` 在 `workerd` 导出条件下解析为只接受 owner 句柄的实现（`repository.workerd.ts`），不引入 `node:sqlite` 与文件系统；两种实现共享 `repository-handle.ts` 的借用逻辑。
