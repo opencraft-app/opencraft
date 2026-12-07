@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { imageReferences, exportDeployment, roles, defaultTemplate, templateFiles, coreComposeFiles } from '../scripts/ci/export-deployment.mjs';
+import { imageReferences, exportDeployment, roles, defaultTemplate, templateFiles, coreComposeFiles, coreSeccompFiles } from '../scripts/ci/export-deployment.mjs';
 const refs = Object.fromEntries(roles.map((role, index) => [role, 'registry.example/team/opencraft@sha256:' + String(index).repeat(64)]));
 test('formal and fast snapshots export the same four immutable references', () => {
   assert.deepEqual(imageReferences(refs), refs);
@@ -26,6 +26,8 @@ test('bundle is self-contained, records image locks and cannot overwrite a site'
     assert.match(readFileSync(join(output, 'deploy.py'), 'utf8'), /files-smoke/);
     // The deployment model is the source deployment's Compose file, byte for byte.
     for (const [file, source] of Object.entries(coreComposeFiles)) assert.equal(readFileSync(join(output, file), 'utf8'), readFileSync(source, 'utf8'), file);
+    for (const file of coreSeccompFiles) assert.deepEqual(readFileSync(join(output, 'seccomp', file)),
+      readFileSync(new URL('../deploy/docker/seccomp/' + file, import.meta.url)), file);
     assert.match(readFileSync(join(output, 'compose.root-hands.yaml'), 'utf8'), /OPENCRAFT_HANDS_CLIENT_UID/);
     assert.match(readFileSync(join(output, 'compose.personal-git.yaml'), 'utf8'), /OPENCRAFT_HOST_GIT_RUNTIME_DIR/);
     assert.match(readFileSync(join(output, 'site.env.example'), 'utf8'), /^OPENCRAFT_HANDS_ROOT=1$/m);
@@ -45,7 +47,7 @@ test('default CLI exports exactly the core template files', () => {
     const gatewayArtifacts = { compositionSha256: 'a'.repeat(64), webSha256: 'b'.repeat(64) };
     writeFileSync(snapshot, JSON.stringify({ releaseId: 'cli', images: refs, gatewayArtifacts }));
     execFileSync(process.execPath, ['scripts/ci/export-deployment.mjs', snapshot, output], { env: { ...process.env, NODE_OPTIONS: '' } });
-    assert.deepEqual(readdirSync(output).sort(), [...templateFiles, ...Object.keys(coreComposeFiles), 'images.env', 'release.json'].sort());
+    assert.deepEqual(readdirSync(output).sort(), [...templateFiles, ...Object.keys(coreComposeFiles), 'seccomp', 'images.env', 'release.json'].sort());
     assert.deepEqual(JSON.parse(readFileSync(join(output, 'release.json'), 'utf8')).gatewayArtifacts, gatewayArtifacts);
     for (const file of templateFiles) assert.equal(readFileSync(join(output, file), 'utf8'), readFileSync(join(defaultTemplate, file), 'utf8'), file);
     const usage = spawnSync(process.execPath, ['scripts/ci/export-deployment.mjs', snapshot], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '' } });
@@ -67,7 +69,7 @@ test('a product template directory and extra files are explicit options', () => 
     const snapshot = join(parent, 'snapshot.json');
     writeFileSync(snapshot, JSON.stringify(refs));
     execFileSync(process.execPath, ['scripts/ci/export-deployment.mjs', '--template', template, '--include', 'register.py', snapshot, join(parent, 'cli')], { env: { ...process.env, NODE_OPTIONS: '' } });
-    assert.deepEqual(readdirSync(join(parent, 'cli')).sort(), [...templateFiles, ...Object.keys(coreComposeFiles), 'images.env', 'release.json', 'register.py'].sort());
+    assert.deepEqual(readdirSync(join(parent, 'cli')).sort(), [...templateFiles, ...Object.keys(coreComposeFiles), 'seccomp', 'images.env', 'release.json', 'register.py'].sort());
     assert.equal(readFileSync(join(parent, 'cli', 'README.md'), 'utf8'), '# Example product deployment\n');
     for (const include of [['../register.py'], ['sub/register.py'], ['images.env'], ['README.md'], ['register.py', 'register.py'], ['missing.py']]) {
       const output = join(parent, 'rejected');

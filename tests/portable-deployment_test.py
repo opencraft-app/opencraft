@@ -34,6 +34,8 @@ def fixture(root='/srv/one'):
         services[role] = {'user': '994:990', 'platform': 'linux/amd64', 'network_mode': 'host',
             'image': 'registry.example/team/app@sha256:' + str(index)*64, 'environment': env[role],
             'volumes': [dict(mounts[key]) for key in deploy.SHARED[role]]}
+    profile = deploy.ROOT.parent / 'seccomp' / 'hands.json'
+    services['hands']['security_opt'] = ['seccomp=' + str(profile)]
     for role in ('brain', 'hands'):
         services[role].update(tmpfs=['/run/opencraft-agent:uid=994,gid=990,mode=0700,size=16m'], cpus=2, mem_limit='4294967296')
         services[role]['volumes'].append({'type': 'volume', 'source': role + '-link', 'target': '/run/opencraft-link'})
@@ -49,6 +51,26 @@ def mount(service, target):
     return next(v for v in service['volumes'] if v['target'] == target)
 
 class Safety(unittest.TestCase):
+    def test_hands_requires_a_confined_profile_with_pivot_root(self):
+        config, release = fixture()
+        hands = config['services']['hands']
+        deploy.validate(config, release)
+        for options, error in [
+                ([], 'confined'), (['seccomp=unconfined'], 'confined'),
+                (['seccomp=/no-such-hands-profile.json'], 'Cannot read')]:
+            hands['security_opt'] = options
+            with self.assertRaisesRegex(ValueError, error):
+                deploy.validate(config, release)
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / 'hands.json'
+            hands['security_opt'] = ['seccomp=' + str(profile)]
+            profile.write_text('{"defaultAction":"SCMP_ACT_ALLOW"}')
+            with self.assertRaisesRegex(ValueError, 'SCMP_ACT_ERRNO'):
+                deploy.validate(config, release)
+            profile.write_text('{"defaultAction":"SCMP_ACT_ERRNO","syscalls":[]}')
+            with self.assertRaisesRegex(ValueError, 'pivot_root'):
+                deploy.validate(config, release)
+
     def test_tcp_port_probe_rejects_an_active_listener(self):
         with socket.socket() as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

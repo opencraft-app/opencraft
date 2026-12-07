@@ -141,6 +141,12 @@ Internet-facing installation still needs the existing HTTPS and admission
 configuration; do not expose a shared instance merely by changing the listener
 to `0.0.0.0`.
 
+Hands uses the Moby default seccomp profile plus `pivot_root` so Codex can
+start its own read-only and workspace-write sandboxes. The other roles use
+Docker's default profile. If a site sets `--project-directory` outside this
+directory, set `OPENCRAFT_HANDS_SECCOMP_PROFILE` to the absolute path of
+`seccomp/hands.json`. The portable export includes the profile.
+
 ## Deploy prebuilt role images
 
 Use the base Compose file supplied with your runtime release. If your distributor

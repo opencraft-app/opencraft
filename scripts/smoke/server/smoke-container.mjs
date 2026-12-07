@@ -130,6 +130,10 @@ try {
     assert.ok(records.length > 0 && records.every(record => record.time && record.stream));
   }
   const handsContainer = compose(['ps', '-q', 'hands']);
+  const sandboxProbe = await readFile(join(root, 'deploy/docker/seccomp/smoke.sh'), 'utf8');
+  assert.equal(docker(['exec', '-i', handsContainer, '/bin/sh', '-s', '--', workspace], { input: sandboxProbe }),
+    'read-only-ok\nworkspace-write-ok');
+  docker(['exec', handsContainer, '/opt/opencraft/bin/opencraft-health', 'hands']);
   assert.ok(docker(['exec', handsContainer, 'cat', '/var/log/opencraft/brain/service.log']).length > 0);
   const denied = spawnSync('docker', ['exec', handsContainer, 'sh', '-c', 'echo forbidden >> /var/log/opencraft/brain/service.log'], { encoding: 'utf8' });
   assert.notEqual(denied.status, 0, 'Hands must not modify Brain logs');
