@@ -110,6 +110,45 @@ and stops the task if access or its permission scope changes. Revocation stops
 future executions. A pending legacy conversation schedule must be retired
 before authorizing a new task for that conversation.
 
+## Schedule work from a conversation
+
+When the server offers **OpenCraft Automations**, ask the agent directly.
+For example, “Every morning at 9 Beijing time, open a new conversation,
+summarize yesterday’s changes in this project, and tell me the task ID.”
+Approve the creation in Workbench. The agent uses the built-in
+`opencraft_session` connector with this `automation_create_new` request:
+
+```json
+{
+  "prompt": "Summarize yesterday's changes in the current project",
+  "schedule": { "cron": "0 9 * * *", "timezone": "Asia/Shanghai" },
+  "key": "daily-changes-a-unique-key"
+}
+```
+
+Use `schedule.at` with an offset-bearing ISO timestamp for a one-off run.
+The current working directory is the default. Set `projectId` or an absolute
+`cwd` to choose another supported workspace. Each run starts a read-only
+Codex conversation in the originating space. Use `automation_create` to
+put future inputs in the current conversation instead.
+
+The Human who approves the write owns the task and its grant. Use
+`automation_list` and `automation_show` to verify the result. Pause,
+resume, edit, run now and delete also ask for approval. Edit with the
+revision returned by show. Generate a different key for each write. If
+its outcome is uncertain, inspect the task before retrying the identical
+request with the same key. Run now is a separate occurrence, including for
+one-off schedules. Check `automation_runs` for the actual conversation,
+turn and result.
+
+If the tools are missing, check **OpenCraft Automations** in Workbench's
+connector directory. Start a Human-initiated turn on the supported server
+after enabling it. The connector switch affects access from conversations,
+not the schedule of a previously approved task. Automated turns cannot
+create or manage tasks. Split-role servers do not install a shell CLI
+launcher for these turns. The authenticated employee SSH CLI below is a
+separate entry point.
+
 ## Schedule a new Codex conversation over SSH
 
 `automation create-new` schedules a fresh Codex conversation per occurrence on a

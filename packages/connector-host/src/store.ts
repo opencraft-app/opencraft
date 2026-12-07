@@ -64,7 +64,7 @@ export class SqlConnectorDatabase<Outcome = unknown> {
       configuredFields: Object.keys(row.secrets).filter(key => !!row.secrets[key]), authorization: connectorDefinition(row.definitionId).auth === "oauth" && !row.oauth.tokens ? "required" : "configured", updatedAt: row.updatedAt };
   }
   list(): ConnectorInstance[] { return this.db.prepare("SELECT id FROM connector_instances ORDER BY updated_at DESC").all().map(row => this.project(this.get(String(row.id)))); }
-  save(raw: unknown): ConnectorInstance {
+  save(raw: unknown, initialEnabled = true): ConnectorInstance {
     const input = record(raw), id = text(input.id), definitionId = text(input.definitionId), title = text(input.title, 120);
     const expected = input.expectedRevision;
     if (!Number.isSafeInteger(expected) || Number(expected) < 0 || Object.keys(input).some(k => !["id", "definitionId", "title", "expectedRevision", "values", "secrets"].includes(k))) throw new ConnectorHostError("invalid");
@@ -85,7 +85,7 @@ export class SqlConnectorDatabase<Outcome = unknown> {
       for (const field of definition.fields) if (field.required && !(field.secret ? secrets : values)[field.key]?.trim()) throw new ConnectorHostError("invalid");
       const oauth = identityChanged ? {} : previous?.oauth ?? {};
       const revision = Number(expected) + 1, updatedAt = Date.now();
-      this.db.prepare("INSERT INTO connector_instances VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title, revision=excluded.revision, value=excluded.value, updated_at=excluded.updated_at").run(id, definitionId, title, revision, 1, JSON.stringify(values), updatedAt);
+      this.db.prepare("INSERT INTO connector_instances VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title, revision=excluded.revision, value=excluded.value, updated_at=excluded.updated_at").run(id, definitionId, title, revision, Number(initialEnabled), JSON.stringify(values), updatedAt);
       this.db.prepare("INSERT INTO connector_credentials VALUES(?,?,?) ON CONFLICT(instance_id) DO UPDATE SET secrets=excluded.secrets,oauth=excluded.oauth").run(id, JSON.stringify(secrets), JSON.stringify(oauth));
       this.db.prepare("UPDATE connector_oauth_transactions SET status='cancelled',data='{}' WHERE instance_id=? AND status='pending'").run(id);
       return this.project(this.get(id));

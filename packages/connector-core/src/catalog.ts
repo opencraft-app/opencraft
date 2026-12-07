@@ -32,12 +32,18 @@ const entries: readonly Entry[] = [
   ["weknora", "WeKnora", "知识", "私有知识库检索与文档阅读", "api", "https://github.com/Tencent/WeKnora", [field("base_url", "服务地址"), secret("api_key", "API Key", false), field("tenant_id", "Tenant ID", false)], "填写部署地址，再按部署要求填写 API Key 和 Tenant ID。"],
   ["dify", "Dify", "自托管", "连接已发布应用或工作流", "mcp", "https://docs.dify.ai/", [secret("mcp_url", "MCP Server URL")], "发布应用或工作流，在访问点启用 MCP，并复制完整 Server URL。地址含访问凭据。"],
 ];
+export const AUTOMATION_CONNECTOR_ID = "opencraft.automation";
+export const AUTOMATION_CONNECTOR: ConnectorDefinition = Object.freeze({
+  id: AUTOMATION_CONNECTOR_ID, name: "OpenCraft Automations", description: "Schedule and manage OpenCraft tasks from a conversation.",
+  category: "效率", adapter: "mcp", auth: "fields", guideUrl: "", fields: [], steps: [], builtIn: true,
+});
 export const CONNECTOR_CATALOG: readonly ConnectorDefinition[] = Object.freeze(entries.map(([id, name, category, description, adapter, guideUrl, fields, step]) => Object.freeze({
   id, name, category, description, adapter, guideUrl, fields,
   auth: (["notion", "tencent-ardot", "dida365"].includes(id) ? "oauth" : fields.length > 1 || id === "dify" ? "fields" : "token") as ConnectorDefinition["auth"],
   steps: [step],
 })));
 export const connectorDefinition = (id: string) => {
+  if (id === AUTOMATION_CONNECTOR_ID) return AUTOMATION_CONNECTOR;
   const value = CONNECTOR_CATALOG.find(row => row.id === id);
   if (!value) throw new Error("Unknown connector definition");
   return value;

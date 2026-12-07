@@ -52,7 +52,7 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
     revoke:grantId=>{for(const value of projection.values())if(value.grantId===grantId)value.valid=false;},
     canManageImported: (ref, context) => broker.canManageImportedAutomation(ref, context),
     authorizeExisting: (serverId, target, context, assertCurrent, legacyPermission) => broker.authorizeExistingAutomation(serverId, target, context, assertCurrent, legacyPermission),
-    authorizeNew: (serverId, target, context, assertCurrent) => broker.authorizeNewAutomation(serverId, target, context, assertCurrent),
+    authorizeNew: (serverId, target, context, assertCurrent, spaceId) => broker.authorizeNewAutomation(serverId, target, context, assertCurrent, spaceId),
     ...(scriptBridge ? {
       async authorizeScript(target, context) {
         return { serverId: collaboration.execution.serverId, projectId: null, target, ...await scriptScope(scriptBridge, target, context, true) };

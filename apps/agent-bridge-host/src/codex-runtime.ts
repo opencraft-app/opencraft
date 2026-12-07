@@ -567,6 +567,7 @@ export class CodexBridgeRuntime {
           deadline,
           sessionMcp,
           launch,
+          p.reportAutomationSmoke === true,
         );
       }
       case "turn/steer":

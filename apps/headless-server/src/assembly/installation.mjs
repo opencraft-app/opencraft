@@ -361,6 +361,12 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
         threadAccess.acceptCreated(await orchestrationStorage.inheritChildCreator(parent, child));
       };
       threadOrchestration.legacySchedulesRetired = true;
+      if (serverSpaces) threadOrchestration.scheduledSpaces = {
+        source: (context, { serverId, threadId }) => !serverSpaces.initialized ? null
+          : serverSpaces.allows(context.actorId, serverId, threadId) ? serverSpaces.spaceFor(serverId, threadId) : undefined,
+        allows: (context, spaceId) => serverSpaces.hasMember(context.actorId, spaceId),
+        assign: (context, { serverId, threadId }, spaceId) => serverSpaces.assign(context, serverId, threadId, spaceId),
+      };
       projectAutomations = createProjectAutomations(
         orchestrationStorage,
         threadOrchestration,

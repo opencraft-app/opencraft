@@ -209,6 +209,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         }>;
         notification(method: string, params: Record<string, unknown>): void;
       };
+      recordAutomationSmoke?: (threadId: string, inputId: string, shell: Record<string, unknown>) => void;
       /** Optional deployment-owned routing, after existing execution admission. */
       prepareReleaseSmokeModel?: (
         publicThreadId: string,
@@ -1456,6 +1457,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
                 native,
                 executionSource: opencraftExecutionAdmission,
                 ...(opencraftSessionMcp !== undefined ? { sessionMcp: opencraftSessionMcp } : {}),
+                ...(preparedReleaseSmokeModel && this.policy.recordAutomationSmoke ? { reportAutomationSmoke: true } : {}),
                 ...(preparation ? { gitEnvironment: preparation.environment } : {}),
                 ...(preparation?.delivery ? { environmentLaunch: preparation.delivery, environmentLaunchRequired: true } : {}),
               }, () => {
@@ -1478,6 +1480,10 @@ export class CodexProviderBridgeSession implements DuplexTransport {
               preparation?.settle(rejected ? "rejected" : "unknown");
               throw error;
             }
+            const { opencraftShellCliSmoke, ...publicResult } = object(started);
+            if (!acceptedReplay && preparedReleaseSmokeModel && opencraftShellCliSmoke)
+              this.policy.recordAutomationSmoke?.(threadId, String(requestKey), object(opencraftShellCliSmoke));
+            started = publicResult;
             const turnId = text(object(object(started).turn).id);
             this.bindReleaseSmokeTurn(threadId, String(requestKey), turnId);
             const nativeTurnId = this.nativeTurnOf(threadId, turnId);

@@ -1,4 +1,5 @@
 import { serverFetch } from "./server-context";
+import { AUTOMATION_CONNECTOR_ID } from "@opencraft/connector-core";
 import { isStandalonePortalDeployment } from "./web-deployment-config";
 import { ConnectorApprovalQueue, type ConnectorApprovalPresentation, type ConnectorApproval, type ConnectorManagementClient, type HeadlessConnectorPort, type HeadlessConnectorState } from "@opencraft/workbench-runtime";
 
@@ -22,7 +23,8 @@ export class BrowserHeadlessConnectors implements HeadlessConnectorPort {
   private readonly hostEpochs = new Map<string, number>();
   private readonly backgroundHosts = new Set<string>();
   private readonly blockedHosts = new Set<string>();
-  private constructor(private readonly hosts: Readonly<Record<string, string>>) {
+  private constructor(private readonly hosts: Readonly<Record<string, string>>, automation = false) {
+    if (automation) for (const hostId of this.hostIds()) this.backgroundHosts.add(hostId);
     this.timer = setInterval(() => {
       if (this.polling || this.disposed || Date.now() < this.retryAt) return;
       this.polling = true;
@@ -41,7 +43,7 @@ export class BrowserHeadlessConnectors implements HeadlessConnectorPort {
     if (!response.headers.get("content-type")?.includes("application/json")) return new BrowserHeadlessConnectors({});
     const value = await response.json();
     if (value.protocolVersion !== 1 || !value.hosts || typeof value.hosts !== "object" || Array.isArray(value.hosts)) throw new Error("Invalid connector owner");
-    return new BrowserHeadlessConnectors(value.hosts);
+    return new BrowserHeadlessConnectors(value.hosts, value.automation === true);
   }
   hostIds() { return Object.keys(this.hosts); }
   owns(hostId: string) { return Object.hasOwn(this.hosts, hostId); }
@@ -50,7 +52,9 @@ export class BrowserHeadlessConnectors implements HeadlessConnectorPort {
   private needsBackgroundSync(hostId: string) { return this.backgroundHosts.has(hostId); }
   private commit(hostId: string, state: HeadlessConnectorState) {
     const previous = this.states.get(hostId);
-    if (state.approvals.length || state.selections.length || state.connections.some(c => !["disconnected", "failed"].includes(c.phase))) this.backgroundHosts.add(hostId);
+    if (state.approvals.length || state.selections.length ||
+      state.instances.some(row => row.id === AUTOMATION_CONNECTOR_ID && row.enabled) ||
+      state.connections.some(c => !["disconnected", "failed"].includes(c.phase))) this.backgroundHosts.add(hostId);
     else this.backgroundHosts.delete(hostId);
     const configuration = (s: HeadlessConnectorState) => JSON.stringify([s.supportedDefinitions, s.instances]);
     this.states.set(hostId, state);

@@ -1,4 +1,7 @@
 {
+  "automation.connector.name": "ระบบอัตโนมัติ OpenCraft",
+  "automation.connector.description": "ตั้งเวลาและจัดการงาน OpenCraft จากการสนทนา",
+  "automation.connector.builtIn": "ในตัว",
   "automation.title": "ระบบอัตโนมัติ",
   "automation.create": "สร้างระบบอัตโนมัติ",
   "automation.edit": "แก้ไขระบบอัตโนมัติ",

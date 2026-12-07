@@ -944,3 +944,240 @@ test('a recovered new conversation receives the first input once, even if enqueu
   assert.deepEqual(allocations, [ref.serverId]);
   assert.deepEqual(await runs(), [completed]);
 });
+
+test('the automation connector schedules fresh conversations under the approving Human and source space', async t => {
+  const { Collaboration } = await import('../../packages/access-control/src/collaboration');
+  const { ThreadOrchestrationBroker } = await import('../../packages/access-control/src/thread-orchestration-broker');
+  const { conversationCreationReceiptMethods } = await import('../../packages/storage-node/src/server/conversation-creation-receipts');
+  const { createProjectAutomations } = await import('../../apps/headless-server/src/project-automations.mjs');
+  const { checkAutomationSmoke } = await import('../../packages/session-capabilities/src/automation-smoke');
+  const { createAutomationCapability } = await import('../../packages/session-capabilities/src/automation');
+  const { HeadlessConnectors } = await import('../../packages/connector-host/src/headless');
+  const { ActorAccess } = await import('../../packages/access-control/src/actor-access');
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+  const { SessionCapabilities } = await import('../../packages/session-capabilities/src/index');
+  const { SessionCapabilityMcp } = await import('../../packages/session-capabilities/src/mcp');
+  const { randomBytes } = await import('node:crypto');
+  const root = await mkdtemp(join(tmpdir(), 'oc-execution-schedules-'));
+  const owner = await openServerDatabase(root), actors = new ActorStore(owner);
+  const human = (subject: string) => actors.resolveHuman({
+    provider: 'local', subject, displayName: subject, expiresAt: Date.now() + 3_600_000,
+  })!;
+  const author = human('author'), other = human('other');
+  const worker = new OrchestrationRuntimeWorker(join(root, 'opencraft-server.sqlite'));
+  await worker.start();
+  const serverId = 'server';
+  const sourceSpaces = new Map([['author-thread', 'author-space'], ['other-thread', 'other-space']]);
+  const allocated: string[] = [];
+  const delivered: { threadId: string; id: string; text: string }[] = [];
+  const receipt = (id: string) => {
+    const targetTurnId = `turn-${id}`;
+    return { id, state: 'delivered', targetTurnId,
+      completion: { version: 1 as const, turnId: targetTurnId, status: 'completed' as const, text: 'done' } };
+  };
+  const creation = conversationCreationReceiptMethods(owner.database) as unknown as ConstructorParameters<typeof Collaboration>[7];
+  const collaboration = new Collaboration(owner, actors, {
+    serverId, hostId: 'host',
+    directory: () => ({ instanceId: 'test', servers: [{ serverId, label: 'Codex', engine: 'codex', connectionState: 'ready',
+      capabilities: { metadata: true, read: true, boundedRead: true, queue: true, steer: true, create: true } }] }),
+    async prepareScheduledCreation(target) {
+      assert.equal(target.initialPermissionMode, 'read-only');
+      return { cwd: root, permissions: ':read-only' };
+    },
+    async allocateScheduledConversation(serverId, settings, context, authorize) {
+      assert.equal(settings.permissions, ':read-only');
+      assert.equal(context.actorContext?.actorId, author.actorId);
+      await authorize();
+      const threadId = 'new-' + (allocated.length + 1);
+      allocated.push(threadId);
+      return { serverId, threadId };
+    },
+    async validate() {},
+    async add(binding, id, text) {
+      assert.equal(sourceSpaces.get(binding.threadId), 'author-space');
+      delivered.push({ threadId: binding.threadId, id, text });
+      return receipt(id);
+    },
+    async receipt(_binding, id) { return delivered.some(value => value.id === id) ? receipt(id) : null; },
+    async steer() { assert.fail('A new conversation must queue its first input'); },
+    async cancel() { return true; },
+  }, Date.now, () => true, worker, (_actor, ref) => sourceSpaces.has(ref.threadId), creation);
+  const broker = new ThreadOrchestrationBroker(collaboration,
+    {} as ConstructorParameters<typeof ThreadOrchestrationBroker>[1], Date.now, worker);
+  broker.scheduledSpaces = {
+    source: (_context, { threadId }) => sourceSpaces.get(threadId),
+    allows: (context, spaceId) => context.actorId === author.actorId ? spaceId === 'author-space' : spaceId === 'other-space',
+    async assign(context, { threadId }, spaceId) {
+      assert.equal(context.actorId, author.actorId);
+      sourceSpaces.set(threadId, spaceId);
+    },
+  };
+  const scheduler = createProjectAutomations(worker, broker, collaboration, undefined);
+  const capabilities = new SessionCapabilities();
+  const connectors = new HeadlessConnectors(join(root, 'connectors'),
+    new ActorAccess(actors, { authenticateHuman: () => null, administrator: () => false }), { host: serverId }, capabilities);
+  connectors.attachAutomation();
+  const live = new Map<string, string>();
+  capabilities.resolveContext(async session => {
+    if (!session.execution) return undefined;
+    const { context, directHuman } = await collaboration.executionContext(session.threadId, session.execution);
+    return { host: { id: 'host', engine: 'codex' }, ...(directHuman ? {
+      actor: { id: context.actorId, generation: context.generation, bindings: [] },
+    } : {}) };
+  });
+  const source = async (session: import('@opencraft/session-capabilities').CapabilitySession) => {
+    const { context, directHuman, turnId } = await collaboration.executionContext(session.threadId, session.execution!);
+    if (!directHuman || session.context?.actor?.id !== context.actorId ||
+        !turnId || turnId !== live.get(session.threadId)) throw Error('Automation source ended');
+    return context;
+  };
+  capabilities.register(createAutomationCapability({
+    enabled: s => connectors.automationEnabled(s.context?.actor?.id),
+    destination: async () => ({ serverId, cwd: root }),
+    approve: async (s, tool, request, signal) => connectors.approveAutomation(await source(s), s,
+      { tool: tool.name, description: tool.description, arguments: request.arguments }, signal),
+    execute: async (s, request, signal) => {
+      await source(s);
+      return broker.conversationAutomation(s, request, () => signal.throwIfAborted());
+    },
+  }));
+  const mcp = new SessionCapabilityMcp(capabilities, randomBytes(32));
+  const clients: InstanceType<typeof Client>[] = [];
+  t.after(async () => {
+    await Promise.all(clients.map(client => client.close()));
+    await mcp.close(); await connectors.close(); await scheduler.close(); await collaboration.close();
+    await worker.close(); actors.close(); await owner.close(); await rm(root, { recursive: true, force: true });
+  });
+  await mcp.listen();
+  await scheduler.start();
+  const open = async (context: typeof author, threadId: string, suffix: string, automated = false) => {
+    const execution = { inputId: 'input-' + suffix, turnId: 'turn-' + suffix, executionId: 'execution-' + suffix };
+    collaboration.authorizeExecution(context, threadId, execution.inputId, [], serverId, automated);
+    collaboration.executionStarted(threadId, execution.inputId, execution.turnId);
+    live.set(threadId, execution.turnId);
+    const reservation = mcp.prepareExecution({ memoryOnly: true });
+    reservation.bind({ serverId, threadId, execution });
+    const config = reservation.configuration as { url: string; http_headers: Record<string, string> };
+    const transport = new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { headers: config.http_headers } });
+    const client = new Client({ name: 'synthetic-automation-test', version: '1' });
+    clients.push(client); await client.connect(transport);
+    const call = async (tool: string, args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name: 'automation_' + tool, arguments: args });
+      const [item] = result.content as { type: string; text: string }[];
+      assert.equal(item?.type, 'text');
+      return { isError: !!result.isError, value: result.isError && !item.text.startsWith('{') ? null : JSON.parse(item.text) };
+    };
+    return { config, transport, reservation, client, call, session: { serverId, threadId, execution } };
+  };
+  const daily = { prompt: 'Read the changes', schedule: { cron: '0 9 * * *', timezone: 'Asia/Shanghai' }, key: 'daily' };
+  const main = await open(author, 'author-thread', 'first');
+  const secondary = await open(other, 'other-thread', 'other');
+  assert.equal((await main.client.listTools()).tools.length, 10);
+  const shell = { launcher: false, connection: false, pathEntry: false };
+  const smoke = await checkAutomationSmoke([main, secondary].map(turn => ({
+    session: turn.session, configuration: turn.config, shell,
+  })), async () => true);
+  assert.deepEqual(smoke, {
+    version: 1, crossedTransportStatus: [403, 403],
+    turns: [main, secondary].map(({ session }) => ({
+      threadId: session.threadId, inputId: session.execution.inputId, authority: 'execution-binding', list: true, shell,
+    })),
+  });
+  assert.deepEqual((await secondary.call('list')).value.items, []);
+  assert.equal((await main.call('list', { threadId: 'other-thread' })).isError, true);
+
+  const state = (actor = author) => connectors.dispatch(actor, 'host', 'state', {}) as Promise<{
+    approvals: { id: string; argumentsPreview: string }[];
+  }>;
+  const approval = async (actor = author) => {
+    for (let i = 0; i < 100; i++) {
+      const pending = (await state(actor)).approvals[0];
+      if (pending) return pending;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.fail('No one-time connector approval');
+  };
+  const respond = (actor: typeof author, id: string, allow: boolean) =>
+    connectors.dispatch(actor, 'host', 'approval', { id, allow });
+  const denied = main.call('create_new', daily);
+  const deniedApproval = await approval();
+  assert.match(deniedApproval.argumentsPreview, /Asia\/Shanghai/u);
+  assert.deepEqual((await main.call('list')).value.items, []);
+  await assert.rejects(respond(other, deniedApproval.id, true));
+  await respond(author, deniedApproval.id, false);
+  assert.deepEqual(await denied, { isError: true, value: { error: 'automation_approval_denied' } });
+
+  async function write(session: typeof main, tool: string, args: Record<string, unknown>, actor = author) {
+    const request = session.call(tool, args);
+    await respond(actor, (await approval(actor)).id, true);
+    return request;
+  }
+  const task = (await write(main, 'create_new', daily)).value as Automation;
+  assert.equal(task.creatorActorId, author.actorId);
+  assert.equal(task.spaceId, 'author-space');
+  assert.equal((await main.call('show', { id: task.id })).value.grantId, task.grantId);
+  assert.deepEqual((await secondary.call('list')).value.items, []);
+  assert.equal((await secondary.call('show', { id: task.id })).value.error, 'automation_unavailable');
+  assert.equal((await write(secondary, 'delete', { id: task.id, key: 'other-delete' }, other)).value.error, 'automation_unavailable');
+  const generated = await open(author, 'author-thread', 'system', true);
+  assert.equal((await generated.call('create_new', daily)).isError, true);
+  assert.deepEqual((await state()).approvals, []);
+  main.reservation.cancel();
+  await assert.rejects(main.client.listTools());
+
+  const later = await open(author, 'author-thread', 'later');
+  assert.equal((await write(later, 'create_new', daily)).value.id, task.id);
+  assert.equal((await write(later, 'pause', { id: task.id, key: 'pause' })).value.enabled, false);
+  assert.equal((await write(later, 'resume', { id: task.id, key: 'resume' })).value.enabled, true);
+  const { revision } = (await later.call('show', { id: task.id })).value;
+  const changed = (await write(later, 'edit', { id: task.id, revision, prompt: 'Summarize the changes', key: 'edit' })).value;
+  assert.equal(changed.id, task.id);
+  assert.notEqual(changed.grantId, task.grantId);
+  assert.equal((await write(later, 'run_now', { id: task.id, key: 'manual' })).isError, false);
+  const at = new Date(Date.now() + 2_000).toISOString();
+  const once = (await write(later, 'create_new', { prompt: 'Read at the due time', schedule: { at }, key: 'once' })).value;
+  const completed = async (id: string) => {
+    for (let attempt = 0; attempt < 150; attempt++) {
+      await scheduler.tick(); await collaboration.pump();
+      const { items } = (await later.call('runs', { id })).value;
+      if (items[0]?.state === 'completed') return items[0];
+      if (items[0] && ['failed', 'unknown'].includes(items[0].state)) assert.fail(JSON.stringify(items));
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.fail('The scheduled run did not complete');
+  };
+  // The employee CLI submits the same id-only command through collaboration.
+  // Manually running an at-task must not consume its scheduled occurrence.
+  await collaboration.command(author, { action: 'automation', command: 'run', arguments: { id: once.id },
+    idempotencyKey: 'employee-run-now' });
+  const first = await completed(task.id), manualOnce = await completed(once.id);
+  assert.match(manualOnce.occurrenceId, /^manual-/u);
+  assert.equal((await later.call('show', { id: once.id })).value.enabled, true);
+  let second;
+  for (let i = 0; i < 150; i++) {
+    await scheduler.tick(); await collaboration.pump();
+    const { items } = (await later.call('runs', { id: once.id })).value;
+    second = items.find((run: AutomationRun) => run.occurrenceId === 'utc-' + Date.parse(at) && run.state === 'completed');
+    if (second) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.ok(second, 'at occurrence still completes after employee run-now');
+  assert.match(first.occurrenceId, /^manual-/u);
+  assert.equal(second.occurrenceId, 'utc-' + Date.parse(at));
+  assert.notEqual(first.result.threadId, second.result.threadId);
+  assert.equal(first.result.targetTurnId, receipt(first.result.requestId).targetTurnId);
+  assert.equal(second.result.targetTurnId, receipt(second.result.requestId).targetTurnId);
+  assert.deepEqual(delivered.map(row => row.text.split('\n').at(-1)), ['Summarize the changes', 'Read at the due time', 'Read at the due time']);
+  assert.equal((await write(later, 'delete', { id: task.id, key: 'delete' })).isError, false);
+  assert.deepEqual((await later.call('list')).value.items.map((value: Automation) => value.id), [once.id]);
+
+  const awaiting = later.call('pause', { id: once.id, key: 'disabled' });
+  await approval();
+  await connectors.dispatch(author, 'host', 'connectors/managed/setEnabled', {
+    id: 'opencraft.automation', enabled: false, revision: 0,
+  });
+  assert.equal((await awaiting).isError, true);
+  assert.equal((await later.client.listTools()).tools.length, 0);
+  assert.equal((await secondary.client.listTools()).tools.length, 10);
+});
