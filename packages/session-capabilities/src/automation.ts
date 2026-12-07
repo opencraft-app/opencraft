@@ -54,7 +54,7 @@ export const AUTOMATION_SESSION_TOOLS = [
       schedule: scheduleSchema,
       cwd: string,
       projectId: string,
-      initialPermissionMode: { enum: ["read-only", "accept-edits", "full"] },
+      initialPermissionMode: { ...string, enum: ["read-only", "accept-edits", "full"] },
       ...key,
     },
     ["prompt", "schedule", "key"],
