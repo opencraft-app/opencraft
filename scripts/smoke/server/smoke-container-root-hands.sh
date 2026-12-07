@@ -7,7 +7,8 @@ security=(--security-opt "seccomp=$root/deploy/docker/seccomp/hands.json")
 if [[ ${OPENCRAFT_CONTAINER_SMOKE_NO_HANDS_APPARMOR:-} == 1 ]]; then
   security+=(--security-opt apparmor=unconfined)
 fi
-docker run --rm --interactive --network none --user 0:0 --cpus 4 --memory 8g --pids-limit 4096 --cap-drop ALL \
+# Match the Compose role's init: true so orphaned Codex launcher children are reaped.
+docker run --rm --init --interactive --network none --user 0:0 --cpus 4 --memory 8g --pids-limit 4096 --cap-drop ALL \
   --cap-add SYS_ADMIN --cap-add SETUID --cap-add SETGID --cap-add SYS_CHROOT \
   --cap-add DAC_OVERRIDE --cap-add CHOWN --cap-add FOWNER --cap-add KILL --cap-add SETFCAP \
   "${security[@]}" --mount "type=bind,src=$root/deploy/docker/seccomp/smoke.sh,dst=/sandbox-smoke.sh,readonly" \
@@ -112,5 +113,5 @@ proof=$(/bin/sh /sandbox-smoke.sh "$cwd")
 after=$(stat -c '%u:%g:%a' "$OPENCRAFT_WORKSPACE_DIR" "$OPENCRAFT_WORKSPACE_DIR/retained")
 [ "$after" = "$before" ]
 printf '%s\n' "$proof"
-grep -E '^Cap(Eff|Bnd):' /proc/1/status
+grep -E '^Cap(Eff|Bnd):' "/proc/$exec_owner/status"
 CONTAINER
