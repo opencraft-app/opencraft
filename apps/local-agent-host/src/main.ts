@@ -21,7 +21,7 @@ import {
 import { InteractionFault } from "@opencraft/app-host-server/interactions";
 import { nodeObserver } from "@opencraft/observability-contract/node";
 import { dshHostInputs } from "./dsh-host-inputs.js";
-import { fenceMaintenanceHostInputs } from "@opencraft/host-recovery";
+import { fenceMaintenanceHostInputs } from "@opencraft/host-recovery/maintenance-inputs";
 import { handleHostInput } from "./host-input-http.js";
 import type { DshExecutionOwner } from "./dsh-execution-authority.js";
 import { serializeHistoryReply } from "@opencraft/appserver-client";

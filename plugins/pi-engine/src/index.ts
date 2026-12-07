@@ -6,7 +6,8 @@ import type {ExecutionGitPort} from '@opencraft/execution-environment/execution-
 import type { ExecutionEnvironmentRuntime } from '@opencraft/execution-environment';
 import { createPiTranscriptCache, readPiSnapshot } from "./read-history.js";
 import { nodeObserver } from "@opencraft/observability-contract/node";
-import { fenceMaintenanceHostInputs, InterruptedTurnRecovery, isMaintenanceTurnReserved } from "@opencraft/host-recovery";
+import { InterruptedTurnRecovery, isMaintenanceTurnReserved } from "@opencraft/host-recovery";
+import { fenceMaintenanceHostInputs } from "@opencraft/host-recovery/maintenance-inputs";
 import { TURN_RECOVERY_EXTENSION, SHARED_INTERACTIONS_READ } from "@opencraft/appserver-protocol";
 import type { SessionCapabilityPort } from "@opencraft/session-capabilities";
 import type { HostInputPort } from "@opencraft/appserver-protocol/host-inputs";

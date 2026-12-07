@@ -15,7 +15,7 @@ import { dshHostInputs } from '../../apps/local-agent-host/src/dsh-host-inputs.j
 import { handleHostInput } from '../../apps/local-agent-host/src/host-input-http.js';
 import { attachDshHost } from '../../apps/headless-server/src/server-deployment/dsh-host-client.mjs';
 import { assembleWorkspaceHost } from '../../apps/headless-server/src/assembly/workspace-host.mjs';
-import { fenceMaintenanceHostInputs } from '@opencraft/host-recovery';
+import { fenceMaintenanceHostInputs } from '@opencraft/host-recovery/maintenance-inputs';
 import { openPlatformMaintenance, platformMaintenanceHost } from '../../apps/headless-server/src/platform-maintenance-routing.mjs';
 import type { HostInputReceipt } from '@opencraft/appserver-protocol/host-inputs';
 

@@ -5,7 +5,6 @@ import type { ScopedSqlDatabase } from "@opencraft/sql";
 import { openManagedDatabase, createSchemaValidator, nodeSqlDatabase, type DatabaseOutcome } from "@opencraft/sqlite-node";
 import type { TurnRecoveryNotice } from "@opencraft/appserver-protocol";
 import { boundedWakeTimer, timeoutWakeClock, type OwnerWakeTimer, type OwnerWakeTimerFactory } from "@opencraft/workspace-host";
-export { fenceMaintenanceHostInputs } from "./maintenance-inputs.js";
 
 const schema = `CREATE TABLE interrupted_turns (thread_id TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;`;
 /** Published chain (`host-recovery`); the SQL text is checksummed and must never change. */
