@@ -164,7 +164,9 @@ export class HeadlessConnectors {
       return value;
     }
     if (method === "connect") {
-      const id = text(input.id), key = JSON.stringify([context.actorId, hostId, id]), operation = Symbol();
+      const id = text(input.id);
+      if (id === automationId) throw new ConnectorError("unavailable");
+      const key = JSON.stringify([context.actorId, hostId, id]), operation = Symbol();
       this.operations.set(key, operation);
       const row = owner.physical.list().instances.find(row => row.id === id);
       if (!row) throw new ConnectorError("unavailable");

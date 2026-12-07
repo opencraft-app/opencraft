@@ -988,6 +988,7 @@ test('the automation connector schedules fresh conversations under the approving
     },
     async allocateScheduledConversation(serverId, settings, context, authorize) {
       assert.equal(settings.permissions, ':read-only');
+      assert.equal(settings.collaborationSpaceId, 'author-space');
       assert.equal(context.actorContext?.actorId, author.actorId);
       await authorize();
       const threadId = 'new-' + (allocated.length + 1);
@@ -1185,6 +1186,7 @@ test('the automation connector schedules fresh conversations under the approving
     id: 'opencraft.automation', enabled: false, revision: 0,
   });
   assert.equal((await awaiting).isError, true);
+  await assert.rejects(connectors.dispatch(author, 'host', 'connect', { id: 'opencraft.automation' }));
   assert.equal((await later.client.listTools()).tools.length, 0);
   assert.equal((await secondary.client.listTools()).tools.length, 10);
 });

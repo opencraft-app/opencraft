@@ -391,6 +391,9 @@ export class ThreadOrchestrationBroker {
     };
     const ref = await this.collaboration.allocateScheduledConversation(context, grant.serverId, run.key, {
       ...settings, ...(grant.projectId ? { projectId: grant.projectId } : {}),
+      // Select the authorized space in the normal creation envelope, before
+      // the Space owner durably publishes the new Thread.
+      ...(grant.spaceId === undefined ? {} : { collaborationSpaceId: grant.spaceId }),
       ...(effort ? { config: { model_reasoning_effort: effort } } : {}),
     }, authorize);
     if (!ref) return { state: 'unknown', result: { serverId: grant.serverId, reason: 'creation_outcome_unknown' } };
