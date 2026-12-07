@@ -685,7 +685,8 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       observeOwnProcess,
       createExecutionRecovery,
     }) {
-      if (createThreadMetadata && agent)
+      if (!agent) return { agentIdentity: undefined, executionStore: undefined, resolveExecutionNative: async () => null };
+      if (createThreadMetadata)
         agentIdentity = createIdentityOverlay({
           resolveTarget: async () =>
             agent.resolveWebsocketUrl ? await agent.resolveWebsocketUrl() : agent.websocketUrl,
@@ -699,7 +700,6 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       // The owner reports the execution's process identity over its endpoint (workspace-host-split
       // §3.4); only the in-process Pi engine is observed here, inside the Gateway itself.
       const resolveExecutionNative = async (threadId) => {
-        if (!agent) return null;
         try {
           if (agent.getExecutionIdentity) {
             const { pid, incarnation } = await agent.getExecutionIdentity(threadId);
@@ -712,7 +712,6 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
         }
       };
       executionObservation.bind({ store: executionStore, resolveNative: resolveExecutionNative });
-      if (!agent) return { agentIdentity, executionStore, resolveExecutionNative };
       const recovery = executionRecovery.bind(
         await createExecutionRecovery(async () =>
           agent.resolveWebsocketUrl ? agent.resolveWebsocketUrl() : agent.websocketUrl,

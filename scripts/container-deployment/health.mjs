@@ -72,8 +72,10 @@ export async function checkBrain(environment = process.env) {
     checkAgent(environment, ['brain']),
     // The AppServer owner in this container (the account Core is the proxy service's health).
     coreHealth(paths.appServerEndpoint, appServerControlTokenFile(paths)),
-    readEngineHostIdentity(paths.engineDescriptor),
-    readDshHostIdentity(paths.dshDescriptor),
+    ...(environment.OPENCRAFT_BRAIN_CODEX_ONLY === '1' ? [] : [
+      readEngineHostIdentity(paths.engineDescriptor),
+      readDshHostIdentity(paths.dshDescriptor),
+    ]),
   ]);
 }
 

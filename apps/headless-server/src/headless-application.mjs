@@ -27,6 +27,8 @@ import { codexAdmissionPaused,createServerCodexBridge,openCodexRollbackHistory,r
 import { loadReleaseSmokeModelScope } from "@opencraft/account-pool-host/release-smoke-model";
 import { createReleaseSmokeRouting } from "./release-smoke-routing.ts";
 import { CodexHostServices, codexAccountsService, codexModelsService, codexPinsService, codexTasksService } from '@opencraft/opencraft-daemon/codex-host-services';
+import { createPlatformHostTransport } from './platform-host-transport.mjs';
+import { openPlatformModelSettings } from '@opencraft/local-agent-host/platform-model-settings';
 import { CodexNativeReader } from '@opencraft/opencraft-daemon/codex-native-reader';
 import { startCodexEngineHost } from '@opencraft/opencraft-daemon/codex-bridge-stack';
 import { createServerCodexBridgeHost, resolveCodexPermissions } from '@opencraft/opencraft-daemon/codex-bridge-host';
@@ -843,8 +845,18 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       transports: {
         channels: () => new ImChannelsAppServer(() => actorCollaboration),
         server: () => {
-          if (!agent) throw new Error("Legacy execution engines are disabled");
           const machine = new MachineIdentityTransport(machineIdentity,'OpenCraft',async () => {
+            if (!agent) {
+              const models = join(dataDirectory, 'models');
+              const settings = await openPlatformModelSettings(models);
+              const platform = new CodexHostServices(createPlatformHostTransport(settings), clients => [
+                codexTasksService(join(dataDirectory, 'agent', 'tasks.sqlite'), clients),
+              ]);
+              return new ModelCapabilityTransport(new ImageModelTransport(platform,
+                new ImageGenerationConfiguration(fileStateDocumentStore(models), new ModelCredentialRepository(fileSecretStore(models)))),
+                { read: () => new ModelConfigurationRepository(fileStateDocumentStore(models)).read(),
+                  credential: async ref => (await new ModelCredentialRepository(fileSecretStore(models)).resolve(ref)) ?? process.env[ref] });
+            }
             const engine = new WebSocketTransport({
               url: agent.resolveWebsocketUrl ? await agent.resolveWebsocketUrl() : agent.websocketUrl,
               createSocket: url => new WebSocket(url),

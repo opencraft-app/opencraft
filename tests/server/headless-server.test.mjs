@@ -15,6 +15,9 @@ import { parseHeadlessArguments, startHeadlessServer } from "../../apps/headless
 import { applyExecutionProfile } from "../../scripts/server-deployment/headless-gateway-application.mjs";
 import { assertHeadlessBuildHost, buildHeadlessBundle, buildHumanAccountBundle, headlessWebHostDefinitions } from "../../scripts/packaging/package-headless-linux.mjs";
 import { createWorkbenchWebServer } from "../../apps/headless-server/src/serve-workbench-web.mjs";
+import { ThreadIdentityDatabase } from '@opencraft/opencraft-daemon/thread-identity-database';
+import { ExecutionLeaseStore } from '@opencraft/opencraft-daemon/execution-lease-store';
+import { TasksService } from '@opencraft/plugin-tasks/server';
 import { ownedCleanup } from '../support/owned-cleanup.mjs';
 
 async function writeHeadlessVersion(webRoot) {
@@ -80,13 +83,68 @@ test("Codex-only headless Gateway does not open a legacy AppServer", async () =>
   await writeHeadlessVersion(webRoot);
   let server;
   try {
-    server = await startHeadlessServer({
-      root, webRoot, dataDirectory: join(root, 'data'), port: 0, engines: [], defaultEngine: 'codex',
-      startAgentHost: async () => assert.fail('the disabled DSH owner must not start'),
-    });
+    const legacy = new ThreadIdentityDatabase(join(root, 'data', 'thread-identities', 'opencraft-server'));
+    const lease = new ExecutionLeaseStore(legacy.database);
+    lease.capture('legacy-thread', 'input', { ownership: 'unowned' });
+    lease.begin('legacy-thread', 'input', 'legacy-owner');
+    lease.started('legacy-thread', 'turn', 'input', 'legacy-owner');
+    const state = () => legacy.database.prepare('SELECT state FROM execution_leases WHERE thread_id=?').get('legacy-thread').state;
+    assert.equal(state(), 'active');
+    const legacyTasks = new TasksService(join(root, 'data', 'agent', 'tasks.sqlite'), () => {});
+    try {
+      legacyTasks.handle('opencraft/tasks/create', { id: 'existing', title: 'Existing task', description: '', status: 'todo', projectId: null, projectServerId: null });
+    } finally { legacyTasks.close(); }
+    try {
+      server = await startHeadlessServer({
+        root, webRoot, dataDirectory: join(root, 'data'), port: 0, engines: [], defaultEngine: 'codex',
+        startAgentHost: async () => assert.fail('the disabled DSH owner must not start'),
+      });
+      assert.equal(state(), 'active', 'running without legacy engines may not suspend their existing execution leases');
+    } finally { legacy.close(); }
     const health = await fetch(`${server.url}/__opencraft_health`);
     assert.equal((await health.json()).appServerConfigured, false);
     assert.equal((await fetch(server.url)).status, 200);
+    const socket = new WebSocket(server.url.replace(/^http/u, 'ws') + '/apphost', { origin: server.url });
+    try {
+      await once(socket, 'open');
+      const received = [];
+      socket.on('message', frame => received.push(JSON.parse(frame)));
+      const waitFor = async match => {
+        for (let attempt = 0; attempt < 200; attempt++) {
+          const message = received.find(match);
+          if (message) return message;
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        assert.fail(`Expected platform reply, got ${JSON.stringify(received)}`);
+      };
+      const send = message => socket.send(JSON.stringify(message));
+      send({ type: 'hello', protocolVersion: 2, rendererId: 'platform-smoke' });
+      await waitFor(row => row.type === 'ready');
+      const hostId = 'opencraft-server', leaseId = 'platform';
+      send({ type: 'host/connect', requestId: 'connect', hostId, leaseId });
+      const connected = await waitFor(row => row.type === 'response' && row.requestId === 'connect');
+      assert.equal(connected.ok, true);
+      let sequence = 0;
+      const rpc = async (method, params = {}) => {
+        const id = `platform-${++sequence}`;
+        send({ type: 'host/send', requestId: id, hostId, leaseId, generation: connected.result.generation,
+          frame: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
+        return JSON.parse((await waitFor(row => row.type === 'host/frame' && JSON.parse(row.frame).id === id)).frame);
+      };
+      const initialized = (await rpc('initialize')).result;
+      assert.equal(initialized.capabilities.extensions['opencraft/token-usage'].query, true);
+      assert.equal(initialized.capabilities.extensions['opencraft/execution-engines'], undefined);
+      assert.deepEqual((await rpc('opencraft/tasks/list')).result.tasks.map(task => task.id), ['existing']);
+      const title = 'Retain platform tasks';
+      assert.ok((await rpc('opencraft/tasks/create', { id: 'task-1', title, description: '', status: 'todo', projectId: null, projectServerId: null })).result);
+      assert.deepEqual(new Set((await rpc('opencraft/tasks/list')).result.tasks.map(task => task.title)), new Set(['Existing task', title]));
+      assert.equal((await rpc('runtime/status/read')).result.engineId, 'codex');
+      assert.ok((await rpc('runtime/settings/describe')).result.namespaces.length);
+      assert.ok(Array.isArray((await rpc('runtime/providers/list')).result.providers));
+      assert.ok(Array.isArray((await rpc('runtime/models/list')).result.groups));
+      assert.equal((await rpc('opencraft/token-usage/query')).error.code, 401, 'usage still checks the signed-in Actor');
+      assert.equal((await rpc('thread/start')).error.code, -32601);
+    } finally { socket.terminate(); }
   } finally {
     await server?.close();
     await rm(root, { recursive: true, force: true });

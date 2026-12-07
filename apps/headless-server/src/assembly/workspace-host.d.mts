@@ -280,7 +280,7 @@ export interface WorkspaceHostAssembly {
     >;
   }): Promise<{
     agentIdentity: (WorkspaceHostClosable & { readonly executions: WorkspaceHostExecutionStore }) | undefined;
-    executionStore: WorkspaceHostExecutionStore;
+    executionStore: WorkspaceHostExecutionStore | undefined;
     resolveExecutionNative(threadId: string): Promise<WorkspaceHostNativeExecution | null>;
   }>;
   openUsageQueries<T extends WorkspaceHostClosable>(createUsageQueries: () => T): T;

@@ -19,6 +19,7 @@
     "./terminal-owner-link": "./src/terminal-owner-link.ts",
     "./engine-host": "./src/engine-host.ts",
     "./project-repository": "./src/project-repository.ts",
+    "./platform-model-settings": "./src/platform-model-settings.ts",
     "./model-capability-transport": "./src/model-capability-transport.ts",
     "./model-gateway-settings-transport": "./src/model-gateway-settings-transport.ts",
     "./image-model-transport": "./src/image-model-transport.ts",
