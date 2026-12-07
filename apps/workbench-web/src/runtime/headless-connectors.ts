@@ -1,5 +1,5 @@
 import { serverFetch } from "./server-context";
-import { AUTOMATION_CONNECTOR_ID } from "@opencraft/connector-core";
+import { AUTOMATION_CONNECTOR_ID } from "@opencraft/connector-core/built-in-ids";
 import { isStandalonePortalDeployment } from "./web-deployment-config";
 import { ConnectorApprovalQueue, type ConnectorApprovalPresentation, type ConnectorApproval, type ConnectorManagementClient, type HeadlessConnectorPort, type HeadlessConnectorState } from "@opencraft/workbench-runtime";
 

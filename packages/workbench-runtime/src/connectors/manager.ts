@@ -1,4 +1,4 @@
-import { AUTOMATION_CONNECTOR_ID } from "@opencraft/connector-core";
+import { AUTOMATION_CONNECTOR_ID } from "@opencraft/connector-core/built-in-ids";
 import type { ConversationScopeId } from '../conversation-binding';
 import type { HeadlessConnectorPort } from "./headless-port";
 import type { AppServerClient } from "@opencraft/appserver-client";
