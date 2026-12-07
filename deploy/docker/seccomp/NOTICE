@@ -1,0 +1,10 @@
+hands.json is derived from the Moby v27.3.1 default seccomp profile:
+https://github.com/moby/moby/blob/v27.3.1/profiles/seccomp/default.json
+
+Docker
+Copyright 2012-2017 Docker, Inc.
+This product includes software developed at Docker, Inc. (https://www.docker.com).
+
+OpenCraft changes: allow pivot_root for the Hands container only, so the
+Codex Linux sandbox can set up its own filesystem namespace. No other
+rules, architectures or default actions have changed.

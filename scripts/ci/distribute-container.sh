@@ -19,5 +19,5 @@ docker image rm "$candidate" opencraft:local
 docker pull "$candidate" || { echo '::error::Pulling the pushed image back from GHCR failed.'; exit 1; }
 test "$(docker image inspect "$candidate" --format '{{.Id}}')" = "$expected"
 digest=$(docker image inspect "$candidate" --format '{{index .RepoDigests 0}}')
-OPENCRAFT_IMAGE="$digest" node scripts/smoke/server/smoke-container.mjs
+OPENCRAFT_IMAGE="$digest" bash scripts/ci/smoke-container.sh
 printf '### %s verified\nSource: `%s`\nImage: `%s`\n' "$ARCH" "$GITHUB_SHA" "$digest" >> "$GITHUB_STEP_SUMMARY"

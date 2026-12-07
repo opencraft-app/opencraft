@@ -601,3 +601,27 @@ test('the local GitHub builder is portable, locked, revision-pinned and advances
   assert.match(timer, /AccuracySec=1s/u);
   assert.match(timer, /Persistent=true/u);
 });
+
+test('only Hands opts into the confined profile, with a site path override', async t => {
+  if (!composeAvailable()) return t.skip('Docker Compose CLI is unavailable');
+  const render = extra => JSON.parse(compose(['--env-file', '/dev/null', '-f', 'deploy/docker/compose.yaml',
+    'config', '--format', 'json'], {
+    cwd: new URL('../..', import.meta.url), encoding: 'utf8',
+    env: { ...process.env, OPENCRAFT_UID: '1000', OPENCRAFT_GID: '1000',
+      OPENCRAFT_HOST_DATA_DIR: '/srv/state', OPENCRAFT_DATA_DIR: '/var/lib/opencraft',
+      OPENCRAFT_WORKSPACE_DIR: '/workspace', OPENCRAFT_HOST_WORKSPACE_DIR: '/srv/workspace',
+      OPENCRAFT_PLATFORM: 'linux/amd64', OPENCRAFT_HANDS_SECCOMP_PROFILE: '', ...extra },
+  })).services;
+  const normal = render({});
+  assert.deepEqual(normal.hands.security_opt, ['seccomp=./seccomp/hands.json']);
+  assert.notEqual(normal.hands.privileged, true);
+  for (const role of ['gateway', 'brain', 'proxy']) assert.equal(normal[role].security_opt, undefined);
+  const site = render({ OPENCRAFT_HANDS_SECCOMP_PROFILE: '/srv/release/hands.json' });
+  assert.deepEqual(site.hands.security_opt, ['seccomp=/srv/release/hands.json']);
+  const profile = JSON.parse(await readFile(new URL('../../deploy/docker/seccomp/hands.json', import.meta.url), 'utf8'));
+  assert.equal(profile.defaultAction, 'SCMP_ACT_ERRNO');
+  for (const arch of ['SCMP_ARCH_X86_64', 'SCMP_ARCH_AARCH64'])
+    assert.ok(profile.archMap.some(entry => entry.architecture === arch));
+  assert.deepEqual(profile.syscalls.filter(rule => rule.names.includes('pivot_root')),
+    [{ names: ['pivot_root'], action: 'SCMP_ACT_ALLOW' }]);
+});

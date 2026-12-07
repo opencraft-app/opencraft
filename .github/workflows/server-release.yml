@@ -66,7 +66,8 @@ jobs:
           kind: browser
       - name: Build the release image
         run: bash scripts/ci/build-container.sh amd64
-      - run: node scripts/smoke/server/smoke-container.mjs
+      - name: Smoke the four Compose roles and the Hands sandbox
+        run: bash scripts/ci/smoke-container.sh
       - name: Export the tested image
         run: |
           mkdir -p "$RUNNER_TEMP/server-image"
