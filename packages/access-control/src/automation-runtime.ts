@@ -20,7 +20,7 @@ export interface AutomationExecution {
   authorizeExisting?(serverId: string, target: ExistingConversationAutomationTarget, context: ActorContext,
     assertCurrent: () => void, legacyPermission?: string): Promise<AutomationGrantScope>;
   authorizeNew?(serverId: string, target: NewConversationAutomationTarget, context: ActorContext,
-    assertCurrent: () => void): Promise<AutomationGrantScope>;
+    assertCurrent: () => void, spaceId?: string): Promise<AutomationGrantScope>;
   authorizeScript?(target: ScriptAutomationTarget, context: ActorContext): Promise<AutomationGrantScope>;
   /** Validate project membership, effective permissions and current resource access. */
   validate(grant: AutomationGrant, context: ActorContext): Promise<string>;
@@ -89,26 +89,31 @@ export class ProjectAutomations {
       assertCurrent();
       if (previous) return previous;
       const value = await this.command(caller, 'show', { id: body.id }, undefined, assertCurrent) as Automation;
-      if (value.target.kind !== 'existing-conversation' || !value.serverId)
+      if ((value.target.kind !== 'existing-conversation' && value.target.kind !== 'new-conversation') || !value.serverId)
         throw new AutomationError('unsupported_capability', 409);
       if (value.revision !== body.revision) throw new AutomationError('automation_revision_conflict', 409);
-      let ref = { serverId: value.serverId, threadId: value.target.threadId };
-      if (body.reference !== undefined) {
-        try { ref = conversationRef(automationRecord(body.reference)); }
-        catch { throw new AutomationError('invalid_reference'); }
+      const prompt = body.prompt === undefined ? value.target.prompt : body.prompt;
+      if (value.target.kind === 'new-conversation') {
+        if (body.reference !== undefined || !this.execution.authorizeNew) throw new AutomationError('unsupported_capability', 409);
+        const { environment: _environment, ...target } = value.target;
+        scope = await this.execution.authorizeNew(value.serverId, parseNewConversationTarget({ ...target, prompt }),
+          caller.context, assertCurrent, value.spaceId);
+      } else {
+        let ref = { serverId: value.serverId, threadId: value.target.threadId };
+        if (body.reference !== undefined) {
+          try { ref = conversationRef(automationRecord(body.reference)); }
+          catch { throw new AutomationError('invalid_reference'); }
+        }
+        const target = parseExistingConversationTarget({ kind: value.target.kind, threadId: ref.threadId, prompt });
+        if (!this.execution.authorizeExisting) throw new AutomationError('unsupported_capability', 409);
+        scope = await this.execution.authorizeExisting(ref.serverId, target, caller.context, assertCurrent, value.legacy?.permissions ?? undefined);
       }
-      const target = parseExistingConversationTarget({
-        kind: value.target.kind,
-        threadId: ref.threadId,
-        prompt: body.prompt === undefined ? value.target.prompt : body.prompt,
-      });
-      if (!this.execution.authorizeExisting) throw new AutomationError('unsupported_capability', 409);
-      scope = await this.execution.authorizeExisting(ref.serverId, target, caller.context, assertCurrent, value.legacy?.permissions ?? undefined);
       priorGrantId = value.grantId;
     }
     if (command === 'create' && body.target !== undefined) {
-      if (caller.authorityId) throw new AutomationError('automation_human_authority_required', 403);
       const kind = automationRecord(body.target).kind;
+      if (caller.authorityId && (!caller.execution || kind !== 'new-conversation' && kind !== 'existing-conversation'))
+        throw new AutomationError('automation_human_authority_required', 403);
       const script = kind === 'script';
       automationFields(body, script ? ['target', 'schedule'] : ['serverId', 'target', 'schedule']);
       parseAutomationSchedule(body.schedule);
@@ -123,7 +128,7 @@ export class ProjectAutomations {
       if (target.kind === 'script' && this.execution.authorizeScript)
         scope = await this.execution.authorizeScript(target, caller.context);
       else if (serverId !== undefined && target.kind === 'new-conversation' && this.execution.authorizeNew)
-        scope = await this.execution.authorizeNew(serverId, target, caller.context, assertCurrent);
+        scope = await this.execution.authorizeNew(serverId, target, caller.context, assertCurrent, caller.execution?.spaceId);
       else if (serverId !== undefined && target.kind === 'existing-conversation' && this.execution.authorizeExisting)
         scope = await this.execution.authorizeExisting(serverId, target, caller.context, assertCurrent);
       else throw new AutomationError('unsupported_capability', 409);

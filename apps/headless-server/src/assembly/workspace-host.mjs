@@ -22,6 +22,7 @@ import { createLateBinding } from "./lifecycle.mjs";
 import { maintainHeadlessCodexHost, maintainIndependentEngineHost } from "../headless-host-readiness.mjs";
 import { CollaborationError } from "@opencraft/access-control/collaboration";
 import { waitForExecutionCliBinding } from "@opencraft/session-capabilities/execution-cli";
+import { scheduledTaskHelp } from "@opencraft/session-capabilities/thread-cli-instruction";
 import { createBridgeSessionMcp } from "@opencraft/opencraft-daemon/bridge-execution-admission";
 
 /**
@@ -583,6 +584,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
           return { success: true, contentItems: [{ type: "inputText", text: JSON.stringify(result) }] };
         },
       });
+      if (startCodexEngineHost && actorCollaboration.supportsScheduledCreation) capabilities.register(scheduledTaskHelp());
       await capabilityMcp.listen();
       connectedExecutionCli = await openExecutionCli({ endpoint: capabilityMcp.cliEndpoint, key: capabilityKey });
       if (startCodexEngineHost) {

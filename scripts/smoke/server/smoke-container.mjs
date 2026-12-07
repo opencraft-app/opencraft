@@ -79,6 +79,14 @@ try {
   const ready = () => waitFor(health, value => value.status === 200 && value.body.ok && value.body.hosts?.['local-codex']?.state === 'ready', `${services.length}-service readiness`);
   const first = await ready();
   await smokeCodexAppHost(origin, null, { legacyScheduleProbeOnly: true });
+  // The Gateway's Engine Host issues the execution launcher, but native
+  // Codex runs its shell in Hands. Check the configured launcher directory
+  // shares the actual execution mount, without starting a model in this test.
+  const { cli } = JSON.parse(await readFile(join(data, 'codex-bridge', 'engine-host.json'), 'utf8'));
+  assert.equal(cli.directory, join(data, 'execution', 'cli'));
+  const cliMarker = join(cli.directory, 'mount-smoke');
+  compose(['exec', '-T', 'gateway', 'sh', '-ec', 'mkdir -m 700 -p "$1"; printf mounted > "$2"', 'check', cli.directory, cliMarker]);
+  assert.equal(compose(['exec', '-T', 'hands', 'cat', cliMarker]), 'mounted');
   for (const store of ['agent', 'codex', 'pi']) {
     await assert.rejects(lstat(join(data, store, 'conversation-schedules.sqlite')), { code: 'ENOENT' });
   }

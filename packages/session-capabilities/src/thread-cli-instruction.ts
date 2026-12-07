@@ -1,3 +1,5 @@
+import type { SessionCapabilityProvider } from './index.js';
+
 /**
  * The execution-scoped thread CLI note is delivered through the native agent
  * prompt because ACP has no portable per-input system/developer channel. Native
@@ -10,9 +12,18 @@ export const THREAD_CLI_INSTRUCTION_CLOSE = "[/opencraft:thread-cli:v1]";
 
 const BODY_PREFIX = "OpenCraft execution-scoped thread CLI: '";
 const BODY_SUFFIX = "'. Use this exact executable in place of opencraft for thread commands. It is authorized only for this input and its initiating person. A conversation reference does not grant access. This launcher uses a loopback connection; if your Agent sandbox blocks it, request approval through its existing permission flow. Read referenced history with thread output; follow history.nextCursor with --cursor when needed.";
+const SCHEDULE_DISCOVERY = 'OpenCraft has its own scheduled tasks. Answer questions about reminders, daily/weekly work and scheduled runs using OpenCraft automation, not the underlying model service. Run opencraft automation --help using this execution’s private launcher ($OPENCRAFT_THREAD_CLI), then use it when the human asks to schedule work.';
+const SCHEDULE_GUIDE = [SCHEDULE_DISCOVERY,
+  'Example for a fresh conversation every morning at 9: "$OPENCRAFT_THREAD_CLI" automation create-new \'Summarize recent changes\' --cwd "$PWD" --cron \'0 9 * * *\' --timezone Asia/Shanghai --key daily-summary-unique',
+  'Use the user’s timezone if given, otherwise use Asia/Shanghai for a Chinese/Beijing schedule. For a single occurrence use --at with an explicit offset. Use create with the current reference from opencraft context to continue the same conversation.',
+  'The direct turn’s Human owns the grant. New runs use Codex in read-only mode and appear in the originating space. A scheduled turn cannot create or mutate schedules.',
+  'Use list and show to confirm the ID and revision. Use pause, resume, edit, delete, run-now and runs to manage it. Use a distinct key per change (for example from uuidgen); reuse the exact key and arguments if the outcome is uncertain. A run receipt is not a completed task.',
+  'If the private launcher is unavailable or refuses permission, report that result. Do not copy another connection file or switch to employee SSH credentials.',
+].join('\n');
+const DISCOVERY_SUFFIX = '\n' + SCHEDULE_GUIDE;
 
 export function executionCliInstructionBody(launcher: string): string {
-  return `${BODY_PREFIX}${launcher.replace(/'/gu, "'\\''")}${BODY_SUFFIX}`;
+  return `${BODY_PREFIX}${launcher.replace(/'/gu, "'\\''")}${BODY_SUFFIX}${DISCOVERY_SUFFIX}`;
 }
 
 export function executionCliInstructionText(launcher: string): string {
@@ -22,9 +33,27 @@ export function executionCliInstructionText(launcher: string): string {
 /** True only for the complete generated body, including the exact fixed
  * instruction text. A launcher path is the only variable part. */
 function isInstructionBody(value: string): boolean {
+  if (value.endsWith(DISCOVERY_SUFFIX)) value = value.slice(0, -DISCOVERY_SUFFIX.length);
   if (!value.startsWith(BODY_PREFIX) || !value.endsWith(BODY_SUFFIX)) return false;
   const launcher = value.slice(BODY_PREFIX.length, value.length - BODY_SUFFIX.length);
   return launcher.length > 0 && launcher.startsWith("/") && !/[\x00-\x1f]/u.test(launcher);
+}
+
+/** Codex Bridge discovers this guide alongside the existing session tools.
+ * No credential is issued here and the tool cannot create a task. */
+export function scheduledTaskHelp(): SessionCapabilityProvider {
+  const name = 'opencraft_automation_help';
+  return {
+    id: 'opencraft.automation-help',
+    tools: () => [{ name, description: SCHEDULE_DISCOVERY, approval: 'preauthorized',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false } }],
+    async call(_session, tool, args) {
+      if (tool !== name || (args !== undefined && (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length)))
+        throw Error('invalid_automation_help_request');
+      return SCHEDULE_GUIDE;
+    },
+    formatResult: value => ({ success: true, contentItems: [{ type: 'inputText', text: String(value) }] }),
+  };
 }
 
 /**

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { chown, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { serveFetchHttpExchange } from '@opencraft/http-exchange/fetch';
 import { openServerDatabase, SERVER_MIGRATIONS } from '../../packages/storage-node/src/server/index';
 import { openManagedDatabase } from '../../packages/sqlite-node/src/index';
@@ -400,6 +400,30 @@ test('all automation CLI commands use the execution launcher, JSON, help, pagina
     if(mutation)assert.equal(requests.at(-1).idempotencyKey,'key-'+command);
   }
   assert.equal(requests.length,9);
+  const daily = ['automation','create-new',"Summarize today's changes",'--cwd','/workspace',
+    '--cron','0 9 * * *','--timezone','Asia/Shanghai','--key','daily'];
+  const result = await exec(launcher.launcher, daily);
+  assert.equal(JSON.parse(result.stdout).nextCursor, 'next-page');
+  assert.deepEqual(requests.at(-1), {
+    command: 'automation.create', idempotencyKey: 'daily',
+    arguments: { target: { kind: 'new-conversation', cwd: '/workspace', prompt: "Summarize today's changes" },
+      schedule: { kind: 'cron', expression: '0 9 * * *', timezone: 'Asia/Shanghai' } },
+  });
+  await assert.rejects(exec(launcher.launcher, [...daily, '--at', '2030-01-01T09:00:00+08:00']));
+  await exec(launcher.launcher, ['automation','edit','id','--revision','1','--cron','30 9 * * *',
+    '--timezone','Asia/Shanghai','--key','edit']);
+  assert.deepEqual(requests.at(-1), { command: 'automation.update', idempotencyKey: 'edit',
+    arguments: { id: 'id', revision: 1,
+      schedule: { kind: 'cron', expression: '30 9 * * *', timezone: 'Asia/Shanghai' } } });
+  await exec(launcher.launcher, ['automation','run-now','id','--key','manual']);
+  assert.deepEqual(requests.at(-1), { command: 'automation.run', idempotencyKey: 'manual', arguments: { id: 'id' } });
+  await t.test('a root Hands shell can use its adjacent Gateway-owned descriptor', { skip: process.getuid?.() !== 0 }, async () => {
+    await Promise.all([dirname(launcher.launcher), launcher.launcher, launcher.connectionFile].map(path => chown(path, 12345, 12345)));
+    const { stdout } = await exec(launcher.launcher, ['automation','list']);
+    assert.deepEqual(JSON.parse(stdout), { items: [], nextCursor: 'next-page' });
+    await chown(launcher.connectionFile, 12346, 12345);
+    await assert.rejects(exec(launcher.launcher, ['automation','list']));
+  });
 });
 
 test('Server assembly drives once through Broker and cron through input ledger with current project grant',async t=>{
@@ -943,4 +967,141 @@ test('a recovered new conversation receives the first input once, even if enqueu
   assert.deepEqual(inputs, [completed.result.requestId]);
   assert.deepEqual(allocations, [ref.serverId]);
   assert.deepEqual(await runs(), [completed]);
+});
+
+test('a direct Human execution schedules and manages fresh conversations without an employee connection', async t => {
+  const { Collaboration } = await import('../../packages/access-control/src/collaboration');
+  const { ThreadOrchestrationBroker } = await import('../../packages/access-control/src/thread-orchestration-broker');
+  const { conversationCreationReceiptMethods } = await import('../../packages/storage-node/src/server/conversation-creation-receipts');
+  const { createProjectAutomations } = await import('../../apps/headless-server/src/project-automations.mjs');
+  const { localExecutionCli } = await import('../../packages/session-capabilities/src/execution-cli');
+  const { SessionCapabilities } = await import('../../packages/session-capabilities/src/index');
+  const { SessionCapabilityMcp } = await import('../../packages/session-capabilities/src/mcp');
+  const { executionCliSourceToken } = await import('../../packages/session-capabilities/src/credentials');
+  const { randomBytes } = await import('node:crypto');
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const root = await mkdtemp(join(tmpdir(), 'oc-execution-schedules-'));
+  const owner = await openServerDatabase(root), actors = new ActorStore(owner);
+  const human = (subject: string) => actors.resolveHuman({
+    provider: 'local', subject, displayName: subject, expiresAt: Date.now() + 3_600_000,
+  })!;
+  const author = human('author'), other = human('other');
+  const worker = new OrchestrationRuntimeWorker(join(root, 'opencraft-server.sqlite'));
+  await worker.start();
+  const serverId = 'server';
+  const sourceSpaces = new Map([['author-thread', 'author-space'], ['other-thread', 'other-space']]);
+  const allocated: string[] = [];
+  const delivered: { threadId: string; id: string; text: string }[] = [];
+  const receipt = (id: string) => {
+    const targetTurnId = `turn-${id}`;
+    return { id, state: 'delivered', targetTurnId,
+      completion: { version: 1 as const, turnId: targetTurnId, status: 'completed' as const, text: 'done' } };
+  };
+  const creation = conversationCreationReceiptMethods(owner.database) as unknown as ConstructorParameters<typeof Collaboration>[7];
+  const collaboration = new Collaboration(owner, actors, {
+    serverId, hostId: 'host',
+    directory: () => ({ instanceId: 'test', servers: [{ serverId, label: 'Codex', engine: 'codex', connectionState: 'ready',
+      capabilities: { metadata: true, read: true, boundedRead: true, queue: true, steer: true, create: true } }] }),
+    async prepareScheduledCreation(target) {
+      assert.equal(target.initialPermissionMode, 'read-only');
+      return { cwd: root, permissions: ':read-only' };
+    },
+    async allocateScheduledConversation(serverId, settings, context, authorize) {
+      assert.equal(settings.permissions, ':read-only');
+      assert.equal(context.actorContext?.actorId, author.actorId);
+      await authorize();
+      const threadId = 'new-' + (allocated.length + 1);
+      allocated.push(threadId);
+      return { serverId, threadId };
+    },
+    async validate() {},
+    async add(binding, id, text) {
+      assert.equal(sourceSpaces.get(binding.threadId), 'author-space');
+      delivered.push({ threadId: binding.threadId, id, text });
+      return receipt(id);
+    },
+    async receipt(_binding, id) { return delivered.some(value => value.id === id) ? receipt(id) : null; },
+    async steer() { assert.fail('A new conversation must queue its first input'); },
+    async cancel() { return true; },
+  }, Date.now, () => true, worker, (_actor, ref) => sourceSpaces.has(ref.threadId), creation);
+  const broker = new ThreadOrchestrationBroker(collaboration,
+    {} as ConstructorParameters<typeof ThreadOrchestrationBroker>[1], Date.now, worker);
+  broker.scheduledSpaces = {
+    source: (_context, { threadId }) => sourceSpaces.get(threadId),
+    allows: (context, spaceId) => context.actorId === author.actorId ? spaceId === 'author-space' : spaceId === 'other-space',
+    async assign(context, { threadId }, spaceId) {
+      assert.equal(context.actorId, author.actorId);
+      sourceSpaces.set(threadId, spaceId);
+    },
+  };
+  const scheduler = createProjectAutomations(worker, broker, collaboration, undefined);
+  const key = randomBytes(32);
+  const mcp = new SessionCapabilityMcp(new SessionCapabilities(), key, undefined, {
+    authorizeExecution: async session => { await collaboration.admittedExecution(session.threadId, session.execution!.inputId!); },
+    threadCli: (session, body) => broker.cli(session, body),
+  });
+  await mcp.listen();
+  const cli = await localExecutionCli({ directory: join(root, 'cli'), endpoint: mcp.cliEndpoint, key });
+  await scheduler.start();
+  t.after(async () => {
+    await cli.close(); await mcp.close(); await scheduler.close(); await collaboration.close();
+    await worker.close(); actors.close(); await owner.close(); await rm(root, { recursive: true, force: true });
+  });
+  const open = async (context: typeof author, threadId: string, suffix: string, automated = false) => {
+    const execution = { inputId: 'user-' + suffix, turnId: 'starting-' + suffix, executionId: 'execution-' + suffix };
+    collaboration.authorizeExecution(context, threadId, execution.inputId, [], serverId, automated);
+    collaboration.executionStarted(threadId, execution.inputId, execution.turnId);
+    const lease = await cli.issue(threadId, execution.inputId, executionCliSourceToken(key, { serverId, threadId, execution }));
+    assert.ok(lease);
+    return { lease, run: async (...args: string[]) =>
+      JSON.parse((await promisify(execFile)(lease.environment.OPENCRAFT_THREAD_CLI!, ['automation', ...args])).stdout) };
+  };
+  const main = await open(author, 'author-thread', 'first');
+  const daily = ['create-new', 'Read the changes', '--cwd', root, '--cron', '0 9 * * *', '--timezone', 'Asia/Shanghai', '--key', 'daily'];
+  const task = await main.run(...daily) as Automation;
+  assert.equal(task.creatorActorId, author.actorId);
+  assert.equal(task.spaceId, 'author-space');
+  assert.equal((await main.run('list')).items[0].id, task.id);
+  assert.equal((await main.run('show', task.id)).grantId, task.grantId);
+  const secondary = await open(other, 'other-thread', 'other');
+  assert.deepEqual((await secondary.run('list')).items, []);
+  for (const args of [['show'], ['pause'], ['delete']]) {
+    const writes = args[0] !== 'show';
+    await assert.rejects(secondary.run(...args, task.id, ...(writes ? ['--key', 'other-' + args[0]] : [])),
+      { stdout: '{"error":"automation_unavailable"}\n' });
+  }
+  const generated = await open(author, 'author-thread', 'system', true);
+  await assert.rejects(generated.run(...daily), { stdout: '{"error":"automation_human_authority_required"}\n' });
+  await main.lease.revoke();
+  const later = await open(author, 'author-thread', 'later');
+  assert.equal((await later.run(...daily)).id, task.id);
+  assert.equal((await later.run('pause', task.id, '--key', 'pause')).enabled, false);
+  assert.equal((await later.run('resume', task.id, '--key', 'resume')).enabled, true);
+  const { revision } = await later.run('show', task.id);
+  const changed = await later.run('edit', task.id, '--revision', String(revision), '--prompt', 'Summarize the changes', '--key', 'edit');
+  assert.equal(changed.id, task.id);
+  assert.notEqual(changed.grantId, task.grantId);
+  await later.run('run-now', task.id, '--key', 'manual');
+  const at = new Date(Date.now() + 2_000).toISOString();
+  const once = await later.run('create-new', 'Read at the due time', '--cwd', root, '--at', at, '--key', 'once');
+  const completed = async (id: string) => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      await scheduler.tick(); await collaboration.pump();
+      const { items } = await later.run('runs', id);
+      if (items[0]?.state === 'completed') return items[0];
+      if (items[0] && ['failed', 'unknown'].includes(items[0].state)) assert.fail(JSON.stringify(items));
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.fail('The scheduled run did not complete');
+  };
+  const first = await completed(task.id), second = await completed(once.id);
+  assert.match(first.occurrenceId, /^manual-/u);
+  assert.equal(second.occurrenceId, 'utc-' + Date.parse(at));
+  assert.notEqual(first.result.threadId, second.result.threadId);
+  assert.equal(first.result.targetTurnId, receipt(first.result.requestId).targetTurnId);
+  assert.equal(second.result.targetTurnId, receipt(second.result.requestId).targetTurnId);
+  assert.deepEqual(delivered.map(row => row.text.split('\n').at(-1)), ['Summarize the changes', 'Read at the due time']);
+  await later.run('delete', task.id, '--key', 'delete');
+  assert.deepEqual((await later.run('list')).items.map((value: Automation) => value.id), [once.id]);
 });

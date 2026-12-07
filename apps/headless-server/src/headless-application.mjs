@@ -622,14 +622,14 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         ? (session, action, key) => releaseSmokeRouting.manageHostRoute(actorCollaboration, session, action, key)
         : undefined,
       createCapabilityMcp: (registry, key, bindings, handlers) => new SessionCapabilityMcp(registry, key, bindings, {
-        descriptorPath:join(dataDirectory,'session-capabilities.json'), retainEndpoint: true,
-        cliDirectory:options.threadCliDirectory ?? join(dataDirectory,'thread-cli'), ...handlers }),
+        descriptorPath:join(dataDirectory,'session-capabilities.json'), retainEndpoint: true, ...handlers }),
       openExecutionCli: ({ endpoint, key }) => localExecutionCli({directory:join(dataDirectory,"connected-execution-cli"),endpoint,key}),
       startCodexEngineHost: options.codexBridgePrograms!==undefined ? ({ cliEndpoint }) => startCodexEngineHost({programs:options.codexBridgePrograms,node:process.execPath,
         coreEndpoint:options.codexCoreEndpoint,coreToken:options.codexCoreAuthToken,
         ...(options.codexRuntime?{coreNativeSocket:options.codexRuntime.nativeSocket}:{}),
         runtimeDirectory:join(dataDirectory,'codex'),stateDirectory:join(dataDirectory,'codex-bridge'),
-        cli:{directory:join(dataDirectory,'codex-bridge','cli'),signingKey:join(dataDirectory,'session-capabilities.key'),endpoint:cliEndpoint},
+        cli:{directory:options.threadCliDirectory ?? join(dataDirectory,'codex-bridge','cli'),
+          signingKey:join(dataDirectory,'session-capabilities.key'),endpoint:cliEndpoint},
         serverId:`server:${machineIdentity.machineId}:codex`,
         log:line=>console.error(line)}) : undefined });
     const codexRollbackHistory = options.codexCoreEndpoint && !lateCodexBridge.get()

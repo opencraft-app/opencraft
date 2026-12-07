@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { executionCliInstructions, type ExecutionCliLease } from "../../packages/session-capabilities/src/execution-cli";
-import { THREAD_CLI_INSTRUCTION_OPEN, stripExecutionCliInstruction, threadCliFreeText, threadCliLabel } from "../../packages/session-capabilities/src/thread-cli-instruction";
+import { scheduledTaskHelp, THREAD_CLI_INSTRUCTION_OPEN, stripExecutionCliInstruction, threadCliFreeText, threadCliLabel } from "../../packages/session-capabilities/src/thread-cli-instruction";
+import { SessionCapabilities } from "../../packages/session-capabilities/src/index";
 
 const lease = (launcher: string): ExecutionCliLease => ({ environment: { OPENCRAFT_THREAD_CLI: launcher }, async revoke() {} });
 
@@ -9,8 +10,23 @@ test("the generated thread CLI note carries a stable marker and is removed as a 
   const note = executionCliInstructions(lease("/tmp/opencraft runtime/thread cli/opencraft"));
   assert.ok(note.startsWith(THREAD_CLI_INSTRUCTION_OPEN));
   assert.match(note, /OpenCraft execution-scoped thread CLI: '\/tmp\/opencraft runtime\/thread cli\/opencraft'/u);
+  assert.match(note, /automation create-new .*--cron '0 9 \* \* \*' --timezone Asia\/Shanghai/u);
   assert.equal(stripExecutionCliInstruction(note), "");
   assert.equal(threadCliFreeText(note), null);
+});
+
+test("the native session tool catalog points an Agent to OpenCraft schedules and the real CLI commands", async () => {
+  const capabilities = new SessionCapabilities();
+  capabilities.register(scheduledTaskHelp());
+  const session = { serverId: "server", threadId: "thread", execution: { inputId: "input" } };
+  const [tool] = capabilities.tools(session);
+  assert.match(tool!.description, /daily\/weekly.*automation --help/u);
+  const guide = await capabilities.call(session, tool!.name, {}, new AbortController().signal);
+  const [content] = guide.contentItems;
+  assert.equal(content?.type, "inputText");
+  if (content?.type === "inputText")
+    assert.match(content.text, /automation create-new .*--cron '0 9 \* \* \*' --timezone Asia\/Shanghai/u);
+  await assert.rejects(capabilities.call(session, tool!.name, { command: "create" }, new AbortController().signal));
 });
 
 test("only the complete generated note is removed; user text and near-matches survive", () => {

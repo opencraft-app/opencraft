@@ -36,18 +36,41 @@ The CLI adds no engine owner, database or task queue. It shares the existing del
 
 An input claimed by the Codex Host immediately before an ambiguous transport loss can remain `unknown` and block later input. The CLI does not blindly replay or discard such input. A new idempotency key is not a safe recovery strategy; inspect delivery and the original conversation. This boundary is independent of CLI operation-receipt deduplication.
 
-## Project automations
+## Schedule a task from a conversation
 
-`opencraft automation --help` documents list, show, create, update, pause, resume,
-delete, run and runs. Every mutation needs `--idempotency-key`. Manual run also
-needs `--occurrence-id` and the exact `--run-key` combining automation ID,
-revision and occurrence ID. List and runs accept `--cursor` and `--limit`.
+Ask the Agent, “Every morning at 9 Beijing time, open a new conversation and
+summarize recent changes in this directory.” In a direct Human turn with an
+execution CLI, the corresponding commands are:
 
-Create takes `--grant-id` and `--schedule` JSON. A human creates the revocable
-project grant through the authenticated collaboration `automation-grants` HTTP
-surface. The grant fixes the target and permissions, and contains no saved
-execution bearer. Existing execution credentials cannot create that grant.
-Derived automation execution cannot create or mutate another automation.
+```sh
+"$OPENCRAFT_THREAD_CLI" automation create-new 'Summarize recent changes' \
+  --cwd "$PWD" --cron '0 9 * * *' --timezone Asia/Shanghai --key daily-summary
+"$OPENCRAFT_THREAD_CLI" automation list
+"$OPENCRAFT_THREAD_CLI" automation show "$task_id"
+```
+
+Use `--project` for a project destination. Use `--at` with an explicit offset
+for a one-time run. For the current conversation rather than a new one, use
+`automation create <reference> <prompt>`. Read the reference with
+`opencraft context`. New runs use Codex in read-only mode and, on a server
+with spaces, open in the originating space.
+
+The direct turn's Human owns the revocable grant and task. The scheduler
+rechecks the Human and target access for later occurrences. A schedule's
+execution cannot create or mutate another automation. Use `pause`, `resume`,
+`edit`, `delete`, `run-now` and `runs` with that task ID. Use the latest
+revision from `show` for an edit. `run-now` is a separate occurrence and
+does not move the scheduled time. Give each write a distinct `--key`, and
+reuse exactly the same arguments and key after an uncertain response.
+
+Codex Bridge exposes this guide beside its built-in session tools. Other
+adapters that supply the execution launcher include it in the CLI note.
+If the execution launcher is missing or inaccessible, check the engine and
+Host deployment. Never reuse a descriptor from another turn or substitute
+employee credentials for the execution CLI.
+
+The older grant-based `create --grant-id`, `update` and `run` syntax remains
+available for installations using pre-authorized legacy project grants.
 
 See [Agent bridge Host decisions](../../apps/agent-bridge-host/README.md#design-decisions-and-known-limits)
 for grant fields, schedules, reconciliation, script Host configuration, decisions
