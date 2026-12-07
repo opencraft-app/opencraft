@@ -720,7 +720,9 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       );
       // A finite read-only reconciliation restores the original pre-send lease,
       // including tools born before Gateway loss; failure stays unknown.
+      const deadline = legacyHostsOptional ? performance.now() + 10_000 : Infinity;
       for (const threadId of executionStore.unsettledThreads().slice(0, 256)) {
+        if (performance.now() >= deadline) break;
         try {
           const observation = agent.getExecutionIdentity ? await agent.getExecutionIdentity(threadId) : null;
           const native = observation
@@ -746,9 +748,15 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
               executionStore.reconcile(threadId, result.thread.turns, native.incarnation);
           }
         } catch {
-          // A disconnected optional Host must not impose a timeout per lease
-          // before HTTP comes up. Unconfirmed leases remain unknown.
-          if (legacyHostsOptional) break;
+          // An unreadable execution is not proof that its Host is down.
+          // Only abandon the optional sweep if the Host itself cannot answer.
+          if (legacyHostsOptional && performance.now() < deadline) {
+            try {
+              await independentEngine?.getIdentity?.();
+            } catch {
+              break;
+            }
+          }
         }
       }
       return { agentIdentity, executionStore, resolveExecutionNative };
