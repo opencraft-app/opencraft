@@ -605,7 +605,16 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       createConnectors: ({ access, hosts, admitted, resolveServer }) => new HeadlessConnectors(join(dataDirectory, "connectors"), access,
         hosts, capabilities, admitted, undefined, resolveServer, ownerWake),
       machineId: machineIdentity.machineId, defaultEngine: options.defaultEngine ?? (engines.includes("dsh") ? "dsh" : "pi"), conversationExecution });
+    let serverCodexIdentities;
     const { remoteBrowser, browserCapabilities } = workspaceHost.openBrowser({
+      nativeCodex: (serverId, threadId, turnId) => {
+        if (serverId !== lateCodexBridge.get()?.serverId || !serverCodexIdentities?.owns(threadId))
+          return undefined;
+        const nativeThreadId = serverCodexIdentities.toNative(threadId);
+        if (!nativeThreadId) return null;
+        const nativeTurnId = turnId && serverCodexIdentities.toNativeTurn(threadId, turnId);
+        return { threadId: nativeThreadId, ...(nativeTurnId ? { turnId: nativeTurnId } : {}) };
+      },
       createRemoteBrowser: browserOptions => new RemoteBrowserService({ root, dataDirectory,
         allowNoSandbox: process.env.OPENCRAFT_BROWSER_ALLOW_NO_SANDBOX === '1',
         postTurnGraceMs: process.env.OPENCRAFT_BROWSER_POST_TURN_GRACE_MS?.trim()
@@ -810,6 +819,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
             ...(options.codexRuntime ? { coreRuntime: options.codexRuntime } : {}),
             bridge: lateCodexBridge.get(),
             admission: serverCodexAdmission,
+            observeThreadIdentities: identities => { serverCodexIdentities = identities; },
             codexDataDirectory: join(dataDirectory, "codex"),
             artifactDirectory: join(dataDirectory, "artifacts"),
             prepareArtifact: fileSystem ? (artifact, owner, signal) => fileSystem.prepareArtifact(artifact, owner, signal) : undefined,

@@ -17,7 +17,12 @@ import type { PersonalMcpPort, ExecutionSessionLocator } from "@opencraft/plugin
 import { personalMcpService } from "@opencraft/plugin-assets/server/personal-mcp";
 import { OpenCraftHostStateDatabase } from "@opencraft/opencraft-daemon/opencraft-host-state-database";
 import { ExecutionLeaseStore } from "@opencraft/opencraft-daemon/execution-lease-store";
-import type { CapabilitySession } from "@opencraft/session-capabilities";
+import { SessionCapabilities, type CapabilitySession } from "@opencraft/session-capabilities";
+import { SessionCapabilityMcp } from "@opencraft/session-capabilities/mcp";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { createBridgeSessionMcp } from "@opencraft/opencraft-daemon/bridge-execution-admission";
+import { createCapabilityContextResolver } from "../../apps/headless-server/src/capability-execution-context.js";
 import { createPersonalMcpProvider } from "../../apps/headless-server/src/personal-mcp-provider.js";
 import type { WorkspaceActorAdmission } from "../../apps/headless-server/src/workspaces/actor-authority.js";
 import { SYNTHETIC_MCP } from "../fixtures/personal-mcp-service.js";
@@ -55,6 +60,7 @@ async function fixture(t: test.TestContext, options: { provenance?: boolean; sta
         ...(options.provenance === false ? {} : { actorId: owner.actorId, actorGeneration: owner.generation }),
       },
       ownership: "human",
+      ...(options.provenance === false ? {} : { personalCredentials: true }),
     });
     const executionId = leases.begin(threadId, "input", "engine");
     if (started) leases.started(threadId, "turn", "input", "engine");
@@ -357,6 +363,89 @@ test("a pending input may list declarations but cannot call before its native Tu
   assert.equal(f.provider.tools(f.session)[0]?.name, "synthetic_whoami");
   await assert.rejects(f.provider.call(f.session, "synthetic_whoami", {}, AbortSignal.timeout(5000)));
   assert.equal(f.calls(), 0);
+});
+
+test("a Bridge session lists personal tools for its pending native input and calls them only while active", async (t) => {
+  const f = await fixture(t, { started: false });
+  await f.port.personalMcpTokenReplace(f.access(), id, 0, TOKEN);
+  await f.port.personalMcpTokenReplace(f.access(f.other.actorId), id, 0, OTHER_TOKEN);
+  // Control: the same admitted input already exposes tools under its native identity.
+  await f.provider.refresh!(f.session);
+  assert.equal(f.provider.tools(f.session)[0]?.name, "synthetic_whoami");
+  const session = { ...f.session, threadId: "bridge:codex:fixture" };
+  const scope = { serverId: session.serverId, threadId: session.threadId };
+  const capabilities = new SessionCapabilities();
+  const foreign = "bridge:codex:bob";
+  const routes = new Map([[scope.threadId, f.locator.threadId], [foreign, "thread-bob"]]);
+  capabilities.register(f.provider);
+  capabilities.resolveContext(createCapabilityContextResolver({
+    route: (serverId, threadId) => serverId === scope.serverId && routes.has(threadId)
+      ? { hostId: "local-codex", engine: "codex" } : undefined,
+    nativeCodex: (serverId, threadId, turnId) => serverId === scope.serverId && routes.has(threadId)
+      ? { threadId: routes.get(threadId)!, ...(turnId === "public-turn" ? { turnId: "turn" } : {}) } : undefined,
+    source: async () => ({
+      context: { actorId: f.actor.actorId, generation: f.actor.generation, expiresAt: Date.now() + 60_000, credentialId: null },
+      directHuman: true,
+    }),
+    current: () => true,
+    bindings: () => [],
+  }));
+  const mcp = new SessionCapabilityMcp(capabilities, Buffer.alloc(32, 9));
+  await mcp.listen();
+  t.after(() => mcp.close());
+  const bridge = createBridgeSessionMcp(mcp, () => scope, (session) => capabilities.refresh(session));
+  const reservation = await bridge.prepareSessionMcp(scope.threadId);
+  reservation.settle?.("accepted");
+  const config = await bridge.sessionMcp(session);
+  assert.ok(config);
+  const client = new Client({ name: "synthetic-codex", version: "1" });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL(String(config.url)), {
+    requestInit: { headers: config.http_headers as Record<string, string> },
+  }));
+  const tool = "synthetic_whoami";
+  assert.deepEqual((await client.listTools()).tools.map(({ name }) => name), [tool]);
+  assert.equal((await client.callTool({ name: tool })).isError, true);
+  assert.equal(f.calls(), 0);
+
+  f.leases.started(f.locator.threadId, "turn", "input", "engine");
+  assert.deepEqual((await client.listTools()).tools.map(({ name }) => name), [tool]);
+  assert.notEqual((await client.callTool({ name: tool })).isError, true);
+  assert.equal(f.calls(), 1);
+  const activeSession = { ...scope, execution: { turnId: "public-turn" } };
+  await capabilities.refresh(activeSession);
+  assert.equal((await capabilities.call(activeSession, tool, {}, AbortSignal.timeout(5000))).success, true);
+  const wrongTurn = { ...scope, execution: { turnId: "unrelated-turn" } };
+  await capabilities.refresh(wrongTurn);
+  assert.deepEqual(capabilities.tools(wrongTurn), []);
+  await assert.rejects(capabilities.refresh({ ...activeSession, threadId: foreign }));
+  assert.deepEqual(capabilities.tools({ ...activeSession, threadId: foreign }), []);
+  assert.ok(f.bearers.every((bearer) => bearer === TOKEN));
+
+  // An upstream 401 is isolated to the personal tools. A stale declaration
+  // produces a sanitized call error, then listing omits the unavailable catalog.
+  await f.port.personalMcpTokenReplace(f.access(), id, 1, "syn_expired-fixture");
+  const expired = await client.callTool({ name: tool });
+  assert.equal(expired.isError, true);
+  assert.match(JSON.stringify(expired.content), /Capability denied or failed/u);
+  assert.doesNotMatch(JSON.stringify(expired.content), /401|expired-fixture/u);
+  assert.deepEqual((await client.listTools()).tools, []);
+  await f.port.personalMcpTokenReplace(f.access(), id, 2, TOKEN);
+  assert.deepEqual((await client.listTools()).tools.map(({ name }) => name), [tool]);
+
+  // Completion and replacement both retire the original signed configuration.
+  f.leases.finished(f.locator.threadId, "turn");
+  assert.equal((await client.callTool({ name: tool })).isError, true);
+  assert.deepEqual((await client.listTools()).tools, []);
+  f.leases.capture(f.locator.threadId, "next-input", {
+    principal: null, ownership: "human", personalCredentials: true,
+    human: { actorId: f.actor.actorId, generation: f.actor.generation },
+  });
+  f.leases.begin(f.locator.threadId, "next-input", "engine");
+  f.leases.started(f.locator.threadId, "next-turn", "next-input", "engine");
+  assert.equal((await client.callTool({ name: tool })).isError, true);
+  assert.deepEqual((await client.listTools()).tools, []);
+  assert.equal(f.calls(), 2);
 });
 
 test("a stale session is refused: an ended Turn cancels its call and its finished output", async (t) => {

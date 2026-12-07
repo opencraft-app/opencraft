@@ -353,6 +353,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
      * resolver every provider reads the run's Host, Actor and lease from.
      */
     openBrowser({
+      nativeCodex,
       createRemoteBrowser,
       ownerConnector,
       conversationExecution,
@@ -449,6 +450,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
               return false;
             }
           },
+          nativeCodex,
           bindings: (actorId) => actorStore.bindings(actorId),
           lease: async (locator) => (humanGitExecution ? humanGitExecution.handoff(locator) : null),
         }),

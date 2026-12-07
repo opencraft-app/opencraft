@@ -496,7 +496,9 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   await bridgeHost.activate("codex-1", "");
 
   let collabCalls = 0;
+  let bridgeIdentities: ReturnType<import("../../apps/opencraft-daemon/src/codex-provider-bridge.js").CodexProviderBridge["threadIdentities"]>;
   const openGateway = () => createServerCodexBridgeHost({
+    observeThreadIdentities: (identities) => { bridgeIdentities = identities; },
     coreEndpoint: coreSock,
     coreAuthToken: "core-token",
     bridge: {
@@ -512,8 +514,17 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
         execution: { inputId, executionId: `exec:${inputId}` },
       }),
       sign: (s) => JSON.stringify(s),
-      sessionMcp: async (session: { execution?: { inputId?: string } }) => {
+      sessionMcp: async (session) => {
         const inputId = String(session.execution?.inputId ?? "");
+        if (inputId === "msg-alice-1") {
+          const nativeId = bridgeIdentities.toNative(session.threadId);
+          assert.ok(nativeId && nativeId !== session.threadId);
+          const owner = turnAuthority.sessionOwner({
+            hostId: "local-codex", threadId: nativeId, inputId, executionId: session.execution?.executionId,
+          }, "pending");
+          assert.equal(owner?.actorId, "human://fixture/alice");
+          assert.equal(owner?.executionId, session.execution?.executionId);
+        }
         if (inputId === "msg-mcp-fail") throw Error("session_mcp_unavailable");
         if (inputId === "msg-clear-mcp" || inputId.startsWith("schedule:")) return null;
         return {
