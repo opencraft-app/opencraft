@@ -1,3 +1,4 @@
+import type { QueueDiscardOrigin } from "@opencraft/appserver-protocol";
 import {
   BRIDGE_HISTORY_SELECTION_LIMIT, existingSteerInputRefusal, isOutboxId,
   type BridgeHistorySelection, type BridgeStreamMessage, type EphemeralEvent, type EphemeralEventPage,
@@ -1050,10 +1051,10 @@ export class BridgeGatewaySession {
   }
 
   /** Host-owned queue of a bridge Thread; changes arrive as thread/queue/changed events. */
-  async queue(threadId: string, method: string, params: Record<string, unknown>): Promise<unknown> {
+  async queue(threadId: string, method: string, params: Record<string, unknown>, queueDiscardOrigin?: QueueDiscardOrigin): Promise<unknown> {
     await this.hydrateThread(threadId);
     if (method === "thread/queue/list") return this.queueList(threadId, params);
-    const result = await this.rpc("/queue", { serverId: this.ports.serverId, threadId, method, params });
+    const result = await this.rpc("/queue", { serverId: this.ports.serverId, threadId, method, params, queueDiscardOrigin });
     await this.pull().catch(() => {}); // The queue owner has already committed its result.
     if (method === "thread/queue/find") {
       const page = record(result), row = record(page?.queuedSubmission);
@@ -1136,11 +1137,11 @@ export class BridgeGatewaySession {
     method: string,
     params: Record<string, unknown>,
     beforeDispatch?: () => void,
-    options?: { retryRejectedTurn?: true; onAcceptedReplay?: () => void; onDurableArchiveNotification?: () => void },
+    options?: { retryRejectedTurn?: true; onAcceptedReplay?: () => void; onDurableArchiveNotification?: () => void; queueDiscardOrigin?: QueueDiscardOrigin },
   ): Promise<unknown> {
     await this.hydrateThread(threadId);
     const body = { serverId: this.ports.serverId, threadId, commandId, method, params,
-      ...(options?.retryRejectedTurn ? { retryRejectedTurn: true } : {}) };
+      ...(options?.retryRejectedTurn ? { retryRejectedTurn: true } : {}), queueDiscardOrigin: options?.queueDiscardOrigin };
     beforeDispatch?.();
     let alreadyAccepted = false;
     try {

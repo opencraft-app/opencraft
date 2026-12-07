@@ -1461,6 +1461,28 @@ test("Bridge archive upgrade preserves queued inputs and fences legacy or interr
   await broken.close().catch(() => {});
 });
 
+test("queue discard audit migration preserves v8 custody without inventing historical attribution", async t => {
+  const root = await mkdtemp(join(tmpdir(), "bridge-discard-upgrade-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "host.db");
+  const v8 = resolveStoreMigrations("agent-bridge-host", migrations).filter(({ version }) => version <= 8);
+  const { database } = openManagedDatabase({ path, migrations: v8 });
+  database.exec(`INSERT INTO opencraft_host_queue (id,thread_id,client_id,input_json,position,created_at_ms,updated_at_ms,state)
+    VALUES ('legacy','route','client','[{"type":"text","text":"old input"}]',1,1,1,'discarded')`);
+  database.close();
+  const store = new Storage(path, "host");
+  try { assert.equal((await store.ready).status, "migrated"); }
+  finally { await store.close(); }
+  const db = new DatabaseSync(path);
+  assert.equal(db.prepare("SELECT state FROM opencraft_host_queue WHERE id='legacy'").get()?.state, "discarded");
+  assert.equal(db.prepare("SELECT count(*) AS n FROM queue_discard_audit").get()?.n, 0);
+  db.exec("UPDATE schema_migrations SET checksum='tampered' WHERE version=9");
+  db.close();
+  const broken = new Storage(path, "host");
+  await assert.rejects(broken.ready, /migration history/);
+  await broken.close().catch(() => {});
+});
+
 test("Host SIGKILL during CLI issuance recovers a definite refusal without native dispatch", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "bridge-crash-before-cli-issue-"));
   const marker = join(root, "cli-issue");

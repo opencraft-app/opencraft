@@ -62,7 +62,7 @@ export class CollaborationQueueRefusal extends Error {
 type ActorContext = NonNullable<TransportSubmissionContext["actorContext"]>;
 export interface CollaborationQueueOwners {
   readonly collaboration?: {
-    command(context: ActorContext, body: Value): Promise<unknown>;
+    command(context: ActorContext, body: Value, submission?: TransportSubmissionContext): Promise<unknown>;
     authorize(context: ActorContext, threadId: string, inputId: string, input?: readonly unknown[]): void;
   };
   readonly collaborationInput?: {
@@ -106,7 +106,7 @@ export function collaborationQueueGuard(owners: CollaborationQueueOwners): Codex
       await owners.collaboration.command(context.actorContext, {
         action: "cancel",
         requestId: clientId.slice(ACTOR_INPUT.length),
-      });
+      }, context);
       return { result: { deleted: true } };
     }
     if (actorInput && clientId !== `${ACTOR_INPUT}${actorRequest}`)

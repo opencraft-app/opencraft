@@ -25,6 +25,7 @@ import {
   type InputCompletion,
 } from "@opencraft/appserver-protocol";
 import { CODEX_MAINTENANCE_READ, codexMaintenanceError, isCodexAdmission } from "./codex-admission-policy.js";
+import { queueDiscardOrigin } from "./queue-discard-origin.js";
 import { CollaborationQueueRefusal } from "./codex-bridge-owners.js";
 import { readQueuedInputCompletion } from "./input-completion.js";
 import { projectThreadTopologyResult } from "./thread-orchestration-projection.js";
@@ -1601,7 +1602,9 @@ export class CodexProviderBridgeSession implements DuplexTransport {
           this.notify(threadId, archiving ? "thread/archived" : "thread/unarchived", { threadId });
         }
       } else if (method === "thread/delete") {
-        result = await command("session/delete", {});
+        result = await this.gateway.command(threadId, commandId, "session/delete", {}, undefined, {
+          queueDiscardOrigin: queueDiscardOrigin(context, frame.id),
+        });
         this.notify(threadId, "thread/deleted", { threadId });
       } else if (method === "thread/goal/get") result = await command("goal/get", { native: {} });
       else if (method === "thread/goal/set") {
@@ -1622,10 +1625,11 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         if (method === "thread/queue/fail" || method === "thread/queue/start-ready" || method === "thread/queue/start-result")
           throw Object.assign(Error("Method unavailable for this bridge thread"), { code: -32601, kind: "explicit-reject" });
         const { threadId: _, ownerHoldReason: _hold, startReceiptId: _startReceipt, ...params } = p;
+        const discardOrigin = method === "thread/queue/delete" ? queueDiscardOrigin(context, frame.id) : undefined;
         const guarded = this.policy.queueGuard
           ? await this.policy
               .queueGuard(
-                threadId, method, params, context,
+                threadId, method, params, discardOrigin ? { ...context, queueDiscardOrigin: discardOrigin } : context,
                 async (by) => {
                   const found = object(
                     this.publicTurns(threadId, await this.gateway.queue(threadId, "thread/queue/find", by)),
@@ -1669,7 +1673,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
           delete params.gitEnvironment;
           delete params.environmentLaunch;
           delete params.environmentLaunchRequired;
-          const queued = await this.gateway.queue(threadId, method, params);
+          const queued = await this.gateway.queue(threadId, method, params, discardOrigin);
           result = method === "thread/queue/list" ? queued : this.publicTurns(threadId, queued);
           if (startInAccountEnvironment) this.scheduleEnvironmentQueue(threadId);
         }

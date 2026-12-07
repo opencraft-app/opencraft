@@ -309,6 +309,32 @@ closed. Not yet: collaboration-managed inputs and `collaborationReceipt`; routes
 retained after a Host restart wait for the existing explicit recovery before
 their queue moves.
 
+### Read a queue discard audit
+
+Open the **Bridge Host** database (not the Gateway inbox) read-only and bind the
+full queue row ID to this query. The release gate does not need access to the
+queue payload, an active Thread, or any mutation API.
+
+```sql
+SELECT queue_row_id, route, operation, subject_kind, subject_id, source, request_id, occurred_at_ms
+FROM queue_discard_audit
+WHERE queue_row_id = ?;
+```
+
+`route` is the JSON pair of Server and Thread IDs. `occurred_at_ms` is the Host's
+UTC epoch timestamp in milliseconds. A confirmed `thread/delete` writes one
+record per discarded row with the same request ID and timestamp. Previously
+delivered rows aren't relabelled. Rejected requests, no-op retries and rows that
+reconciled as delivered instead of being discarded don't create a record.
+
+The Web label describes the admitted same-origin WebSocket entry, not proof of
+a physical click. The CLI label identifies the SSH native RPC entry. The
+operator comes from verified request context, never the original input author
+or client-supplied RPC params. An unclassified product ingress is `api`, and
+an unauthenticated operator is `unknown`, not a system action. Internal discards
+identify the system with `automation` or `maintenance` as appropriate. No
+historical attribution is synthesized for rows discarded before schema v9.
+
 ## Resident-service registration and per-engine routing
 
 The private Host configuration may include `generations` (the same immutable

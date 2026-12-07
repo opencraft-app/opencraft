@@ -3,7 +3,7 @@ import { COLLABORATION_CAPABILITIES, CONVERSATION_TAIL_MAX_TURNS, type Collabora
 import type { TransportSubmissionContext } from '@opencraft/appserver-client/transport';
 import type { CrewContact } from './crew-contact.js';
 import type { CrewWork, CrewPass } from './crew-work.js';
-import type { InputCompletion } from "@opencraft/appserver-protocol";
+import type { InputCompletion, QueueDiscardOrigin } from "@opencraft/appserver-protocol";
 import { ReceiptReconciliation } from './receipt-reconciliation.js';
 import { ConversationFailureDiagnostics } from './conversation-failure-diagnostics.mjs';
 import { channelMentionInputs, admitChannelMentions, persistChannelMentions } from './channel-mentions.js';
@@ -74,7 +74,7 @@ export interface ConversationExecutionPort {
   /** Null is an explicit, safe deferral before any native input attempt. */
   add(binding: RunBinding, requestId: string, input: string, canAdmit?: () => boolean, permissionSnapshot?: string): Promise<ExecutionReceipt | null>;
   steer(binding: RunBinding, requestId: string, queueId: string, expectedTurnId: string): Promise<void>;
-  cancel(binding: RunBinding, requestId: string, queueId: string): Promise<boolean>;
+  cancel(binding: RunBinding, requestId: string, queueId: string, origin?: QueueDiscardOrigin): Promise<boolean>;
 }
 export class CollaborationError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code === 'model_catalog_unavailable' ? 'Models are temporarily unavailable. Try again later.' : code); }
@@ -1224,7 +1224,13 @@ export class Collaboration {
       return this.conversationDelivery(context, args.reference, text(args.requestId));
     }
     if (action === 'delivery') { fields(args,['requestId']); return this.getRequest(context,text(args.requestId)); }
-    if (action === 'cancel') { fields(args,['requestId']); await this.cancel(context,text(args.requestId),()=>{if(!this.actors.isCurrent(context)) throw new CollaborationError(401,'actor_authentication_required');}); return {cancelled:true}; }
+    if (action === 'cancel') {
+      fields(args, ['requestId']);
+      await this.cancel(context, text(args.requestId), () => {
+        if (!this.actors.isCurrent(context)) throw new CollaborationError(401, 'actor_authentication_required');
+      }, submission);
+      return { cancelled: true };
+    }
     throw new CollaborationError(400,'unknown_collaboration_action');
   }
   send(context: ActorContext, body: Record<string, unknown>, attachment?: ChannelAttachment, pass?: CrewPass) {
@@ -1868,10 +1874,10 @@ export class Collaboration {
       return true;
     } catch { return false; }
   }
-  cancel(context: ActorContext, id: string, assertAdmission: () => void) {
-    return this.#serial(() => this.#cancel(context, id, assertAdmission));
+  cancel(context: ActorContext, id: string, assertAdmission: () => void, submission?: TransportSubmissionContext) {
+    return this.#serial(() => this.#cancel(context, id, assertAdmission, submission));
   }
-  async #cancel(context: ActorContext, id: string, assertAdmission: () => void) {
+  async #cancel(context: ActorContext, id: string, assertAdmission: () => void, submission?: TransportSubmissionContext) {
     const row = this.#cancellationRequest(context, id);
     const binding = this.#executionBinding(row);
     // Serialize with the handoff pump; then obtain the durable queue's actual claim state.
@@ -1880,7 +1886,13 @@ export class Collaboration {
     if (terminal.has(current.state as string)) throw new CollaborationError(409, 'execution_already_settled');
     const receipt = await this.execution.receipt(binding, id); assertAdmission();
     this.#cancellationRequest(context, id);
-    if (receipt && (receipt.state !== 'queued' || !await this.execution.cancel(binding, id, receipt.id))) throw new CollaborationError(409, 'execution_already_claimed');
+    const origin: QueueDiscardOrigin = {
+      subjectKind: context.actorId.startsWith('human://') ? 'human' : 'actor',
+      subjectId: context.actorId,
+      source: submission?.queueDiscardOrigin?.source ?? submission?.queueDiscardSource ?? 'api',
+      requestId: submission?.queueDiscardOrigin?.requestId ?? randomUUID(),
+    };
+    if (receipt && (receipt.state !== 'queued' || !await this.execution.cancel(binding, id, receipt.id, origin))) throw new CollaborationError(409, 'execution_already_claimed');
     if (!receipt && current.state !== 'accepted') throw new CollaborationError(409, 'execution_outcome_unknown');
     this.#transaction(() => { this.#update(id, 'cancelled'); this.#audit('execution.cancel', context.actorId, id, '{}'); });
   }
@@ -2126,7 +2138,13 @@ export class CollaborationHttpApi {
       else if (path === 'messages') { const result = await this.service.communicate(context, 'send', body); current(); send(200, result); }
       else if (path === 'requests') send(200, this.service.request(context, body));
       else if (path === 'read') { fields(body, ['messageId']); await this.service.communicate(context, 'read', {messageId: text(body.messageId)}); current(); send(200, { ok: true }); }
-      else if (path === 'cancel') { fields(body, ['requestId']); await this.service.cancel(context, text(body.requestId), current); send(200, { cancelled: true }); }
+      else if (path === 'cancel') {
+        fields(body, ['requestId']);
+        await this.service.cancel(context, text(body.requestId), current, {
+          sender: null, queueDiscardSource: context.credentialId === null ? 'web-ui' : 'api',
+        });
+        send(200, { cancelled: true });
+      }
       else if (path === 'bindings') {
         fields(body, ['actorId', 'threadId', 'expectedEpoch']);
         const admission = () => { current(); if (!this.access.manages(request, context)) throw new CollaborationError(403, 'actor_management_denied'); };

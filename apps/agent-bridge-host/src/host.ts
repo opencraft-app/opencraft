@@ -1,3 +1,5 @@
+import type { QueueDiscardOrigin } from "@opencraft/appserver-protocol";
+import { parseQueueDiscardOrigin } from "./queue-discard-origin.js";
 import { isAbsolute } from "node:path";
 import { readFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
@@ -234,6 +236,7 @@ export class BridgeHost {
     localStop?: boolean;
     archiveEvidence?: { state: ConfirmedArchiveState; revision: number };
     codexArchive?: boolean;
+    queueDiscardOrigin?: QueueDiscardOrigin;
   }): Promise<Receipt | null> {
     const settled = await this.storage.call<Receipt | null>("settle", args);
     this.notifyCommand(args.id);
@@ -571,7 +574,7 @@ export class BridgeHost {
   }
   private async admit(raw: unknown): Promise<Receipt> {
     if (this.closing) throw Error("Host closing");
-    const { retryRejectedTurn, ...body } = structuredClone(object(raw));
+    const { retryRejectedTurn, queueDiscardOrigin: discardOrigin, ...body } = structuredClone(object(raw));
     const command = body as unknown as Command;
     identifier(command.commandId);
     identifier(command.serverId);
@@ -629,6 +632,8 @@ export class BridgeHost {
       ? createHash("sha256").update(stable({ ...command, params: legacyParams })).digest("hex")
       : undefined;
     const route = routeKey(command.serverId, command.threadId);
+    const queueDiscardOrigin = command.method === "session/delete"
+      ? parseQueueDiscardOrigin(discardOrigin, command.commandId) : undefined;
     if (command.method === "session/fork") {
       const source = routeKey(command.serverId, identifier(command.params.sourceThreadId));
       const { generation } = await this.retainedRoute(source);
@@ -661,8 +666,9 @@ export class BridgeHost {
       throw error;
     });
     if (result.fresh) {
-      const task = this.dispatch({ ...command, commandId: result.receipt.commandId }, result.receipt).finally(() => {
-        if (!this.closing && isArchiveCommand(command.method)) this.queue.schedule(route);
+      const task = this.dispatch({ ...command, commandId: result.receipt.commandId }, result.receipt, queueDiscardOrigin).finally(() => {
+        if (!this.closing && (isArchiveCommand(command.method) || command.method === "session/delete"))
+          this.queue.schedule(route);
       });
       this.tasks.add(task);
       void task.finally(() => this.tasks.delete(task)).catch(() => {});
@@ -931,7 +937,7 @@ export class BridgeHost {
     if (canRestore()) this.cliReservations.set(receipt.route, { generation: receipt.generation, lease: reserved });
     else await this.revokeUnsentCliLease(pending, reserved);
   }
-  private async dispatch(command: Command, receipt: Receipt): Promise<void> {
+  private async dispatch(command: Command, receipt: Receipt, queueDiscardOrigin?: QueueDiscardOrigin): Promise<void> {
     let dispatched = false;
     const recordDispatch = async () => {
       await this.storage.call("dispatch", { id: command.commandId });
@@ -1172,6 +1178,7 @@ export class BridgeHost {
         interactionId: command.params.interactionId,
         archiveEvidence: evidence?.state !== undefined && archiveRoute ? { state: evidence.state, revision: archiveRoute.archiveRevision } : undefined,
         codexArchive,
+        queueDiscardOrigin,
       });
       if (
         (["session/create", "session/fork", "session/adopt"].includes(command.method) && state === "rejected") ||
@@ -1411,6 +1418,7 @@ export class BridgeHost {
       routeKey(identifier(body.serverId), identifier(body.threadId)),
       String(body.method),
       object(body.params),
+      body.method === "thread/queue/delete" ? parseQueueDiscardOrigin(body.queueDiscardOrigin) : undefined,
     );
   }
   /** Inputs the Host still holds, for maintenance draining (all servers). */

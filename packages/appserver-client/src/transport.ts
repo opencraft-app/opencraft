@@ -2,6 +2,8 @@ import {
   createPortableAbortController,
   type HumanThreadCreator,
   type MessageSender,
+  type QueueDiscardOrigin,
+  type QueueDiscardSource,
 } from "@opencraft/appserver-protocol";
 import { ClientObserverList } from "./observer-list";
 export { ClientObserverList };
@@ -16,6 +18,10 @@ export interface TransportExecutionBinding {
 
 export interface TransportSubmissionContext {
   readonly sender: MessageSender | null;
+  /** Server-classified ingress for discard attribution, not authorization. */
+  readonly queueDiscardSource?: QueueDiscardSource;
+  /** Original operator of an authorized cancellation relayed by the collaboration service. */
+  readonly queueDiscardOrigin?: QueueDiscardOrigin;
   /** Display provenance for a new Thread. Carries no permissions or credentials. */
   readonly threadCreator?: HumanThreadCreator;
   /** Verified provider subject for execution ownership. Never decoded from client frames.
