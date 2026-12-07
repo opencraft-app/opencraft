@@ -36,6 +36,10 @@ createInterface({ input: process.stdin }).on('line', line => {
       : { op: 'input.withdrawal', inputId: 'late-input', state: 'withdrawn', version: 2, scope }]);
   }
   if (request.method === 'turn/start') {
+    if (p.legacyConfigurationRefusal) {
+      output({ id: request.id, error: { code: -32001, kind: 'unsupported', message: 'cliUnavailable' } });
+      return;
+    }
     appendFileSync(process.env.EXECUTIONS, request.id + '\n');
     if (p.crashWindow) { process.kill(Number(process.env.HOST_PID), 'SIGKILL'); return; }
     const scope = { threadId: p.threadId };
