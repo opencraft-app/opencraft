@@ -260,6 +260,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
       /** A new private directory for a Thread created without a workspace ("temporary workspace"). */
       projectlessWorkspace?: () => Promise<string>;
       allocatePrivateWorkspace?: (key: string) => Promise<string>;
+      authorizePrivateWorkspace?: (input: Record<string, unknown>, receipt?: string) => Promise<void>;
       /** Create every new Thread through the bridge, also for clients that do not ask for it. Off by default. */
       newThreads?: boolean;
       /** A request-scoped owner may drive event pulls itself. */
@@ -1177,6 +1178,17 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     )
       p = { ...p, agentBridge: { threadId: randomUUID(), clientRequestId: `implicit:${randomUUID()}` } };
     if (!client) throw Error("Logical client identity required");
+    // A stored managed cwd is selected by the Thread owner. A caller cannot
+    // select the root, another leaf, or a managed writable-root override.
+    if (method && this.policy.authorizePrivateWorkspace &&
+        ["thread/start", "thread/fork", "thread/resume", "thread/settings/update", "turn/start", "turn/steer", "thread/queue/add", "command/exec", "process/spawn"].includes(method)) {
+      try { await this.policy.authorizePrivateWorkspace(p, method === "thread/start" ? context.managedCodexWorkspace : undefined); }
+      catch {
+        if (frame.id !== undefined) this.emit({ id: frame.id, error: { code: -32602, message: "Managed Codex workspace selection rejected" } }, client);
+        return;
+      }
+      context.resourceOwner?.assertCurrent();
+    }
     if (method === "initialize") {
       this.revokeClient(client);
       this.clients.set(client, {

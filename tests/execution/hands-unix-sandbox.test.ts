@@ -103,6 +103,31 @@ test("Hands Unix owner runs only the pinned Codex exec-server and fences its lea
   await sandbox.close();
 });
 
+test("Hands accepts only a confirmed particular managed cwd, not its parent, unknown sibling or nested path", async t => {
+  const root = await mkdtemp(join(tmpdir(), "opencraft-hands-allocated-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, "workspace"), managed = join(root, "managed");
+  const allowed = join(managed, "allocated"), unknown = join(managed, "unknown"), nested = join(allowed, "nested"), alias = join(workspace, "alias");
+  await Promise.all([mkdir(workspace), mkdir(unknown, { recursive: true }), mkdir(nested, { recursive: true })]);
+  await symlink(allowed, alias);
+  const endpoint = join(root, "owner.sock"), tokenFile = join(root, "owner.token"), executable = join(root, "codex");
+  await writeFile(executable, "#!/bin/sh\npwd\n"); await chmod(executable, 0o755);
+  const resources = { cpuMillis: 4000, memoryBytes: 8 * 1024 ** 3 };
+  const owner = await startHandsExecutionOwner({ endpoint, tokenFile, executable, workspace, resources,
+    managedCodexWorkspace: { root: managed, confirms: async cwd => cwd === allowed } });
+  t.after(() => owner.close());
+  const send = async (cwd: string) => {
+    const { socket, lease, lines } = await openLease(endpoint, tokenFile, resources);
+    socket.write(JSON.stringify({ type: "start", lease, command: {
+      command: [executable, "exec-server", "--listen", "stdio"], cwd, env: {},
+    } }) + "\n");
+    try { return await lines.next(); } finally { socket.destroy(); }
+  };
+  for (const path of [managed, unknown, nested, alias]) assert.equal((await send(path)).done, true);
+  const result = await send(allowed);
+  assert.equal(JSON.parse(String(result.value)).type, "started");
+});
+
 test("Hands Unix owner rejects an arbitrary command", async t => {
   const root = await mkdtemp(join(tmpdir(), "opencraft-hands-reject-")); t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = join(root, "workspace"), endpoint = join(root, "owner.sock"), tokenFile = join(root, "owner.token"), executable = join(root, "codex");

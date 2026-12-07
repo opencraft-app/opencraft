@@ -333,7 +333,7 @@ async function createManagedConversation({
   return { operationKey, ref, creationState: ref ? 'created' : 'unknown', firstMessageState };
 }
 
-export function createConversationExecution(getAppHost, {serverId, hostId, engine, projectHostId = hostId, readProjects, modelCatalog = false, allocatePrivateWorkspace, ownsThread = () => true}) {
+export function createConversationExecution(getAppHost, {serverId, hostId, engine, projectHostId = hostId, readProjects, modelCatalog = false, allocatePrivateWorkspace, authorizePrivateWorkspace, ownsThread = () => true}) {
   if (typeof hostId !== 'string' || !hostId.trim() || hostId.length > 256 || /[\x00-\x1f]/u.test(hostId)) throw new Error('Conversation execution Host required');
   const invoke = (binding, id, method, params, timeoutMs, queueDiscardOrigin) => {
     if (binding.hostId !== hostId) throw new Error('Unsupported Actor execution Host');
@@ -450,6 +450,10 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
       if (target.workspace === 'empty' && !allocatePrivateWorkspace) throw fault(409, 'unsupported_capability');
       const workspace = target.workspace === 'empty' ? { workspace: 'empty' }
         : await prepareCreation(params => readProjects ? readProjects(params) : invoke(projectHostId, 'project/list', params), target);
+      if (target.workspace !== 'empty' && authorizePrivateWorkspace) {
+        try { await authorizePrivateWorkspace(workspace); }
+        catch { throw fault(400, 'invalid_cwd'); }
+      }
       const mode = target.initialPermissionMode ?? 'read-only';
       const { permissionModes } = await readConversationPermissionModes((method, params) => invoke(hostId, method, params), workspace.cwd);
       const profile = permissionModes?.find(item => item.mode === mode);
@@ -459,7 +463,7 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
     async allocateScheduledConversation(settings, context, authorize, runKey) {
       if (engine) throw fault(409, 'unsupported_capability');
       const { workspace, ...declared } = settings;
-      let params = declared;
+      let params = declared, managedCodexWorkspace;
       if (workspace === 'empty') {
         if (!allocatePrivateWorkspace || typeof runKey !== 'string' || !runKey || settings.cwd != null || settings.projectId != null)
           throw fault(409, 'unsupported_capability');
@@ -472,8 +476,10 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
         if (!permissionModes?.some(mode => mode.allowed && mode.nativeProfileId === settings.permissions &&
           mode.approvalPolicy === settings.approvalPolicy)) throw fault(403, 'automation_permissions_changed');
         params = { ...declared, cwd, runtimeWorkspaceRoots: [cwd] };
+        managedCodexWorkspace = cwd;
       }
-      const submission = typeof params.projectId === 'string' ? { ...context, serverProjectId: params.projectId } : context;
+      const submission = managedCodexWorkspace ? { ...context, managedCodexWorkspace }
+        : typeof params.projectId === 'string' ? { ...context, serverProjectId: params.projectId } : context;
       const result = await callConversationHost(getAppHost(), binding(''), 'automation-create', 'thread/start', params, submission,
         35_000, async () => {
           await authorize();
@@ -584,10 +590,10 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
 
 /** Full conversation identity selects the native engine. Actor run bindings and
  * delegation stay on the default Codex authority until explicitly extended. */
-export function createRoutedConversationExecution(getAppHost, { machineId, engines, getInputs, connectedAgentsOwner, agentHostId = 'opencraft-server', readProjects, modelCatalog = false, allocatePrivateWorkspace }) {
+export function createRoutedConversationExecution(getAppHost, { machineId, engines, getInputs, connectedAgentsOwner, agentHostId = 'opencraft-server', readProjects, modelCatalog = false, allocatePrivateWorkspace, authorizePrivateWorkspace }) {
   const agentEngine = threadId => threadId.startsWith('dsh_acp_') ? 'dsh-acp' : threadId.startsWith('pi_') ? 'pi'
     : threadId.startsWith('claude_') ? 'claude-code' : threadId.startsWith('acp_') ? 'acp' : 'dsh';
-  const descriptors = [{ serverId: `server:${machineId}:codex`, hostId: 'local-codex', projectHostId: agentHostId, readProjects, modelCatalog, allocatePrivateWorkspace, label:'Codex' },
+  const descriptors = [{ serverId: `server:${machineId}:codex`, hostId: 'local-codex', projectHostId: agentHostId, readProjects, modelCatalog, allocatePrivateWorkspace, authorizePrivateWorkspace, label:'Codex' },
     ...engines.map(engine => ({ serverId: `server:${machineId}:${engine}`, hostId: agentHostId, engine, label:engine==='pi'?'Pi':'DSH' }))];
   const ports = new Map(descriptors.map(server => [server.serverId, createConversationExecution(getAppHost, {
     ...server, ownsThread: threadId => serverForHost(server.hostId, threadId) === server.serverId,

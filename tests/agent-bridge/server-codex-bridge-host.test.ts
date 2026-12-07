@@ -21,6 +21,7 @@ import { COLLABORATION_METHOD, encodeConversationRef } from "@opencraft/appserve
 import { OPENCRAFT_THREAD_LIFECYCLE_EXTENSION } from "@opencraft/appserver-protocol";
 import { attachGateway, BridgeHost, codexDeclaration } from "@opencraft/agent-bridge-host";
 import { createServerCodexBridgeHost } from "../../apps/opencraft-daemon/src/codex-bridge-host.js";
+import { authorizeManagedCodexSelection } from "../../apps/headless-server/src/managed-codex-workspaces.js";
 import { ExecutionLeaseStore, type ExecutionSubmission } from "../../apps/opencraft-daemon/src/execution-lease-store.js";
 import { localTestBackend } from "./fixtures/local-backend.js";
 import { EnvironmentLaunchIssuer } from "@opencraft/execution-environment/environment-delivery";
@@ -529,9 +530,15 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   const scopedSessionInputs = new Map<string, string>();
   const retiredSessionInputs: [string, string][] = [];
   const mcpPreparedInputs = new Set<string>();
+  const managedWorkspace = join(root, "new-codex-workspaces");
+  const ordinaryCwd = join(managedWorkspace, "thread-" + "a".repeat(64));
+  const scheduledCwd = join(managedWorkspace, "thread-" + "b".repeat(64));
+  await Promise.all([mkdir(ordinaryCwd, { recursive: true }), mkdir(scheduledCwd, { recursive: true })]);
   let bridgeIdentities: ReturnType<import("../../apps/opencraft-daemon/src/codex-provider-bridge.js").CodexProviderBridge["threadIdentities"]>;
   const openGateway = () => createServerCodexBridgeHost({
     observeThreadIdentities: (identities) => { bridgeIdentities = identities; },
+    allocatePrivateWorkspace: async () => ordinaryCwd,
+    authorizePrivateWorkspace: (input, receipt) => authorizeManagedCodexSelection(managedWorkspace, input, receipt),
     coreEndpoint: coreSock,
     coreAuthToken: "core-token",
     bridge: {
@@ -738,6 +745,23 @@ test("ServerCodexBridgeHost runs single-stack Codex Bridge with sender attributi
   assert.ok(nativeParent.env?.PERSONAL_ONLY?.length);
   assert.ok(nativeParent.env?.SHARED_KEY && nativeParent.env.SHARED_KEY.length > "synthetic-personal".length);
   assert.equal(nativeParent.env?.OWNER_KEY?.length, 8);
+
+  await t.test("the server bridge admits only allocator-owned selection of a managed workspace", async () => {
+    const retained = await rpc("managed-ordinary", "thread/start", { model: "gpt-test" }, aliceActorOnly);
+    assert.equal(retained.thread.cwd, ordinaryCwd);
+    for (const [idx, cwd] of [managedWorkspace, ordinaryCwd, scheduledCwd].entries()) {
+      await assert.rejects(rpc(`managed-explicit-${idx}`, "thread/start", {
+        cwd, runtimeWorkspaceRoots: [cwd], managedCodexWorkspace: cwd,
+      }, aliceActorOnly), { code: -32602 });
+    }
+    const scheduled = await rpc("managed-scheduled", "thread/start", {
+      cwd: scheduledCwd, runtimeWorkspaceRoots: [scheduledCwd],
+    }, { ...aliceActorOnly, managedCodexWorkspace: scheduledCwd });
+    assert.equal(scheduled.thread.cwd, scheduledCwd);
+    await assert.rejects(rpc("managed-settings-explicit", "thread/settings/update", {
+      threadId: retained.thread.id, cwd: managedWorkspace,
+    }, aliceActorOnly), { code: -32602 });
+  });
 
   await t.test("recoverable side chats apply their settings and resume through a new client", async () => {
     const extensions = init.capabilities.extensions;

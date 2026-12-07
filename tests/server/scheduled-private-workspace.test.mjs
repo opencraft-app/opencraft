@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdtemp, mkdir, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { authorizeManagedCodexSelection } from '../../apps/headless-server/src/managed-codex-workspaces.ts';
 import { parseNewConversationTarget } from '../../packages/access-control/src/automation.ts';
 import { createConversationExecution } from '../../packages/access-control/src/runtime/conversation-execution.mjs';
 
@@ -9,7 +13,7 @@ const target = { serverId: 'server-a', workspace: 'empty' };
 function fixture({ enabled = true, allowFresh = true, allocationUnavailable = false } = {}) {
   const calls = [], allocations = [];
   const host = {
-    accept(channel) {
+    accept(channel, _clientId, submission) {
       channel.subscribe(message => {
         const { hostId } = message;
         if (message.type === 'hello') return channel.postMessage({ type: 'ready' });
@@ -17,7 +21,7 @@ function fixture({ enabled = true, allowFresh = true, allocationUnavailable = fa
           type: 'response', requestId: 'connect', ok: true, result: { generation: 1 },
         });
         const request = JSON.parse(message.frame);
-        calls.push(request);
+        calls.push({ ...request, submission });
         let result;
         switch (request.method) {
           case 'initialize': result = {}; break;
@@ -66,6 +70,8 @@ test('scheduled plan validation is read-only, then an authorized run binds the f
   assert.deepEqual(calls.find(call => call.method === 'thread/start').params,
     { cwd: root, runtimeWorkspaceRoots: [root], permissions: ':read-only', approvalPolicy: 'on-request' });
   assert.ok(calls.some(call => call.method === 'permissionProfile/list' && call.params.cwd === root));
+  assert.equal(calls.find(call => call.method === 'thread/start').submission.managedCodexWorkspace, root);
+  assert(!Object.hasOwn(calls.find(call => call.method === 'thread/start').params, 'managedCodexWorkspace'));
 });
 
 test('an unsupported host, revoked grant, changed policy, or unknown allocation cannot submit a fresh thread', async () => {
@@ -82,4 +88,26 @@ test('an unsupported host, revoked grant, changed policy, or unknown allocation 
     assert.equal(allocations.length, row.count);
     assert.equal(calls.filter(call => call.method === 'thread/start').length, 0);
   }
+});
+
+test('caller-selected cwd, aliases and writable roots cannot claim the dedicated tree', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'managed-workspace-selection-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const managed = join(directory, 'managed'), retained = join(directory, 'retained');
+  const cwd = join(managed, 'thread-' + 'b'.repeat(64)), alias = join(directory, 'alias');
+  await mkdir(cwd, { recursive: true });
+  await mkdir(retained);
+  await symlink(cwd, alias);
+  await authorizeManagedCodexSelection(managed, { cwd: retained, runtimeWorkspaceRoots: [retained] });
+  for (const payload of [{ cwd: managed }, { cwd }, { cwd: alias }, { cwd: retained, runtimeWorkspaceRoots: [managed] },
+    { cwd: retained, runtimeWorkspaceRoots: [directory] },
+    { cwd: retained, sandboxPolicy: { writableRoots: [alias] } },
+    { cwd: retained, config: { 'sandbox_workspace_write.writable_roots': [directory] } },
+    { cwd: retained, config: { sandbox_workspace_write: { writable_roots: [cwd] } } }]) {
+    await assert.rejects(authorizeManagedCodexSelection(managed, payload), /allocation owner/u);
+  }
+  await assert.rejects(authorizeManagedCodexSelection(managed, { cwd, runtimeWorkspaceRoots: [managed] }, cwd), /does not match/u);
+  await assert.rejects(authorizeManagedCodexSelection(managed,
+    { cwd, runtimeWorkspaceRoots: [cwd], sandboxPolicy: { writableRoots: [managed] } }, cwd), /allocation owner/u);
+  await authorizeManagedCodexSelection(managed, { cwd, runtimeWorkspaceRoots: [cwd] }, cwd);
 });

@@ -129,7 +129,7 @@ export async function handsUnixSandboxBackend(options: HandsUnixBackendOptions):
   };
 }
 
-export interface HandsExecutionOwnerOptions { endpoint: string; tokenFile: string; executable: string; workspace: string; projectlessWorkspace?: string; managedCodexRoot?: string; resources: SandboxResources; verifyCgroup?: boolean }
+export interface HandsExecutionOwnerOptions { endpoint: string; tokenFile: string; executable: string; workspace: string; projectlessWorkspace?: string; managedCodexWorkspace?: { root: string; confirms(cwd: string): Promise<boolean> }; resources: SandboxResources; verifyCgroup?: boolean }
 /**
  * cgroup v1 mounts the CPU controller either co-mounted with cpuacct (named
  * "cpu,cpuacct" or "cpuacct,cpu") or on its own ("cpu"). Fails closed when no
@@ -170,8 +170,8 @@ export async function startHandsExecutionOwner(options: HandsExecutionOwnerOptio
   if (![options.endpoint, options.tokenFile, options.executable, options.workspace].every(isAbsolute)) throw Error("Invalid Hands owner configuration");
   const [workspace, executable] = await Promise.all([realpath(options.workspace), realpath(options.executable)]);
   const roots = [workspace];
-  for (const projectless of [options.projectlessWorkspace, options.managedCodexRoot]) {
-    if (projectless === undefined) continue;
+  const projectless = options.projectlessWorkspace;
+  if (projectless !== undefined) {
     if (!isAbsolute(projectless)) throw Error("Invalid Hands projectless workspace");
     // A deployment can alias its data mount. Resolve the trusted parent but
     // reject a projectless root that redirects elsewhere.
@@ -180,6 +180,9 @@ export async function startHandsExecutionOwner(options: HandsExecutionOwnerOptio
       throw Error("Invalid Hands projectless workspace");
     roots.push(canonical);
   }
+  const managed = options.managedCodexWorkspace;
+  if (managed && (!isAbsolute(managed.root) || await realpath(managed.root) !== managed.root))
+    throw Error("Invalid Hands managed Codex root");
   if (options.verifyCgroup) await verifyHandsCgroup(options.resources);
   let token: string;
   try { token = await privateToken(options.tokenFile); }
@@ -244,10 +247,13 @@ export async function startHandsExecutionOwner(options: HandsExecutionOwnerOptio
           || typeof command.cwd !== "string" || typeof command.env !== "object" || !command.env
           || Object.entries(command.env).some(([key, value]) => !allowedEnvironment.has(key) || typeof value !== "string" || value.includes("\0"))) throw Error();
         const cwd = await realpath(command.cwd);
-        if (!roots.some(root => {
+        const within = (root: string) => {
           const rel = relative(root, cwd);
           return rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel);
-        })) throw Error();
+        };
+        if (managed && within(managed.root)) {
+          if (command.cwd !== cwd || cwd === managed.root || !await managed.confirms(cwd)) throw Error();
+        } else if (!roots.some(within)) throw Error();
         // No asynchronous operation between checking the lease and owning its child.
         if (closing || socket.destroyed) return;
         child = spawn(executable, command.command.slice(1), { cwd,

@@ -189,6 +189,7 @@ export interface WorkspaceHostAssembly {
     engineHostDescriptor: string | undefined;
     isReleaseSmokeThread?(threadId: string): boolean;
     allocatePrivateWorkspace?(key: string): Promise<string>;
+    authorizePrivateWorkspace?(input: Record<string, unknown>): Promise<void>;
     machineIdentity: { machineId: string };
     readProjects?: (params: import("@opencraft/appserver-protocol/generated/v2").ProjectListParams) => Promise<unknown>;
   }): WorkspaceHostConversationExecution & Record<string, unknown>;

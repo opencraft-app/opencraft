@@ -292,7 +292,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
      * explicit Host input submission recorded in the execution lease store.
      * Refuses engines this process cannot run before any engine starts.
      */
-    openConversationExecution({ engines, engineHostDescriptor, machineIdentity, isReleaseSmokeThread, readProjects, allocatePrivateWorkspace }) {
+    openConversationExecution({ engines, engineHostDescriptor, machineIdentity, isReleaseSmokeThread, readProjects, allocatePrivateWorkspace, authorizePrivateWorkspace }) {
       if (engines.some((engine) => !["dsh", "pi"].includes(engine)) && !engineHostDescriptor)
         throw new Error("ACP and Claude execution require an independent Engine Host descriptor");
       // Pi inside Main cannot host a receiver: delivered ENV must not reach this
@@ -304,7 +304,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
         engines,
         readProjects,
         modelCatalog: true,
-        allocatePrivateWorkspace,
+        allocatePrivateWorkspace, authorizePrivateWorkspace,
         connectedAgentsOwner: engines.includes("dsh") ? "dsh" : undefined,
         getInputs: async (engine) => {
           const inputs =

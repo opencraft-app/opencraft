@@ -47,6 +47,8 @@ export interface TransportSubmissionContext {
   readonly validUntil?: number;
   /** Project selected in the Server catalog for a trusted conversation allocation. */
   readonly serverProjectId?: string;
+  /** Exact fresh cwd from a scheduled allocation receipt, never decoded from a client frame. */
+  readonly managedCodexWorkspace?: string;
   /** Headless-owned collaboration admission. Never decoded from a wire frame. */
   readonly collaborationRequestId?: string;
   /** Trusted Hub orchestration only; never parsed from a client frame. */
