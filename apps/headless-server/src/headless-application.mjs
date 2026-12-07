@@ -19,6 +19,7 @@ import { deploymentOperator } from "@opencraft/access-control/deployment-operato
 import { localExecutionCli } from "@opencraft/session-capabilities/execution-cli";
 import { readConversationCurrentTurn } from "./conversation-execution.mjs";
 import { openAutomationReleaseSmoke } from "./automation-release-smoke.mjs";
+import { createConversationCapability } from "@opencraft/session-capabilities/conversation";
 import { createAutomationCapability } from "@opencraft/session-capabilities/automation";
 import { executionCliSourceToken } from '@opencraft/session-capabilities/credentials';
 import { codexAdmissionPaused,createServerCodexBridge,openCodexRollbackHistory,readCodexBridgeConfiguration } from '@opencraft/opencraft-daemon/bridge-execution-admission';
@@ -611,6 +612,19 @@ export async function startHeadlessServer(options = {}, composition = {}) {
       createConnectors: ({ access, hosts, admitted, resolveServer }) => new HeadlessConnectors(join(dataDirectory, "connectors"), access,
         hosts, capabilities, admitted, undefined, resolveServer, ownerWake),
       machineId: machineIdentity.machineId, defaultEngine: options.defaultEngine ?? (engines.includes("dsh") ? "dsh" : "pi"), conversationExecution });
+    if (threadOrchestration) capabilities.register(createConversationCapability(async (session, request, signal) => {
+      const { execution, context: { actor, host } } = session;
+      const source = await actorCollaboration.executionContext(session.threadId, execution);
+      const { context, turnId } = source;
+      if (!turnId || context.actorId !== actor.id || context.generation !== actor.generation)
+        return { error: "execution_delegation_required" };
+      const current = await readConversationCurrentTurn(clientSession.appHost.current(),
+        { hostId: host.id, threadId: session.threadId }, { sender: null, actorContext: context });
+      if (current?.id !== turnId || current.status !== "inProgress")
+        return { error: "execution_delegation_required" };
+      signal.throwIfAborted();
+      return threadOrchestration.cli(session, request);
+    }));
     if (threadOrchestration && actorCollaboration.supportsScheduledCreation) {
       connectorService.attachAutomation();
       const automationSource = async (session, live) => {

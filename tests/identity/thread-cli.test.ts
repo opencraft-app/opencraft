@@ -17,6 +17,8 @@ import { Collaboration, type ConversationExecutionPort } from '../../packages/ac
 import { OrchestrationRuntimeWorker } from '../../packages/access-control/src/orchestration-runtime-store';
 import { ThreadOrchestrationBroker, type OrchestrationExecutionPort } from '../../packages/access-control/src/thread-orchestration-broker';
 import { SessionCapabilities } from '../../packages/session-capabilities/src/index';
+import { createConversationCapability } from '../../packages/session-capabilities/src/conversation';
+import { createBridgeSessionMcp } from '../../apps/opencraft-daemon/src/bridge-execution-admission';
 import { executionCliSourceToken } from '../../packages/session-capabilities/src/credentials';
 import { hostExecutionCli,waitForExecutionCliBinding } from '../../packages/session-capabilities/src/execution-cli';
 import { SessionCapabilityMcp } from '../../packages/session-capabilities/src/mcp';
@@ -328,4 +330,97 @@ test('connected execution CLI becomes readable only after the native start recei
   driver.project(JSON.stringify({id:'start',result:{turn:{id:'native-turn',items:[]}}}));
   assert.equal((await f.run(lease!.environment.OPENCRAFT_THREAD_CLI,'output',ref('old-private'))).history.entries[0].text,'Child result');
   await lease!.revoke();
+});
+
+
+test('execution-bound MCP collaboration shares the CLI ledger and refuses other sessions and resources', async t => {
+  const f = await fixture(t);
+  f.capabilities.resolveContext(async session => {
+    const host = { id: 'host', engine: 'codex' };
+    try {
+      if (!session.execution || session.serverId !== 'server') return { host };
+      const { delegation: { context } } = f.service.executionSource(session.threadId, session.execution);
+      return { host, actor: { id: context.actorId, generation: context.generation, bindings: [] } };
+    } catch { return { host }; }
+  });
+  let lostReplyAttempts = 0;
+  f.capabilities.register(createConversationCapability(async (session, request) => {
+    const result = await f.broker.cli(session, request);
+    if (request.idempotencyKey === 'lost-reply' && ++lostReplyAttempts === 1)
+      throw Object.assign(new Error('Lost response after commit'), { code: 'conversation_outcome_unknown' });
+    return result;
+  }));
+  const bridge = createBridgeSessionMcp(f.mcp, threadId => ({ serverId: 'server', threadId }),
+    session => f.capabilities.refresh(session));
+  t.after(() => bridge.close());
+
+  async function connect(config: Record<string, unknown>) {
+    const client = new Client({ name: 'conversation-mcp-regression', version: '1' });
+    t.after(() => client.close());
+    await client.connect(new StreamableHTTPClientTransport(new URL(String(config.url)), {
+      requestInit: { headers: config.http_headers as Record<string, string> },
+    }));
+    return client;
+  }
+  async function call(client: Client, name: string, args: Record<string, unknown>, failed = false) {
+    const result = await client.callTool({ name: 'conversation_' + name, arguments: args });
+    assert.equal(result.isError, failed);
+    assert.ok(Array.isArray(result.content));
+    return JSON.parse((result.content[0] as { text: string }).text);
+  }
+  f.policy.created('server', 'parent', f.owner, 'private');
+  f.policy.created('server', 'other-parent', f.other, 'private');
+  f.service.authorizeExecution(f.other, 'other-parent', 'other-input');
+  f.service.executionStarted('other-parent', 'other-input', 'other-turn');
+
+  const configuration = (await bridge.sessionMcp(f.session))!;
+  const client = await connect(configuration);
+  const catalog = await client.listTools();
+  assert.ok(catalog.tools.some(tool => tool.name === 'conversation_spawn'));
+  assert.equal((configuration.tools as any).conversation_spawn.approval_mode, 'approve');
+  assert.equal((await call(client, 'context', {})).reference, ref('parent'));
+  const spawn = { title: 'Delegate work', prompt: 'Implement isolated work', idempotencyKey: 'shared-spawn' };
+  const child = await call(client, 'spawn', spawn);
+  const opened = await f.open();
+  assert.equal((await f.run(opened.launcher, 'spawn', '--title', spawn.title, '--prompt', spawn.prompt, '--idempotency-key', spawn.idempotencyKey)).operationId, child.operationId);
+  assert.equal(f.created.size, 1);
+  const reference = ref(child.threadId);
+  assert.equal((await call(client, 'list_children', {})).children[0].reference, reference);
+  assert.equal((await call(client, 'show', { reference })).entries[0].text, 'Child result');
+  assert.equal((await call(client, 'output', { reference })).history.entries[0].text, 'Child result');
+  const tell = { reference, message: 'A follow-up', idempotencyKey: 'shared-tell' };
+  const queued = await call(client, 'tell', tell);
+  assert.equal(queued.delivery, 'queued');
+  assert.equal((await call(client, 'tell', tell)).operationId, queued.operationId);
+  assert.equal((await call(client, 'operation_show', { id: queued.operationId })).operationId, queued.operationId);
+  assert.equal((await call(client, 'input_status', { id: child.operationId })).contextEvidence, null);
+  const waitArgs = { references: [reference], timeoutMs: 0, idempotencyKey: 'wait-once' };
+  const wait = await call(client, 'wait', waitArgs);
+  assert.equal((await call(client, 'wait', waitArgs)).waitTicketId, wait.waitTicketId);
+  assert.equal(wait.settled, false);
+  assert.equal((await call(client, 'operation_show', { id: wait.waitTicketId })).operationId, wait.waitTicketId);
+
+  const uncertain = { title: 'Another child', prompt: 'Separate work', idempotencyKey: 'lost-reply' };
+  assert.equal((await call(client, 'spawn', uncertain, true)).error, 'conversation_outcome_unknown');
+  assert.equal(lostReplyAttempts, 1);
+  assert.equal(f.created.size, 2);
+  assert.ok((await call(client, 'spawn', uncertain)).operationId);
+  assert.equal(f.created.size, 2);
+
+  assert.equal((await call(client, 'output', { reference: ref('other-parent') }, true)).error, 'conversation_action_denied');
+  const other = await connect((await bridge.sessionMcp({ serverId: 'server', threadId: 'other-parent',
+    execution: { inputId: 'other-input', executionId: 'other-execution' } }))!);
+  assert.equal((await call(other, 'context', {})).reference, ref('other-parent'));
+  assert.deepEqual((await call(other, 'list_children', {})).children, []);
+  assert.equal((await call(other, 'context', { threadId: 'parent' }, true)).error, 'invalid_conversation_arguments');
+  assert.equal((await call(other, 'operation_show', { id: child.operationId }, true)).error, 'operation_unavailable');
+  const ambient = await connect(f.mcp.config({ serverId: 'server', threadId: 'parent' })!);
+  assert.equal((await call(ambient, 'context', {}, true)).error, 'execution_delegation_required');
+  const mismatched = await connect({
+    ...configuration, http_headers: { Authorization: 'Bearer ' + f.mcp.token({ ...f.session, threadId: 'other-parent' }) },
+  });
+  assert.equal((await mismatched.callTool({ name: 'conversation_spawn', arguments: spawn })).isError, true);
+  assert.equal(f.created.size, 2);
+  bridge.completed('parent', 'human-input');
+  await assert.rejects(client.listTools());
 });
