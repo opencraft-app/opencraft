@@ -69,6 +69,13 @@ If the execution launcher is missing or inaccessible, check the engine and
 Host deployment. Never reuse a descriptor from another turn or substitute
 employee credentials for the execution CLI.
 
+On split Docker deployments, the Gateway issues these short-lived launchers
+into the shared execution mount. This is not an isolation boundary between
+concurrent shells with the same UID or root Hands shells. They may read one
+another's launcher and connection bearer while both leases are live. Use
+shell CLI mode only where those shells share the same trust boundary. Per-run
+filesystem isolation is separate work.
+
 The older grant-based `create --grant-id`, `update` and `run` syntax remains
 available for installations using pre-authorized legacy project grants.
 

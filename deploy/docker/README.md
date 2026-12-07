@@ -205,6 +205,9 @@ symlink inside the workspace to select state: use the explicit mount paths.
 The Gateway creates execution-bound CLI launchers in the shared execution mount,
 so the paths returned to Hands exist there. Signing keys and account state remain
 in private application state; they are not exposed with the CLI directory.
+Same-UID or root Hands shells can still read one another's live launchers and
+their short-lived connection bearers. The shared mount is for trusted shells,
+not per-run credential isolation.
 
 The Hands workspace agent also supervises the unified Workbench terminal owner. Gateway routes
 authenticated local Host `process/*` requests through `execution/terminal.sock`
