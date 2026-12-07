@@ -49,7 +49,7 @@ export function initializeHeadlessCodexHost(appHostServer, { timeoutMs = 10_000,
  * successful connections are monitored until shutdown.
  */
 function maintainHeadlessHost(appHostServer, hostId, connect, {
-  retryMs = 1_000, maxRetryMs = 30_000, pollMs = 30_000, report, unavailableCode, executionUnavailableCode,
+  retryMs = 1_000, maxRetryMs = 30_000, pollMs = 30_000, report, unavailableCode, executionUnavailableCode, probe,
 } = {}) {
   const controller = new AbortController();
   let timer, attempt = 0, current = { state: 'connecting', attempt: 0 };
@@ -64,6 +64,8 @@ function maintainHeadlessHost(appHostServer, hostId, connect, {
   };
   const monitor = () => {
     if (controller.signal.aborted) return;
+    // A legacy identity-only Host can be open before its engine transport exists.
+    if (probe) { void initialize(); return; }
     if (appHostServer.hostState(hostId) === 'open') {
       const execution = appHostServer.hostExecutionState?.(hostId);
       publish(execution === 'recovering' || execution === 'unavailable'
@@ -75,6 +77,8 @@ function maintainHeadlessHost(appHostServer, hostId, connect, {
   const initialize = async () => {
     attempt++;
     try {
+      await probe?.();
+      controller.signal.throwIfAborted();
       await connect(controller.signal);
       if (controller.signal.aborted) return;
       attempt = 0; publish({ state: 'ready', attempt: 0 }); schedule(pollMs, monitor);

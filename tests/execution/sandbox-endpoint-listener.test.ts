@@ -204,3 +204,64 @@ test("unconfirmed relay cleanup is reported to the lifecycle owner and fails lis
   await until(() => cleanup === 1);
   await assert.rejects(listener.close(), /unconfirmed/);
 });
+
+test("a target EOF releases the only slot even if the local peer never sends EOF", { timeout: 10_000 }, async (t) => {
+  const { h, sandbox } = await setup(t);
+  const target = await h.listen((socket) => socket.end("last bytes"));
+  const listener = await createSandboxEndpointListener({
+    sandbox,
+    target: { unix: target },
+    authorize: async () => {},
+    onCleanupUnconfirmed() {},
+    maxConnections: 1,
+  });
+  try {
+    const first = await dial(listener.path);
+    const output = collect(first);
+    assert.equal(await output.ended, true);
+    assert.equal(output.bytes.toString(), "last bytes");
+    // Deliberately leave the first peer's write side open.
+    const second = await dial(listener.path);
+    const next = collect(second);
+    assert.equal(await next.ended, true);
+    assert.equal(next.bytes.toString(), "last bytes");
+    first.destroy();
+    second.destroy();
+  } finally {
+    await listener.close();
+  }
+});
+
+test("a client FIN lets the target finish, but a target that never finishes cannot hold the slot", { timeout: 10_000 }, async (t) => {
+  const { h, sandbox } = await setup(t);
+  let opened = 0;
+  const target = await h.listen(socket => {
+    if (++opened === 1) {
+      socket.resume(); // Keep the write half open even after reading EOF.
+    } else {
+      socket.once("data", () => socket.end("reused"));
+    }
+  });
+  const listener = await createSandboxEndpointListener({
+    sandbox,
+    target: { unix: target },
+    authorize: async () => {},
+    onCleanupUnconfirmed() {},
+    maxConnections: 1,
+    halfCloseTimeoutMs: 50,
+  });
+  try {
+    const first = await dial(listener.path);
+    const output = collect(first);
+    first.end("request");
+    assert.equal(await output.ended, true);
+    const second = await dial(listener.path);
+    const next = collect(second);
+    second.end("next request");
+    assert.equal(await next.ended, true);
+    assert.equal(next.bytes.toString(), "reused");
+    second.destroy();
+  } finally {
+    await listener.close();
+  }
+});

@@ -41,12 +41,14 @@ export interface EdgeAssembly {
     observability: unknown;
     ownerWake: unknown;
     getExecutionHealth: unknown;
+    legacyHostsOptional?: boolean;
     hostReadiness(): Record<string, unknown>;
     /** The client-session module's Web sessions, spread at their original keys. */
     sessions: Record<string, unknown>;
     agent: {
-      readonly websocketUrl?: string;
+      readonly websocketUrl?: string | null;
       readonly resolveWebsocketUrl?: unknown;
+      readonly resolveProxyWebsocketUrl?: unknown;
       readonly storageOutcomes?: readonly unknown[];
     } | undefined;
     agentIdentity: { readonly store: { readonly outcome: EdgeStoreOutcome } } | null | undefined;

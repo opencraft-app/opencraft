@@ -14,10 +14,11 @@ function controlBase(d) {
 /** A gateway attachment has no execution or storage ownership. Re-read the
  * private descriptor (file or resolved endpoint) on reconnect; never fall back to an
  * in-process engine. */
-export async function attachEngineHost(source, dataDirectory, machineId, engines, defaultEngine) {
+export async function attachEngineHost(source, dataDirectory, machineId, engines, defaultEngine, { defer = false, proxySource } = {}) {
   const descriptor = descriptorReader(source);
-  const read = async () => {
-    const d = await descriptor();
+  let last;
+  const read = async (readDescriptor = descriptor) => {
+    const d = await readDescriptor();
     let base;
     try { privateHostWebsocket(d.websocketUrl); base = controlBase(d); } catch { base = undefined; }
     if (
@@ -48,7 +49,9 @@ export async function attachEngineHost(source, dataDirectory, machineId, engines
       [...health.engines].sort().join() !== [...engines].sort().join()
     )
       throw new Error('Independent execution Host is unavailable');
-    return { descriptor: d, health, base };
+    const current = { descriptor: d, health, base };
+    last = current;
+    return current;
   };
   const input = async (action, threadId, fields = {}) => {
     const { descriptor: d, base } = await read();
@@ -70,10 +73,10 @@ export async function attachEngineHost(source, dataDirectory, machineId, engines
       throw new Error('Invalid execution Host input receipt');
     return receipt;
   };
-  const initial = await read();
+  if (!defer) await read();
   return {
-    websocketUrl: initial.descriptor.websocketUrl,
-    storageOutcomes: initial.health.storage,
+    websocketUrl: last?.descriptor.websocketUrl ?? null,
+    get storageOutcomes() { return last?.health.storage; },
     inputs: {
       policy: threadId => input('policy', threadId).catch(() => undefined),
       receipt: (threadId, inputId, includeCompletion) => input('receipt', threadId, { inputId, includeCompletion }),
@@ -82,6 +85,7 @@ export async function attachEngineHost(source, dataDirectory, machineId, engines
         (await canAdmit()) ? input('submit', threadId, { inputId, text, permissionSnapshot, ...(releaseSmoke ? { releaseSmoke } : {}), ...(maintenanceTurnId ? { maintenanceTurnId } : {}) }) : null,
     },
     resolveWebsocketUrl: async () => (await read()).descriptor.websocketUrl,
+    ...(proxySource ? { resolveProxyWebsocketUrl: async () => (await read(proxySource)).descriptor.websocketUrl } : {}),
     /** The process holding the Thread's execution as the owner reports it: its PID (the
      * owner's namespace) and incarnation (attested by the owner). Never resolved locally. */
     getExecutionIdentity: async threadId => {
@@ -116,6 +120,7 @@ export async function readEngineHostIdentity(source) {
     descriptor.machineId,
     descriptor.engines,
     descriptor.defaultEngine,
+    { defer: true },
   );
   return attachment.getIdentity();
 }

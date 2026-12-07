@@ -590,7 +590,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     const engines = options.engines ?? ["dsh"];
     let releaseSmokeRouting;
     const isReleaseSmokeThread = threadId => releaseSmokeRouting?.isManagedThread(threadId) === true;
-    const projects = engines.length === 0 ? new ProjectRepository(fileStateDocumentStore(join(dataDirectory, "projects"))) : undefined;
+    const projects = engines.length === 0 || options.legacyHostsOptional ? new ProjectRepository(fileStateDocumentStore(join(dataDirectory, "projects"))) : undefined;
     const conversationExecution = workspaceHost.openConversationExecution({ engines,
       engineHostDescriptor: options.engineHostDescriptor, machineIdentity, isReleaseSmokeThread,
       ...(projects ? { readProjects: params => projects.list(params) } : {}) });
@@ -792,7 +792,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         })() } } : {}),
       }),
       attachIndependentEngine: options.engineHostDescriptor ? () => attachEngineHost(options.engineHostDescriptor, dataDirectory, machineIdentity.machineId,
-        engines, defaultEngine) : undefined,
+        engines, defaultEngine, { defer: options.legacyHostsOptional, proxySource: options.engineHostProxyDescriptor }) : undefined,
       // Shared with the independent engine host: one in-process or independent Pi owner per data directory.
       acquirePiOwner: () => acquireOwnerLock(join(dataDirectory, "pi-owner.lock")),
       createPiEngine: async ({ executionCli, executionGit, sessionCapabilities }) => {
@@ -824,7 +824,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         return { database, store: new ExecutionLeaseStore(database.database) };
       },
       reportedExecutionProcess, observeOwnProcess: () => observeNativeExecutionProcess(process.pid),
-      createExecutionRecovery: createWebSocketExecutionTurnInspector });
+      createExecutionRecovery: createWebSocketExecutionTurnInspector, legacyHostsOptional: options.legacyHostsOptional });
     const mcpApps = installation.openMcpApps(() => openMcpAppsService(join(dataDirectory, "mcp-apps.sqlite")));
     // Reuse the deployment's existing Codex ledger without starting a Codex
     // transport or opening/migrating its writer from the DSH/Pi entry.
@@ -1208,7 +1208,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     await edge.openWeb({ createWebServer: options.createWebServer ?? createWorkbenchWebServer,
       webRoot, userPluginDirectory, productPluginAssets, workbenchAssetsPlugin: options.workbenchAssetsPlugin,
       webRelease, isolateBrowserStorage: options.isolateBrowserStorage, machineIdentity,
-      observability, ownerWake, getExecutionHealth: options.getExecutionHealth, hostReadiness: workspaceHost.hostReadiness,
+      observability, ownerWake, getExecutionHealth: options.getExecutionHealth, hostReadiness: workspaceHost.hostReadiness, legacyHostsOptional: options.legacyHostsOptional,
       // The App Server, driver, query and Hands sessions for the server's own Host.
       sessions: clientSession.openWebSessions({ actorCollaboration, conversationExecution, signExecutionCli, operator, isReleaseSmokeThread, usageQueries, actorStore,
         terminalService: options.terminalOwner ? terminalService : undefined, terminalScope, fileSystem, resourceAuthority,

@@ -445,6 +445,7 @@ export async function createWorkbenchWebServer({
   getPluginHealth,
   getExecutionHealth,
   getHostReadiness,
+  legacyHostsOptional = false,
   desktopService = null,
   desktopAccess = "loopback",
   speechService = null,
@@ -513,7 +514,10 @@ export async function createWorkbenchWebServer({
   const userPluginCatalog = userPluginDirectory ? await createUserPluginCatalog(userPluginDirectory, loadUserPlugins) : null;
   if (sshServerDescriptors.length && !loopbackOnly && !sshManagement?.options.publicAccess) throw new Error("SSH Server catalog requires a protected listener");
   const normalizedTarget = appServerTarget === null ? null : normalizeTarget(appServerTarget);
-  const platformOnlyHost = appHostServer !== null && normalizedTarget === null && resolveAppServerTarget === undefined;
+  const appServerConfigured = normalizedTarget !== null || typeof resolveAppServerTarget === "function";
+  const hostsReady = hosts => Object.entries(hosts).every(([id, host]) =>
+    (legacyHostsOptional && id === "opencraft-server") || host.state === "ready");
+  const platformOnlyHost = appHostServer !== null && !appServerConfigured;
   const sameOrigin = (request, requireOrigin) => {
     const localOrigin = localAccess?.origin(request);
     return (!!localOrigin && (!requireOrigin || request.headers.origin === localOrigin))
@@ -690,15 +694,15 @@ export async function createWorkbenchWebServer({
         try {
           const health = await getExecutionHealth();
           const hosts=getHostReadiness?.()??{};
-          const ok=health.ok===true && Object.values(hosts).every(host=>host.state==='ready');
-          sendJson(response, ok ? 200 : 503, { ...health, ok, storage: getStorageOutcomes?.() ?? [], ...(getPluginHealth ? {plugins:getPluginHealth()} : {}), ...(getHostReadiness ? { hosts: getHostReadiness() } : {}) });
+          const ok=health.ok===true && hostsReady(hosts);
+          sendJson(response, ok ? 200 : 503, { ...health, ok, storage: getStorageOutcomes?.() ?? [], ...(getPluginHealth ? {plugins:getPluginHealth()} : {}), ...(getHostReadiness ? { hosts } : {}) });
         } catch { sendJson(response, 503, { ok: false }); }
         return;
       }
       if (url.pathname === "/__opencraft_health") {
         const hosts=getHostReadiness?.()??{};
-        const ok=Object.values(hosts).every(host=>host.state==='ready');
-        sendJson(response, ok ? 200 : 503, { ok, appServerConfigured: normalizedTarget !== null, ...(getPluginHealth ? {plugins:getPluginHealth()} : {}), ...(getHostReadiness ? { hosts: getHostReadiness() } : {}), ...(getStorageOutcomes ? { storage: getStorageOutcomes() } : {}) });
+        const ok=hostsReady(hosts);
+        sendJson(response, ok ? 200 : 503, { ok, appServerConfigured, ...(getPluginHealth ? {plugins:getPluginHealth()} : {}), ...(getHostReadiness ? { hosts } : {}), ...(getStorageOutcomes ? { storage: getStorageOutcomes() } : {}) });
         return;
       }
       if (url.pathname === "/__opencraft_ssh_servers") {
@@ -758,7 +762,7 @@ export async function createWorkbenchWebServer({
         return;
       }
       if (url.pathname === "/appserver") {
-        if (normalizedTarget === null) {
+        if (!appServerConfigured) {
           sendJson(response, 404, { ok: false, error: "AppServer proxy is not available in this host" });
           return;
         }
@@ -1082,7 +1086,7 @@ export async function createWorkbenchWebServer({
       socket.destroy();
       return;
     }
-    if (normalizedTarget === null) {
+    if (!appServerConfigured) {
       socket.destroy();
       return;
     }

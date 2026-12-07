@@ -696,6 +696,7 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       reportedExecutionProcess,
       observeOwnProcess,
       createExecutionRecovery,
+      legacyHostsOptional,
     }) {
       if (!agent) return { agentIdentity: undefined, executionStore: undefined, resolveExecutionNative: async () => null };
       if (createThreadMetadata)
@@ -731,11 +732,16 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
       );
       // A finite read-only reconciliation restores the original pre-send lease,
       // including tools born before Gateway loss; failure stays unknown.
+      const deadline = legacyHostsOptional ? performance.now() + 10_000 : Infinity;
       for (const threadId of executionStore.unsettledThreads().slice(0, 256)) {
+        if (performance.now() >= deadline) break;
         try {
-          const native = await resolveExecutionNative(threadId);
           const observation = agent.getExecutionIdentity ? await agent.getExecutionIdentity(threadId) : null;
-          if (native && observation?.turn && observation.pid === native.pid) {
+          const native = observation
+            ? observation.pid === null ? null : await reportedExecutionProcess(observation)
+            : await resolveExecutionNative(threadId);
+          if (!native) continue;
+          if (observation?.turn && observation.pid === native.pid) {
             const turn = observation.turn;
             executionStore.reconcile(
               threadId,
@@ -750,11 +756,19 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
             );
           } else {
             const result = await recovery.readThread(threadId);
-            if (native && Array.isArray(result?.thread?.turns))
+            if (Array.isArray(result?.thread?.turns))
               executionStore.reconcile(threadId, result.thread.turns, native.incarnation);
           }
         } catch {
-          /* Authority cannot be inferred from a failed recovery read. */
+          // An unreadable execution is not proof that its Host is down.
+          // Only abandon the optional sweep if the Host itself cannot answer.
+          if (legacyHostsOptional && performance.now() < deadline) {
+            try {
+              await independentEngine?.getIdentity?.();
+            } catch {
+              break;
+            }
+          }
         }
       }
       return { agentIdentity, executionStore, resolveExecutionNative };
@@ -1025,7 +1039,9 @@ export function assembleWorkspaceHost({ lifecycle, capabilities, appHost, codexB
     /** Keep the configured external execution Hosts connected once the listener is up. */
     maintainReadiness(appHostServer, externalCodex) {
       if (externalCodex) codexReadiness = maintainHeadlessCodexHost(appHostServer);
-      if (independentEngine) engineReadiness = maintainIndependentEngineHost(appHostServer);
+      if (independentEngine) engineReadiness = maintainIndependentEngineHost(appHostServer, {
+        probe: independentEngine.getIdentity?.bind(independentEngine),
+      });
     },
     /** Readiness by Host for the Web health report; empty without a readiness owner. */
     hostReadiness: () => ({

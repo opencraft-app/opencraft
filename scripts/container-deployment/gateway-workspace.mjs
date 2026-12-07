@@ -40,11 +40,16 @@ export const DEFAULT_WORKSPACE_ENVIRONMENTS = "static-docker://brain static-dock
 const CONSUMED = Object.freeze({
   "codex-control": 32,
   "codex-native": 96,
-  pi: 32,
-  dsh: 32,
   terminal: 8,
   files: 32,
   browser: 8,
+});
+const LEGACY_CONSUMED = Object.freeze({
+  // Keep the 32-relay budget. Direct legacy clients must leave room for the
+  // shared Pi/DSH AppHost, control requests and short-lived history readers.
+  pi: 8,
+  "pi-proxy": 24,
+  dsh: 32,
 });
 
 const uri = (name, workspaceId = WORKSPACE_ID) =>
@@ -169,9 +174,11 @@ async function placeWorkspace({
 async function listenEndpoints({ runtime, workspaceId, consumed, directory, log, listeners }) {
   const sockets = {};
   for (const [name, maxConnections] of Object.entries(consumed)) {
+    const endpoint = name === "pi-proxy" ? "pi" : name;
     const listener = await createSandboxEndpointListener({
-      connect: (onData) => runtime.connect(uri(name, workspaceId), onData),
+      connect: (onData) => runtime.connect(uri(endpoint, workspaceId), onData),
       maxConnections,
+      ...(endpoint === "pi" || endpoint === "dsh" ? { halfCloseTimeoutMs: 5_000 } : {}),
       ...(directory ? { path: join(directory, name) } : {}),
       authorize: async () => {},
       onCleanupUnconfirmed: () =>
@@ -377,7 +384,7 @@ export async function openGatewayWorkspace({
     const sockets = await listenEndpoints({
       runtime,
       workspaceId: WORKSPACE_ID,
-      consumed: codexOnly ? Object.fromEntries(Object.entries(CONSUMED).filter(([name]) => name !== 'pi' && name !== 'dsh')) : CONSUMED,
+      consumed: codexOnly ? CONSUMED : { ...CONSUMED, ...LEGACY_CONSUMED },
       directory: runDirectory && join(runDirectory, "endpoints"),
       log,
       listeners,
@@ -425,11 +432,11 @@ export async function openGatewayWorkspace({
     // stay in the environment's namespace); `fence` attributes each report to the agent
     // incarnation that was bound around it (workspace-host-split §3.4).
     const fence = (name) => (operation) => runtime.fenced(uri(name), operation);
-    const engineDescriptor = (name) =>
+    const engineDescriptor = (name, socket = sockets[name]) =>
       Object.assign(
         async () => {
           const descriptor = await describe(name);
-          return { ...descriptor, websocketUrl: websocketOnSocket(descriptor.websocketUrl, sockets[name]) };
+          return { ...descriptor, websocketUrl: websocketOnSocket(descriptor.websocketUrl, socket) };
         },
         { fence: fence(name) },
       );
@@ -472,6 +479,7 @@ export async function openGatewayWorkspace({
       awaitEnvironmentPin,
       workspaces,
       piDescriptor: engineDescriptor("pi"),
+      piProxyDescriptor: engineDescriptor("pi", sockets["pi-proxy"]),
       dshDescriptor: engineDescriptor("dsh"),
       async codexHealth() {
         return new CodexCoreControlClient(codexRuntime.endpoint, await codexRuntime.token()).health(

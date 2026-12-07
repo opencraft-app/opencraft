@@ -43,6 +43,8 @@ export async function createSandboxEndpointListener(
     onCleanupUnconfirmed(): void;
     maxConnections?: number;
     maxBufferedBytes?: number;
+    /** Maximum drain time after either side ends. */
+    halfCloseTimeoutMs?: number;
     signal?: AbortSignal;
     /** A fixed socket path whose parent is an existing private (0700, owned) directory,
      * e.g. a container-private tmpfs; default: a fresh private temporary directory. */
@@ -52,7 +54,9 @@ export async function createSandboxEndpointListener(
   options.signal?.throwIfAborted();
   const maxConnections = options.maxConnections ?? 32,
     maxBufferedBytes = options.maxBufferedBytes ?? 8 * 1024 * 1024;
+  const halfCloseTimeoutMs = options.halfCloseTimeoutMs;
   if (
+    (halfCloseTimeoutMs !== undefined && (!Number.isSafeInteger(halfCloseTimeoutMs) || halfCloseTimeoutMs < 1)) ||
     !Number.isSafeInteger(maxConnections) ||
     maxConnections < 1 ||
     !Number.isSafeInteger(maxBufferedBytes) ||
@@ -96,11 +100,18 @@ export async function createSandboxEndpointListener(
     }
     sockets.add(socket);
     let connection: SandboxEndpointConnection | undefined, released: Promise<void> | undefined;
+    let halfCloseTimer: ReturnType<typeof setTimeout> | undefined;
     const release = () =>
       (released ??= (async () => {
+        clearTimeout(halfCloseTimer);
         socket.destroy();
         if (connection) await connection.close().catch(reportUnconfirmed);
       })());
+    const boundDrain = () => {
+      if (halfCloseTimeoutMs === undefined || halfCloseTimer || released) return;
+      halfCloseTimer = setTimeout(() => { void release(); }, halfCloseTimeoutMs);
+      halfCloseTimer.unref();
+    };
     socket.on("error", () => {
       void release();
     });
@@ -133,8 +144,12 @@ export async function createSandboxEndpointListener(
         return;
       }
       void opened.closed.then((end) => {
-        if (end === "ended") socket.end();
-        else void release();
+        // The relay is gone. Flush its final bytes and close both halves even if
+        // the client never sends FIN; there is nowhere to forward more input.
+        if (end === "ended" && !socket.destroyed) {
+          boundDrain();
+          socket.end(() => { void release(); });
+        } else void release();
       });
       let writes = Promise.resolve();
       socket.on("data", (chunk: Buffer) => {
@@ -150,7 +165,8 @@ export async function createSandboxEndpointListener(
             },
           );
       });
-      socket.on("end", () => {
+      socket.once("end", () => {
+        boundDrain();
         writes = writes
           .then(() => opened.end())
           .catch(() => {
