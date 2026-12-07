@@ -1054,7 +1054,8 @@ export class BridgeGatewaySession {
   async queue(threadId: string, method: string, params: Record<string, unknown>, queueDiscardOrigin?: QueueDiscardOrigin): Promise<unknown> {
     await this.hydrateThread(threadId);
     if (method === "thread/queue/list") return this.queueList(threadId, params);
-    const result = await this.rpc("/queue", { serverId: this.ports.serverId, threadId, method, params, queueDiscardOrigin });
+    const result = await this.rpc("/queue", { serverId: this.ports.serverId, threadId, method, params,
+      ...(queueDiscardOrigin ? { queueDiscardOrigin } : {}) });
     await this.pull().catch(() => {}); // The queue owner has already committed its result.
     if (method === "thread/queue/find") {
       const page = record(result), row = record(page?.queuedSubmission);
@@ -1141,7 +1142,8 @@ export class BridgeGatewaySession {
   ): Promise<unknown> {
     await this.hydrateThread(threadId);
     const body = { serverId: this.ports.serverId, threadId, commandId, method, params,
-      ...(options?.retryRejectedTurn ? { retryRejectedTurn: true } : {}), queueDiscardOrigin: options?.queueDiscardOrigin };
+      ...(options?.retryRejectedTurn ? { retryRejectedTurn: true } : {}),
+      ...(options?.queueDiscardOrigin ? { queueDiscardOrigin: options.queueDiscardOrigin } : {}) };
     beforeDispatch?.();
     let alreadyAccepted = false;
     try {
