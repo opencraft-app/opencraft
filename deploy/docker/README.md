@@ -146,9 +146,17 @@ start its own read-only and workspace-write sandboxes. The other roles use
 Docker's default profile. If a site sets `--project-directory` outside this
 directory, set `OPENCRAFT_HANDS_SECCOMP_PROFILE` to the absolute path of
 `seccomp/hands.json`. The portable export includes the profile.
-The Docker host's AppArmor policy also needs to permit the sandbox's child
-user and mount namespaces. Ubuntu's default AppArmor policy can block them
-independently of seccomp.
+On an AppArmor host, Hands also needs a host policy that permits Bubblewrap
+to create a child user namespace, set up its mounts, and use capabilities
+inside that namespace (including configuring loopback in its private network
+namespace). Ubuntu 24.04 can restrict these capabilities even when the
+container itself is AppArmor-unconfined, through
+`kernel.apparmor_restrict_unprivileged_userns`. A namespace, mount or
+`bwrap: loopback: Failed RTM_NEWADDR` error can thus be an AppArmor denial
+even with the correct seccomp profile. Inspect the host's AppArmor audit
+log and apply a policy scoped to Hands if needed. Setting that sysctl to
+`0` relaxes the restriction host-wide. The shipped deployment does not do
+that or disable AppArmor.
 
 ## Deploy prebuilt role images
 
@@ -850,6 +858,13 @@ opencraft-github-build.timer` shows the next run; build logs are available throu
 node --import tsx --test ../tests/server/container-deployment.test.mjs ../tests/server/container-service.test.mjs ../tests/server/workspace-agent.test.mjs ../tests/server/gateway-workspace.test.mjs
 OPENCRAFT_IMAGE=opencraft:local node ../scripts/smoke/server/smoke-container.mjs
 ```
+
+Run the smoke on a host whose AppArmor policy permits the operations above.
+The GitHub-hosted jobs instead use `bash scripts/ci/smoke-container.sh` from
+the checkout root on a disposable runner. That wrapper temporarily relaxes
+the runner's user-namespace sysctl, restores it on exit, and applies an
+AppArmor overlay to the smoke's Hands container only. It does not disable
+seccomp and is not a production deployment command.
 
 Acceptance must prove more than HTTP readiness: recreate only Gateway and check
 that Brain PIDs and the Hands worker PID are unchanged, that an existing browser

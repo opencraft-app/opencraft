@@ -97,6 +97,27 @@ Account, model and external channel provisioning is separate. Health and file RP
 checks do not prove an authenticated model turn.
 No model requests are made by this drill. Do not copy production state to test hosts.
 
+## Codex command sandboxes in Hands
+
+The bundle includes `seccomp/hands.json`, the Moby default profile plus
+`pivot_root`, for Codex's read-only and workspace-write sandboxes. Only
+Hands uses this profile. If invoking Compose separately with a different
+`--project-directory`, point `OPENCRAFT_HANDS_SECCOMP_PROFILE` at the
+bundle's profile by absolute path.
+The profile does not change the UID mapping or directory access requirements
+of root Hands.
+
+On an AppArmor host, Hands also needs a policy that permits Bubblewrap's
+child user namespace, mounts and capabilities within that namespace,
+including loopback setup. Ubuntu 24.04 can deny the capabilities even after
+the container's AppArmor profile is removed, through
+`kernel.apparmor_restrict_unprivileged_userns`. If a sandbox cannot start
+or reports `bwrap: loopback: Failed RTM_NEWADDR`, check the host's AppArmor
+audit log and apply a policy scoped to Hands if needed. Setting that sysctl
+to `0` relaxes the restriction across the entire host. This bundle leaves
+AppArmor and the sysctl unchanged. The normal `check` and `verify` do not
+execute a Codex command in either sandbox.
+
 ## Optional Gateway composition
 
 Set `gatewayArtifacts.compositionSha256` in the export input to lock the composition
