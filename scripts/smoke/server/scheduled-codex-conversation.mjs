@@ -293,7 +293,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         const args = ["automation", "create-new", prompt, "--key", key, ...selected, ...destination, ...schedule];
         const task = await cli(...args);
         assert.equal((await cli(...args)).id, task.id);
-        assert.deepEqual(await cli("automation", "show", task.id), task);
+        assert.deepEqual(await cli("automation", "show", task.id), { ...task, effectiveRole: "owner" });
         assert.equal(task.target.kind, "new-conversation");
         assert.equal(task.projectId, projectId);
         assert.equal(task.target.model, model);

@@ -16,7 +16,8 @@ export type AutomationInspection = {
   observedDelivery?: true;
 };
 export interface AutomationExecution {
-  canManageImported?(ref: ConversationRef, context: ActorContext): boolean;
+  admitsMember?(actorId: string): boolean;
+  allowsScriptEdit?(context: ActorContext): boolean;
   authorizeExisting?(serverId: string, target: ExistingConversationAutomationTarget, context: ActorContext,
     assertCurrent: () => void, legacyPermission?: string): Promise<AutomationGrantScope>;
   authorizeNew?(serverId: string, target: NewConversationAutomationTarget, context: ActorContext,
@@ -75,30 +76,31 @@ export class ProjectAutomations {
     const body = automationRecord(input);
     let scope: AutomationGrantScope | undefined;
     let priorGrantId: string | undefined;
-    if (this.execution.canManageImported && !caller.authorityId && command !== 'create') {
-      const id = command === 'list' ? undefined : automationText(body.id);
-      const imports = await this.call('unassignedImports', { id });
-      const visibleImports = imports.filter(({ ref }) => this.execution.canManageImported!(ref, caller.context))
-        .map(({ id }) => id);
-      caller = { ...caller, visibleImports };
+    if (command === 'access.add-member' || command === 'access.set-role') {
+      const actorId = automationText(body.actorId);
+      if (this.execution.admitsMember?.(actorId) ?? true) caller = { ...caller, admittedMember: actorId };
     }
-    if (command === 'reauthorize' || command === 'update' && (body.reference !== undefined || body.prompt !== undefined)) {
-      automationFields(body, command === 'reauthorize' ? ['id', 'revision'] : ['id', 'revision', 'reference', 'prompt', 'schedule']);
+    if (command === 'reauthorize' || command === 'update' &&
+      (body.reference !== undefined || body.prompt !== undefined || body.initialPermissionMode !== undefined)) {
+      automationFields(body, command === 'reauthorize' ? ['id', 'revision'] : ['id', 'revision', 'reference', 'prompt', 'schedule', 'initialPermissionMode']);
       if (body.schedule !== undefined) parseAutomationSchedule(body.schedule);
       const previous = await this.call('automationReplay', { caller, scope: 'automation', command, body, key });
       assertCurrent();
       if (previous) return previous;
-      const value = await this.command(caller, 'show', { id: body.id }, undefined, assertCurrent) as Automation;
+      const { value, executor } = await this.call('prepareEdit', {
+        caller, id: automationText(body.id), revision: body.revision, command,
+      });
       if ((value.target.kind !== 'existing-conversation' && value.target.kind !== 'new-conversation') || !value.serverId)
         throw new AutomationError('unsupported_capability', 409);
-      if (value.revision !== body.revision) throw new AutomationError('automation_revision_conflict', 409);
       const prompt = body.prompt === undefined ? value.target.prompt : body.prompt;
       if (value.target.kind === 'new-conversation') {
         if (body.reference !== undefined || !this.execution.authorizeNew) throw new AutomationError('unsupported_capability', 409);
         const { environment: _environment, ...target } = value.target;
-        scope = await this.execution.authorizeNew(value.serverId, parseNewConversationTarget({ ...target, prompt }),
-          caller.context, assertCurrent, value.spaceId);
+        scope = await this.execution.authorizeNew(value.serverId, parseNewConversationTarget({
+          ...target, prompt, initialPermissionMode: body.initialPermissionMode ?? target.initialPermissionMode,
+        }), executor, assertCurrent, value.spaceId);
       } else {
+        if (body.initialPermissionMode !== undefined) throw new AutomationError('unsupported_capability', 409);
         let ref = { serverId: value.serverId, threadId: value.target.threadId };
         if (body.reference !== undefined) {
           try { ref = conversationRef(automationRecord(body.reference)); }
@@ -106,10 +108,14 @@ export class ProjectAutomations {
         }
         const target = parseExistingConversationTarget({ kind: value.target.kind, threadId: ref.threadId, prompt });
         if (!this.execution.authorizeExisting) throw new AutomationError('unsupported_capability', 409);
-        scope = await this.execution.authorizeExisting(ref.serverId, target, caller.context, assertCurrent, value.legacy?.permissions ?? undefined);
+        if (body.reference !== undefined && executor.actorId !== caller.context.actorId)
+          await this.execution.authorizeExisting(ref.serverId, target, caller.context, assertCurrent);
+        scope = await this.execution.authorizeExisting(ref.serverId, target, executor, assertCurrent, value.legacy?.permissions ?? undefined);
       }
       priorGrantId = value.grantId;
     }
+    if (command === 'update' && this.execution.allowsScriptEdit)
+      caller = { ...caller, scriptEditAllowed: this.execution.allowsScriptEdit(caller.context) };
     if (command === 'create' && body.target !== undefined) {
       const kind = automationRecord(body.target).kind;
       if (caller.authorityId && (!caller.execution || kind !== 'new-conversation' && kind !== 'existing-conversation'))
@@ -238,10 +244,11 @@ export class ProjectAutomations {
   }
   /** Authenticated owner asks for provider proof. This path never dispatches. */
   async reconcile(caller:AutomationCaller,id:string):Promise<unknown> {
-    const value=await this.command(caller,'show',{id});
+    const value = await this.command(caller, 'show', { id }) as Automation & { effectiveRole: string };
+    if (value.effectiveRole === 'viewer') throw new AutomationError('automation_role_denied', 403);
     const runs=await this.call('unknownRuns',{});
     const results=[];
-    for(const run of runs.filter(run=>run.automationId===(value as Automation).id))
+    for(const run of runs.filter(run=>run.automationId===value.id))
       results.push(await this.reconcileRun(run));
     return {items:results};
   }

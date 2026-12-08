@@ -41,6 +41,7 @@ Our goal is to give those agents a common place to work—and let you share acce
 The vision is broad: an Agent you connect should be something you can offer to others,
 whether it is your personal coding assistant, a team's specialist, or a service you operate.
 Sharing means granting access to its capabilities; recipients do not need to inherit its credentials.
+Server resources are shared with all server members by default; owners explicitly narrow access to make a resource private.
 
 ## What you can do
 

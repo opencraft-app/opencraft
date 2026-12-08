@@ -1,7 +1,7 @@
 /** Server-owned automation semantics. Persistence and execution are asynchronous ports. */
 import { sha256Hex } from './portable-crypto.js';
 import { nextCalendarRun, nextIntervalRun } from '@opencraft/appserver-protocol';
-import { isConversationInitialPermissionMode, type AutomationSchedule, type ConversationInitialPermissionMode, type ImportedAutomationSchedule, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget, type ScriptAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
+import { isConversationInitialPermissionMode, type AutomationAccess, type AutomationSchedule, type ConversationInitialPermissionMode, type ImportedAutomationSchedule, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget, type ScriptAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 export type { AutomationSchedule };
 export type AutomationTarget =
   | ((ExistingConversationAutomationTarget | NewConversationAutomationTarget) & { environment: string })
@@ -11,6 +11,7 @@ export type AutomationTarget =
 export interface Automation {
   id: string; projectId: string | null; serverId?: string; creatorActorId: string; revision: number; enabled: boolean;
   spaceId?: string;
+  access?: AutomationAccess;
   schedule: AutomationSchedule | ImportedAutomationSchedule; target: AutomationTarget; permissionProfile: string; grantId: string;
   legacy?: { scheduleId: string; status: 'active' | 'paused' | 'completed'; createdBy: string | null; permissions: string | null; skills: string[] };
   scheduledAfter?: number;
