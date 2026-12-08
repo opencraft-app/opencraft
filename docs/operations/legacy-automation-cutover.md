@@ -53,21 +53,18 @@ receipt. An indication of changed source data requires reconciliation before
 continuing. The maintenance entry also fences any Codex queue row that matches
 a legacy schedule occurrence, so the ordinary queue cannot resubmit it.
 
-An imported plan starts with execution disabled. A legacy display name gives
-no authority to run the plan. An admitted Human with the existing conversation
-and automation permissions can inspect it with `opencraft automation list` and
-`opencraft automation show <id>`, then authorize it in place:
+An imported plan without a verified executor starts paused. Server members can
+inspect a shared plan with `opencraft automation list` and
+`opencraft automation show <id>`. An Editor or Owner can take over an unfinished
+plan to resume it under their own identity:
 
 ```sh
-opencraft automation reauthorize <id> --revision <revision> --key <stable-key>
+opencraft automation take-over <id> --key <stable-key>
 ```
 
-An active plan becomes eligible at its saved next time once the grant has been
-issued. Paused and completed plans remain disabled. The current conversation
-must use the permission profile saved by the old plan. An older OpenCraft mode
-ID matches when the Host binds it to that same allowed native profile. The scheduler
-uses the original timing rules and retains the occurrence ID on each imported
-run. Use `automation runs` and `automation reconcile` to inspect unresolved
+The scheduler keeps the original timing rules and occurrence IDs, and uses
+the target conversation's current execution settings. Completed plans stay
+disabled. Use `automation runs` and `automation reconcile` to inspect unresolved
 records. Explicit review keeps the original receipt and requires a subsequent
 resume.
 

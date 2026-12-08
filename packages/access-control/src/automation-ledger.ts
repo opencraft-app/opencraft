@@ -8,19 +8,21 @@ import type { ActorContext } from '@opencraft/identity-core/actors';
 import { automationAccess, automationRole, automationRoleRank, changeAutomationAccess } from './automation-access.js';
 import { canonical } from './orchestration-ledger.js';
 import { automationCreationKey, AutomationError, automationFields, automationRecord, automationRunKey, automationText, importedOccurrence, importedRunKey, importedWindowEnded, nextImportedOccurrence, parseAutomationSchedule,
-  parseAutomationTarget, scheduledModesWithin, type Automation, type AutomationRun, type AutomationTarget } from './automation.js';
+  parseAutomationTarget, scheduledModesWithin, publicAutomationRun, type Automation, type AutomationRun, type AutomationTarget } from './automation.js';
 
 export interface AutomationGrant {
   id: string; taskId?: string; serverId: string; projectId: string | null; actorId: string; generation: number;
   spaceId?: string;
   target: AutomationTarget; permissionOverrides?: Record<string, unknown>; permissionSnapshot: string; permissionProfile: string; revokedAt: number | null; createdAt: number;
 }
-export type AutomationGrantScope = Pick<AutomationGrant, 'serverId' | 'projectId' | 'target' | 'spaceId' | 'permissionProfile' | 'permissionSnapshot' | 'permissionOverrides'> & {
-  verifiedLegacyPermission?: string;
-};
+/** An immutable occurrence binding, independent of the old grant catalog. */
+export type AutomationRunExecution = Omit<AutomationGrant, 'createdAt' | 'revokedAt'>;
+export type AutomationTargetScope = Pick<AutomationGrant, 'serverId' | 'projectId' | 'target' | 'spaceId' | 'permissionProfile' | 'permissionSnapshot' | 'permissionOverrides'>;
 export interface AutomationAuthorityProjection {
   authorityId: string;
   grantId: string;
+  actorId?: string;
+  generation?: number;
   valid: boolean;
   permissionOverrides?: Record<string, unknown>;
 }
@@ -75,6 +77,49 @@ export class AutomationLedger {
       throw new AutomationError('automation_grant_revoked',403);
     return grant;
   }
+  private executor(value: Automation, actorId = value.executorActorId ?? value.creatorActorId): ActorContext | undefined {
+    const actor = this.row('SELECT kind,enabled,generation FROM actors WHERE id=?', actorId);
+    if (actor?.kind === 'human' && actor.enabled === 1)
+      return { actorId, generation: Number(actor.generation), credentialId: null, expiresAt: this.now + 3_600_000 };
+  }
+  private withoutGrant(value: Automation): boolean {
+    return value.target.kind === 'existing-conversation' || value.target.kind === 'new-conversation';
+  }
+  private readDefinition(raw: unknown): Automation {
+    const value = JSON.parse(String(raw)) as Automation;
+    value.executorActorId ??= value.creatorActorId || null;
+    value.privateTarget = this.privateTargetOwner(value) !== undefined;
+    return value;
+  }
+  private runExecution(value: Automation, context: ActorContext): AutomationRunExecution {
+    if (!value.serverId) throw new AutomationError('automation_unavailable', 404);
+    return { id: value.id, taskId: value.id, actorId: context.actorId, generation: context.generation,
+      serverId: value.serverId, projectId: value.projectId, spaceId: value.spaceId, target: value.target,
+      permissionProfile: value.permissionProfile, permissionSnapshot: '' };
+  }
+  prepareRun(key: string, scope: AutomationTargetScope): AutomationRunExecution {
+    return this.db.transaction(() => {
+      if (!this.checkRunExecution(key)) throw new AutomationError('automation_run_unavailable', 409);
+      const row = this.row('SELECT value FROM automation_runs WHERE key=?', key)!;
+      const run = JSON.parse(String(row.value)) as AutomationRun;
+      if (!run.execution) throw new AutomationError('automation_run_unavailable', 409);
+      // Only transient execution settings are refreshed; the claimed identity, prompt and target are fixed.
+      const { permissionOverrides, permissionProfile, permissionSnapshot } = scope;
+      run.execution = { ...run.execution, permissionOverrides, permissionProfile, permissionSnapshot };
+      this.storeRun(run);
+      return run.execution;
+    });
+  }
+  pauseExecutor(id: string, revision: number): void {
+    this.db.transaction(() => {
+      const value = this.definition(id);
+      if (value.revision !== revision || !value.enabled) return;
+      value.enabled = false;
+      value.blockedReason = 'executor_unavailable';
+      value.revision++;
+      this.write(value);
+    });
+  }
   private mutation<T>(caller: AutomationCaller, key: unknown, input: unknown, change:()=>T, checkReplay?: (receipt: T) => T): T {
     this.actor(caller.context);
     const id=automationText(key,128),digest=sha256Hex(JSON.stringify(canonical(input)));
@@ -93,21 +138,22 @@ export class AutomationLedger {
   private definition(id: string, includeDeleted = false): Automation {
     const row = this.row('SELECT value FROM project_automations WHERE id=? AND (deleted=0 OR ?)', id, includeDeleted ? 1 : 0);
     if (!row) throw new AutomationError('automation_unavailable', 404);
-    return JSON.parse(String(row.value)) as Automation;
+    return this.readDefinition(row.value);
   }
-  private privateTargetOwner(value: Automation): string | undefined {
+  private privateTargetOwner(value: Automation): string | null | undefined {
     const target = value.target;
     if (target.kind === 'script' || target.kind === 'new-conversation') return undefined;
     const threadId = target.kind === 'once' ? target.sourceThreadId : target.threadId;
     const serverId = value.serverId ?? this.row('SELECT server_id FROM automation_grants WHERE id=?', value.grantId)?.server_id;
     const row = this.row("SELECT creator_actor_id FROM thread_access WHERE server_id=? AND thread_id=? AND access_mode='private'", serverId ?? '', threadId);
-    return row?.creator_actor_id as string | undefined;
+    return row?.creator_actor_id as string | null | undefined;
   }
   private accessView(value: Automation) {
     const privateOwner = this.privateTargetOwner(value);
     if (privateOwner !== undefined) return {
       generalAccess: { mode: 'added-members' } as const,
-      members: automationAccess(value).members.filter(member => member.actorId === privateOwner && member.role === 'owner'),
+      members: privateOwner && privateOwner === (value.executorActorId ?? value.creatorActorId)
+        ? [{ actorId: privateOwner, role: 'owner' as const }] : [],
     };
     return automationAccess(value);
   }
@@ -142,7 +188,7 @@ export class AutomationLedger {
     return role;
   }
   private minimumMutationRole(command: string): AutomationRole {
-    return command.startsWith('access.') || ['delete', 'revoke', 'reauthorize'].includes(command) ? 'owner' : 'editor';
+    return command !== 'access.take-over' && (command.startsWith('access.') || ['delete', 'revoke'].includes(command)) ? 'owner' : 'editor';
   }
   private accessResult(value: Automation, effectiveRole: AutomationRole | null): AutomationAccessResult {
     return { id: value.id, ...this.accessView(value), effectiveRole };
@@ -192,8 +238,7 @@ export class AutomationLedger {
     // its own authority. The access receipt contains no conversation or run data.
     if (!caller.authorityId && (command === 'access.remove-member' || command === 'access.set-role')
       && body.actorId === caller.context.actorId && value.effectiveRole !== undefined && value.effectiveRole !== 'owner') return receipt;
-    const role = command === 'create' ? 'viewer'
-      : command === 'reauthorize' && !current.creatorActorId ? 'editor' : this.minimumMutationRole(command);
+    const role = command === 'create' ? 'viewer' : this.minimumMutationRole(command);
     this.requireRole(caller, current, role);
     if (command === 'update' && current.target.kind === 'script' && caller.scriptEditAllowed !== true)
       throw new AutomationError('automation_resource_denied', 403);
@@ -265,7 +310,7 @@ export class AutomationLedger {
           AND json_extract(value, '$.serverId')=? AND json_extract(value, '$.target.threadId')=?))
         ORDER BY id LIMIT 100`, projectId, projectId, after, reference?.serverId ?? null, reference?.serverId ?? null, reference?.threadId ?? null);
       for (const row of rows) {
-        const value = JSON.parse(String(row.value)) as Automation;
+        const value = this.readDefinition(row.value);
         const effectiveRole = this.effectiveRole(caller, value);
         if (effectiveRole) {
           const access = this.accessView(value);
@@ -281,7 +326,7 @@ export class AutomationLedger {
       if (rows.length < 100) return { items, nextCursor: null };
     }
   }
-  command(caller: AutomationCaller, command: string, body: Record<string,unknown>, key?: unknown, scope?: AutomationGrantScope): unknown {
+  command(caller: AutomationCaller, command: string, body: Record<string,unknown>, key?: unknown, scope?: AutomationTargetScope): unknown {
     this.actor(caller.context);
     if(command==='list'||command==='runs') {
       automationFields(body,command==='list'?['projectId','reference','cursor','limit']:['id','cursor','limit']);
@@ -303,13 +348,15 @@ export class AutomationLedger {
         } catch {throw new AutomationError('invalid_automation_cursor');}
       }
       if (command === 'list') return this.list(caller, filter, reference, after, Number(limit));
-      const rows = this.all('SELECT key AS cursor,value FROM automation_runs WHERE automation_id=? AND key>? ORDER BY key LIMIT ?', filter, after, Number(limit) + 1);
+      const rows = this.all(`SELECT key AS cursor,value FROM automation_runs WHERE automation_id=? AND key>?
+        AND (json_extract(value,'$.privateTargetActorId') IS NULL OR json_extract(value,'$.privateTargetActorId')=?)
+        ORDER BY key LIMIT ?`, filter, after, caller.context.actorId, Number(limit) + 1);
       const items: AutomationRun[] = [];
       let bytes = 0;
       for (const row of rows.slice(0, Number(limit))) {
-        const size = utf8ByteLength(String(row.value));
+        const value = publicAutomationRun(JSON.parse(String(row.value)) as AutomationRun);
+        const size = utf8ByteLength(JSON.stringify(value));
         if (items.length && bytes + size > 24 * 1024) break;
-        const value = JSON.parse(String(row.value)) as AutomationRun;
         if (size > 20 * 1024) value.result = { truncated: true, reason: 'output_exceeds_page_limit' };
         items.push(value);
         bytes += size;
@@ -332,9 +379,9 @@ export class AutomationLedger {
         if (scope) {
           if (caller.authorityId && (!caller.execution || !this.scopedTargetAllowed(caller, scope)))
             throw new AutomationError('automation_human_authority_required', 403);
-          grant = { ...scope, id: randomUUID(), taskId: id, actorId: caller.context.actorId, generation: caller.context.generation,
-            createdAt: this.now, revokedAt: null };
-          this.insertGrant(grant);
+          grant = { ...scope, id: scope.target.kind === 'script' ? randomUUID() : '', taskId: id,
+            actorId: caller.context.actorId, generation: caller.context.generation, createdAt: this.now, revokedAt: null };
+          if (grant.id) this.insertGrant(grant);
         } else {
           automationFields(body,['grantId','schedule']);
           grant = this.currentGrant(automationText(body.grantId));
@@ -344,31 +391,59 @@ export class AutomationLedger {
         }
         const value: Automation = { id, projectId: grant.projectId, ...(scope ? { serverId: grant.serverId } : {}),
           ...(grant.spaceId !== undefined ? { spaceId: grant.spaceId } : {}),
-          creatorActorId: grant.actorId, revision: 1, enabled: true, schedule, target: grant.target,
+          creatorActorId: grant.actorId, executorActorId: grant.actorId, revision: 1, enabled: true, schedule, target: grant.target,
           permissionProfile: grant.permissionProfile, grantId: grant.id, concurrencyPolicy: 'skip', failurePolicy: { consecutiveFailures: 3 }, createdAt: this.now };
+        value.privateTarget = this.privateTargetOwner(value) !== undefined;
+        if (value.privateTarget && this.privateTargetOwner(value) !== value.executorActorId)
+          throw new AutomationError('automation_private_target', 409);
         value.access = this.accessView(value);
         this.run('INSERT INTO project_automations(id,grant_id,project_id,actor_id,revision,enabled,value) VALUES(?,?,?,?,1,1,?)',
           value.id, value.grantId, value.projectId ?? '', value.creatorActorId, JSON.stringify(value));
         return value;
       }
       const value = this.definition(automationText(body.id));
-      const minimum = command === 'reauthorize' && !value.creatorActorId ? 'editor' : this.minimumMutationRole(command);
+      const minimum = this.minimumMutationRole(command);
       const stopOnly = this.canStopWithoutReading(caller, value, command);
       if (!stopOnly) this.requireRole(caller, value, minimum);
       if (command === 'update' && value.target.kind === 'script' && caller.scriptEditAllowed !== true)
         throw new AutomationError('automation_resource_denied', 403);
       if (AUTOMATION_ACCESS_COMMANDS.some(accessCommand => accessCommand === command)) {
         if (caller.authorityId) throw new AutomationError('automation_human_authority_required', 403);
-        if (this.privateTargetOwner(value) !== undefined) throw new AutomationError('automation_private_target', 409);
+        if (value.privateTarget) throw new AutomationError('automation_private_target', 409);
         value.access = changeAutomationAccess(automationAccess(value), command, body, actorId =>
           caller.admittedMember === actorId && !!this.row("SELECT 1 FROM actors WHERE id=? AND kind='human' AND enabled=1", actorId));
         value.revision++;
         this.write(value);
         return this.accessResult(value, this.effectiveRole(caller, value) ?? null);
       }
-      if (!value.grantId && ['run', 'resume', 'revoke', 'update'].includes(command))
-        throw new AutomationError('authorization_required', 409);
+      if (command === 'access.take-over') {
+        automationFields(body, ['id']);
+        if (caller.authorityId) throw new AutomationError('automation_human_authority_required', 403);
+        const actorId = caller.context.actorId;
+        const privateOwner = this.privateTargetOwner(value);
+        if (privateOwner !== undefined && privateOwner !== actorId) throw new AutomationError('automation_private_target', 409);
+        if (value.reviewRunKey) throw new AutomationError('automation_reconciliation_required', 409);
+        if (value.target.kind === 'script' && caller.scriptEditAllowed !== true)
+          throw new AutomationError('automation_resource_denied', 403);
+        if (!this.withoutGrant(value)) {
+          const previous = this.grant(value.grantId);
+          const grant = { ...previous, id: randomUUID(), actorId, generation: caller.context.generation, createdAt: this.now, revokedAt: null };
+          this.revokeTaskGrant(value);
+          this.insertGrant(grant);
+          value.grantId = grant.id;
+        }
+        value.executorActorId = actorId;
+        if (value.schedule.kind === 'imported') this.resumeImported(value);
+        value.scheduledAfter = this.now;
+        value.enabled = true;
+        delete value.blockedReason;
+        value.revision++;
+        this.run('UPDATE project_automations SET failures=0 WHERE id=?', value.id);
+        this.write(value);
+        return { ...this.accessResult(value, this.effectiveRole(caller, value) ?? null), executorActorId: actorId, enabled: value.enabled };
+      }
       if (command === 'revoke') {
+        if (this.withoutGrant(value)) throw new AutomationError('unknown_automation_command');
         automationFields(body, ['id']);
         if (caller.authorityId) throw new AutomationError('automation_human_authority_required', 403);
         const grant = this.grant(value.grantId);
@@ -411,59 +486,49 @@ export class AutomationLedger {
         // finds this same immutable occurrence, never creates a replacement.
         return {automation:value,occurrenceId,runKey:expected};
       }
-      if (command === 'update' || command === 'reauthorize') {
+      if (command === 'update') {
         const existing = value.target.kind === 'existing-conversation';
-        const conversation = existing || value.target.kind === 'new-conversation';
-        automationFields(body, command === 'reauthorize' ? ['id', 'revision']
-          : existing ? ['id', 'revision', 'schedule', 'reference', 'prompt']
-          : conversation ? ['id', 'revision', 'schedule', 'prompt', 'initialPermissionMode'] : ['id', 'revision', 'schedule']);
+        const conversation = this.withoutGrant(value);
+        automationFields(body, existing ? ['id', 'revision', 'schedule', 'reference', 'prompt']
+          : conversation ? ['id', 'revision', 'schedule', 'prompt', 'initialPermissionMode']
+            : value.target.kind === 'script' ? ['id', 'revision', 'schedule', 'target'] : ['id', 'revision', 'schedule']);
         if (body.revision !== value.revision) throw new AutomationError('automation_revision_conflict', 409);
-        if ((command === 'reauthorize' || body.reference !== undefined || body.prompt !== undefined || body.initialPermissionMode !== undefined) && (!conversation || !scope))
-          throw new AutomationError('unsupported_capability', 409);
         if (body.schedule === undefined && !scope) throw new AutomationError('invalid_automation_schedule');
         if (body.schedule !== undefined) value.schedule = parseAutomationSchedule(body.schedule);
         if ((value.target.kind === 'once' || value.target.kind === 'cron') && value.target.kind !== value.schedule.kind)
           throw new AutomationError('automation_schedule_target_mismatch');
         if (scope) {
-          if (caller.authorityId && (!caller.execution || !this.scopedTargetAllowed(caller, scope)))
-            throw new AutomationError('automation_human_authority_required', 403);
-          const nextTarget = { ...value, serverId: scope.serverId, target: scope.target };
-          const privateOwner = this.privateTargetOwner(nextTarget);
-          if (privateOwner !== undefined && (privateOwner !== caller.context.actorId ||
-              value.creatorActorId && !automationAccess(value).members.some(member => member.actorId === privateOwner && member.role === 'owner')) ||
-              this.privateTargetOwner(value) !== undefined && privateOwner === undefined)
-            throw new AutomationError('automation_private_target', 409);
-          const firstGrant = !value.grantId;
-          const { verifiedLegacyPermission, ...grantScope } = scope;
-          if (value.legacy?.permissions && value.legacy.permissions !== scope.permissionProfile
-            && value.legacy.permissions !== verifiedLegacyPermission)
-            throw new AutomationError('automation_permissions_changed', 409);
-          if (value.legacy && command === 'reauthorize' && (value.target.kind !== 'existing-conversation'
-            || scope.target.kind !== 'existing-conversation' || scope.serverId !== value.serverId
-            || scope.target.threadId !== value.target.threadId || scope.target.prompt !== value.target.prompt))
+          if (scope.target.kind !== value.target.kind || caller.authorityId && !this.scopedTargetAllowed(caller, scope))
             throw new AutomationError('automation_resource_denied', 403);
-          const grant: AutomationGrant = { ...grantScope, id: randomUUID(), taskId: value.id,
-            ...(firstGrant ? { actorId: caller.context.actorId, generation: caller.context.generation }
-              : this.grantExecutor(value, caller, command)), createdAt: this.now, revokedAt: null };
-          this.insertGrant(grant);
-          this.revokeTaskGrant(value);
-          if (!value.creatorActorId) {
-            value.creatorActorId = grant.actorId;
-            const access = automationAccess(value);
-            value.access = { ...access, members: [...access.members.filter(member => member.actorId !== grant.actorId),
-              { actorId: grant.actorId, role: 'owner' }] };
+          if (scope.target.kind === 'script') {
+            const context = this.executor(value);
+            if (!context) throw new AutomationError('executor_unavailable', 409);
+            this.revokeTaskGrant(value);
+            const grant = { ...scope, id: randomUUID(), taskId: value.id, actorId: context.actorId,
+              generation: context.generation, createdAt: this.now, revokedAt: null };
+            this.insertGrant(grant);
+            value.grantId = grant.id;
+          } else {
+            value.grantId = '';
           }
-          value.grantId = grant.id;
-          value.target = grant.target;
-          value.serverId = grant.serverId;
-          value.projectId = grant.projectId;
+          const previousPrivateOwner = this.privateTargetOwner(value);
+          if (previousPrivateOwner && this.privateTargetOwner({ ...value, target: scope.target, serverId: scope.serverId }) === undefined) {
+            value.access = this.accessView(value);
+            // A later access change can share the new target. Keep any old
+            // private history, including receipts written before this version, exclusive.
+            this.run(`UPDATE automation_runs SET value=json_set(value,'$.privateTargetActorId',?)
+              WHERE automation_id=? AND json_extract(value,'$.privateTargetActorId') IS NULL`, previousPrivateOwner, value.id);
+          }
+          value.target = scope.target;
+          value.serverId = scope.serverId;
+          value.projectId = scope.projectId;
+          value.permissionProfile = scope.permissionProfile;
+          const privateOwner = this.privateTargetOwner(value);
+          if (privateOwner !== undefined && (privateOwner !== value.executorActorId || privateOwner !== caller.context.actorId))
+            throw new AutomationError('automation_resource_denied', 403);
           if (privateOwner !== undefined) value.access = this.accessView(value);
-          value.permissionProfile = grant.permissionProfile;
-          delete value.blockedReason;
-          if (firstGrant && value.legacy && value.schedule.kind === 'imported') {
-            this.expireImportedWindow(value);
-            value.enabled = value.legacy.status === 'active' && !value.reviewRunKey && value.schedule.nextRunAt !== null;
-          }
+          value.privateTarget = privateOwner !== undefined;
+          if (value.blockedReason === 'target_access_revoked') delete value.blockedReason;
         }
         if (conversation) {
           value.scheduledAfter = this.now;
@@ -486,18 +551,11 @@ export class AutomationLedger {
           }
         }
         value.enabled=command==='resume';
-        if(command==='resume'){if (value.blockedReason) throw new AutomationError(value.blockedReason, 409);this.currentGrant(value.grantId);this.run('UPDATE project_automations SET failures=0 WHERE id=?',value.id);}
+        if(command==='resume'){if (value.blockedReason) throw new AutomationError(value.blockedReason, 409);if (this.withoutGrant(value)) { if (!this.executor(value)) throw new AutomationError('executor_unavailable', 409); } else this.currentGrant(value.grantId);this.run('UPDATE project_automations SET failures=0 WHERE id=?',value.id);}
         if (value.legacy && value.schedule.kind === 'imported') {
           if (command === 'resume') {
             if (value.reviewRunKey) throw new AutomationError('automation_reconciliation_required', 409);
-            const at = value.schedule.nextRunAt;
-            if (value.legacy.status === 'completed' || at === null || importedWindowEnded(value.schedule, this.now))
-              throw new AutomationError('automation_no_future_occurrence', 409);
-            const oneShot = !value.schedule.calendar && value.schedule.intervalMinutes === null;
-            const next = at >= this.now || oneShot ? at : nextImportedOccurrence(value.schedule, this.now);
-            if (next === null) throw new AutomationError('automation_no_future_occurrence', 409);
-            value.schedule.nextRunAt = next;
-            value.legacy.status = 'active';
+            this.resumeImported(value);
           } else if (command === 'pause' && value.legacy.status === 'active') {
             value.legacy.status = 'paused';
           }
@@ -510,17 +568,25 @@ export class AutomationLedger {
     // A replayed manual-run receipt may still reach claim() after a lost reply.
     }, receipt => this.replayReceipt(caller, command, body, receipt));
   }
-  prepareEdit(caller: AutomationCaller, id: string, revision: unknown, command: string) {
+  prepareEdit(caller: AutomationCaller, id: string, revision: unknown, _command: string) {
     this.actor(caller.context);
     const value = this.definition(id);
-    this.requireRole(caller, value, command === 'reauthorize' && value.creatorActorId ? 'owner' : 'editor');
+    this.requireRole(caller, value, 'editor');
+    if (value.target.kind === 'script' && caller.scriptEditAllowed !== true)
+      throw new AutomationError('automation_resource_denied', 403);
     if (value.revision !== revision) throw new AutomationError('automation_revision_conflict', 409);
-    const executor = value.grantId ? this.grantExecutor(value, caller, command) : caller.context;
-    return { value, executor: { ...caller.context, ...executor } };
+    return { value, executor: this.executor(value) };
   }
-  private grantExecutor(value: Automation, caller: AutomationCaller, command: string): Pick<AutomationGrant, 'actorId' | 'generation'> {
-    const { actorId, generation } = this.grant(value.grantId);
-    return { actorId, generation: command === 'reauthorize' && actorId === caller.context.actorId ? caller.context.generation : generation };
+  private resumeImported(value: Automation): void {
+    if (!value.legacy || value.schedule.kind !== 'imported') return;
+    const at = value.schedule.nextRunAt;
+    if (value.legacy.status === 'completed' || at === null || importedWindowEnded(value.schedule, this.now))
+      throw new AutomationError('automation_no_future_occurrence', 409);
+    const oneShot = !value.schedule.calendar && value.schedule.intervalMinutes === null;
+    const next = at >= this.now || oneShot ? at : nextImportedOccurrence(value.schedule, this.now);
+    if (next === null) throw new AutomationError('automation_no_future_occurrence', 409);
+    value.schedule.nextRunAt = next;
+    value.legacy.status = 'active';
   }
   private revokeTaskGrant(value: Automation): void {
     if (!value.grantId) return;
@@ -581,7 +647,7 @@ export class AutomationLedger {
       AND (json_extract(a.value, '$.legacy.status')='active' OR EXISTS (
         SELECT 1 FROM automation_runs r WHERE r.automation_id=a.id AND r.state='unknown'
         AND json_extract(r.value, '$.reviewedAt') IS NULL AND json_extract(r.value, '$.result.legacy.state')='waiting'))))`, this.now)
-      .map(row => JSON.parse(String(row.value)) as Automation)
+      .map(row => this.readDefinition(row.value))
       .filter(value => {
         if (!importedWindowEnded(value.schedule, this.now)) return true;
         this.db.transaction(() => {
@@ -595,6 +661,17 @@ export class AutomationLedger {
   }
   recover(): void {
     this.db.transaction(()=>{
+      for (const row of this.all(`SELECT value FROM project_automations WHERE deleted=0 AND
+        json_extract(value, '$.target.kind') IN ('existing-conversation','new-conversation') AND
+        json_extract(value, '$.blockedReason') IN ('authorization_required','grant_revoked','permissions_changed')`)) {
+        const value = this.readDefinition(row.value);
+        delete value.blockedReason;
+        value.enabled = !!value.executorActorId && !value.reviewRunKey
+          && (!value.legacy || value.legacy.status === 'active' && !importedWindowEnded(value.schedule, this.now));
+        if (!value.executorActorId) value.blockedReason = 'executor_unavailable';
+        // Keep the existing revision and occurrence fence. History still refers to its original grant.
+        this.write(value);
+      }
       for(const row of this.all("SELECT value FROM automation_runs WHERE state IN ('admitted','running','unknown')")) {
         const value=JSON.parse(String(row.value)) as AutomationRun;
         if (value.reviewedAt !== undefined) continue;
@@ -607,7 +684,7 @@ export class AutomationLedger {
     this.run('INSERT INTO automation_runs VALUES(?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET state=excluded.state,value=excluded.value',
       run.key,run.automationId,run.revision,run.occurrenceId,run.state,run.at,JSON.stringify(run));
   }
-  claim(id: string, revision: number, occurrenceId: string): { run: AutomationRun; fresh: boolean; grant?: AutomationGrant; automation?: Automation } {
+  claim(id: string, revision: number, occurrenceId: string): { run: AutomationRun; fresh: boolean; grant?: AutomationRunExecution; automation?: Automation } {
     return this.db.transaction(()=>{
       const naturalImport = occurrenceId.startsWith('schedule:');
       const key = naturalImport ? importedRunKey(id, occurrenceId) : automationRunKey(id, revision, occurrenceId);
@@ -635,8 +712,22 @@ export class AutomationLedger {
       const run:AutomationRun={key,automationId:id,revision,occurrenceId,state:active?'skipped':'admitted',at:this.now,grantId:value.grantId,
         ...(value.target.kind === 'new-conversation' ? { initialPermissionMode: value.target.initialPermissionMode ?? 'read-only' } : {}),
         ...(active?{result:{reason:active.state==='unknown'?'reconciliation_required':'overlap'}}:{})};
-      let grant:AutomationGrant;
-      try {grant=this.currentGrant(value.grantId);if(grant.taskId && grant.taskId!==id)throw new AutomationError('automation_grant_unavailable');} catch {
+      let grant: AutomationRunExecution;
+      if (this.withoutGrant(value)) {
+        const executor = this.executor(value);
+        if (!executor) {
+          this.pauseExecutor(value.id, value.revision);
+          run.state = 'skipped';
+          run.result = { reason: 'executor_unavailable' };
+          this.storeRun(run);
+          return { run, fresh: false };
+        }
+        grant = this.runExecution(value, executor);
+        run.execution = grant;
+        delete run.grantId;
+        const privateOwner = this.privateTargetOwner(value);
+        if (privateOwner) run.privateTargetActorId = privateOwner;
+      } else try {grant=this.currentGrant(value.grantId);if(grant.taskId && grant.taskId!==id)throw new AutomationError('automation_grant_unavailable');} catch {
         run.state='skipped';run.result={reason:'grant_revoked'};value.enabled=false;value.blockedReason='grant_revoked';this.write(value);this.storeRun(run);return {run,fresh:false};
       }
       if (naturalImport && value.schedule.kind === 'imported') {
@@ -688,7 +779,7 @@ export class AutomationLedger {
       return run;
     });
   }
-  private newConversationThread(grant: AutomationGrant, key: string): unknown {
+  private newConversationThread(grant: AutomationRunExecution, key: string): unknown {
     return this.row("SELECT thread_id FROM conversation_creation_receipts WHERE actor_id=? AND operation_key=? AND server_id=? AND state='created'",
       grant.actorId, automationCreationKey(key), grant.serverId)?.thread_id;
   }
@@ -699,9 +790,9 @@ export class AutomationLedger {
       const run = JSON.parse(String(row.value)) as AutomationRun;
       if (hasDelivery(run.result)) return false;
       const value = this.definition(run.automationId);
-      if (!value.enabled || value.revision !== run.revision || value.grantId !== run.grantId)
-        throw new AutomationError('automation_grant_revoked', 403);
-      const grant = this.currentGrant(value.grantId);
+      if (!value.enabled || value.revision !== run.revision || !this.currentExecution(run, value))
+        throw new AutomationError('automation_run_unavailable', 403);
+      const grant = this.runExecutionBinding(key);
       if (grant.target.kind !== 'new-conversation' || grant.taskId !== value.id || this.newConversationThread(grant, key) !== threadId)
         throw new AutomationError('automation_target_changed', 403);
       // A known allocation and no durably enqueued input allow a continuation.
@@ -714,8 +805,8 @@ export class AutomationLedger {
     return this.db.transaction(()=>{
       const run=this.row("SELECT * FROM automation_runs WHERE key=? AND state='admitted'",key);
       if(!run)throw new AutomationError('automation_run_not_admitted',409);
-      if (!this.checkRunGrant(key)) throw new AutomationError('automation_grant_revoked', 403);
-      const automation = this.definition(String(run.automation_id)), grant = this.currentGrant(automation.grantId);
+      if (!this.checkRunExecution(key)) throw new AutomationError('automation_run_unavailable', 403);
+      const grant = this.runExecutionBinding(key);
       const target = grant.target;
       const approvedThread = target.kind === 'new-conversation' ? this.newConversationThread(grant, key)
         : target.kind === 'once' ? target.sourceThreadId : target.kind !== 'script' ? target.threadId : undefined;
@@ -729,8 +820,8 @@ export class AutomationLedger {
   enqueue(key: string, id: string, threadId: string, intent: AutomationDeliveryIntent): AutomationDelivery {
     return this.db.transaction(() => {
       const grantCheck = this.checkDelegation(id);
-      if (!grantCheck.valid || !grantCheck.grant || grantCheck.runKey !== key || !this.checkRunGrant(key))
-        throw new AutomationError('automation_grant_revoked', 403);
+      if (!grantCheck.valid || !grantCheck.grant || grantCheck.runKey !== key || !this.checkRunExecution(key))
+        throw new AutomationError('automation_run_unavailable', 403);
       const grant = grantCheck.grant, target = grant.target;
       const approvedThread = target.kind === 'new-conversation' && intent.mode === 'queue' ? this.newConversationThread(grant, key)
         : target.kind === 'cron' || target.kind === 'existing-conversation' ? target.threadId : undefined;
@@ -780,33 +871,49 @@ export class AutomationLedger {
           }
         }
       }
-      return { authorityId: id, grantId: String(row.grant_id), valid, permissionOverrides: grant?.permissionOverrides };
+      return { authorityId: id, grantId: String(row.grant_id), actorId: grant?.actorId, generation: grant?.generation, valid,
+        permissionOverrides: grant?.permissionOverrides };
     }));
   }
   unknownRuns():AutomationRun[] {return this.all("SELECT value FROM automation_runs WHERE state='unknown'").map(row=>JSON.parse(String(row.value)));}
-  runGrant(key:string):AutomationGrant {
+  runExecutionBinding(key:string):AutomationRunExecution {
     const run=this.row('SELECT automation_id,value FROM automation_runs WHERE key=?',key);
     if(!run)throw new AutomationError('automation_run_unavailable',404);
+    const execution = (JSON.parse(String(run.value)) as AutomationRun).execution;
+    if (execution) return execution;
     const owner=this.row('SELECT grant_id FROM project_automations WHERE id=?',String(run.automation_id));
     if(!owner)throw new AutomationError('automation_unavailable',404);
     return this.grant((JSON.parse(String(run.value)) as AutomationRun).grantId ?? String(owner.grant_id));
   }
-  checkRunGrant(key: string): boolean {
-    const run=this.row('SELECT automation_id,revision,state FROM automation_runs WHERE key=?',key);
-    if (!run || run.state !== 'admitted') return false;
-    const value=this.definition(String(run.automation_id));
-    if(!value.enabled)return false;
-    const grant = this.currentGrant(value.grantId);
-    return (!grant.taskId || grant.taskId === value.id) && value.revision === Number(run.revision);
+  checkRunExecution(key: string): boolean {
+    const row = this.row("SELECT value FROM automation_runs WHERE key=? AND state='admitted'", key);
+    if (!row) return false;
+    const run = JSON.parse(String(row.value)) as AutomationRun;
+    const value = this.definition(run.automationId);
+    return value.enabled && value.revision === run.revision && this.currentExecution(run, value);
   }
-  checkDelegation(id: string): {derived:boolean; valid:boolean; grant?:AutomationGrant; runKey?:string} {
+  private currentExecution(run: AutomationRun, value: Automation): boolean {
+    if (run.execution) {
+      const executor = this.executor(value);
+      const privateOwner = this.privateTargetOwner(value);
+      return !!executor && executor.actorId === run.execution.actorId && executor.generation === run.execution.generation
+        && (privateOwner === undefined || privateOwner === executor.actorId);
+    }
+    if (value.grantId !== run.grantId) return false;
+    const grant = this.currentGrant(value.grantId);
+    return !grant.taskId || grant.taskId === value.id;
+  }
+  checkDelegation(id: string): {derived:boolean; valid:boolean; grant?:AutomationRunExecution; runKey?:string} {
     const root=String(this.row('SELECT root_authority_id FROM opencraft_delegation_roots WHERE authority_id=?',id)?.root_authority_id??id);
-    const derived = this.row(`SELECT d.grant_id,d.run_key,json_extract(r.value,'$.reviewedAt') AS reviewed
+    const derived = this.row(`SELECT d.grant_id,d.run_key,json_extract(r.value,'$.reviewedAt') AS reviewed,r.value AS run_value
       FROM automation_delegations d LEFT JOIN automation_runs r ON r.key=d.run_key WHERE d.authority_id=?`, root);
     if (!derived) return { derived: false, valid: true };
     const runKey = String(derived.run_key);
     if (derived.reviewed != null) return { derived: true, valid: false, runKey };
-    try { return { derived: true, valid: true, grant: this.currentGrant(String(derived.grant_id)), runKey }; }
+    try {
+      const run = derived.run_value ? JSON.parse(String(derived.run_value)) as AutomationRun : undefined;
+      if (run?.execution) return { derived: true, valid: this.currentExecution(run, this.definition(run.automationId)), grant: run.execution, runKey };
+      return { derived: true, valid: true, grant: this.currentGrant(String(derived.grant_id)), runKey }; }
     catch { return { derived: true, valid: false, runKey }; }
   }
 }

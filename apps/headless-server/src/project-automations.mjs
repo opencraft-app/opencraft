@@ -13,10 +13,15 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
     if(!response.ok)throw Error('Automation Host request refused');return response.json();
   };
   const projection=new Map();
-  collaboration.automationAuthorityAllowed=id=>projection.get(id)?.valid===true;
+  collaboration.automationAuthorityAllowed = id => {
+    const authority = projection.get(id);
+    if (!authority?.valid || !authority.actorId || !collaboration.admittedActor(authority.actorId)) return false;
+    const actor = collaboration.actors.get(authority.actorId);
+    return actor?.enabled === true && actor.generation === authority.generation;
+  };
   collaboration.automationPermissionOverrides = id => {
     const authority = projection.get(id);
-    return authority?.valid ? authority.permissionOverrides : undefined;
+    return collaboration.automationAuthorityAllowed(id) ? authority.permissionOverrides : undefined;
   };
   const scriptAuthorizationError = (taskScoped, code) =>
     new AutomationError(taskScoped ? code : 'authorization_refused', 403);
@@ -52,8 +57,15 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
     revoke:grantId=>{for(const value of projection.values())if(value.grantId===grantId)value.valid=false;},
     admitsMember: actorId => collaboration.admittedActor(actorId),
     allowsScriptEdit: context => collaboration.actors.can(context, collaboration.actors.managementResource, 'actors.manage'),
-    authorizeExisting: (serverId, target, context, assertCurrent, legacyPermission) => broker.authorizeExistingAutomation(serverId, target, context, assertCurrent, legacyPermission),
-    authorizeNew: (serverId, target, context, assertCurrent, spaceId) => broker.authorizeNewAutomation(serverId, target, context, assertCurrent, spaceId),
+    executorContext: actorId => {
+      const actor = collaboration.actors.get(actorId);
+      if (actor?.kind === 'human' && actor.enabled && collaboration.admittedActor(actorId))
+        return { actorId, generation: actor.generation, credentialId: null, expiresAt: Date.now() + 3_600_000 };
+    },
+    targets: (context, caller, serverId, cursor, limit) => broker.automationTargets(context, caller, serverId, cursor, limit),
+    prepareConversation: (execution, context) => broker.prepareConversationAutomation(execution, context),
+    resolveExisting: (serverId, target, context, assertCurrent) => broker.resolveExistingAutomation(serverId, target, context, assertCurrent),
+    resolveNew: (serverId, target, context, assertCurrent, spaceId) => broker.resolveNewAutomation(serverId, target, context, assertCurrent, spaceId),
     ...(scriptBridge ? {
       async authorizeScript(target, context) {
         return { serverId: collaboration.execution.serverId, projectId: null, target, ...await scriptScope(scriptBridge, target, context, true) };
@@ -79,7 +91,7 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
     },
     resumeNewConversation: (run, ref) => broker.resumeNewConversation(run, ref),
     async inspect(run) {
-      const grant=await storage.automation('runGrant',{key:run.key},Date.now());
+      const grant=await storage.automation('runExecutionBinding',{key:run.key},Date.now());
       if(grant.target.kind!=='script')return broker.inspectAutomation(run);
       const receipt=await rpc(bridgeFor(grant),'/script/show?key='+encodeURIComponent(run.key));
       if(!receipt)return {state:'unknown',result:run.result};

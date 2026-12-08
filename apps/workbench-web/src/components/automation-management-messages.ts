@@ -15,13 +15,13 @@ export const automationMessages = {
   date: { id: "automation.date", defaultMessage: "Date and time" },
   upcoming: { id: "automation.upcoming", defaultMessage: "Scheduled" },
   paused: { id: "automation.paused", defaultMessage: "Paused" },
-  authority: { id: "automation.authority", defaultMessage: "Authorization required" },
+  executorUnavailable: { id: "automation.executorUnavailable", defaultMessage: "Executor unavailable" },
+  targetUnavailable: { id: "automation.targetUnavailable", defaultMessage: "Target unavailable" },
   reviewNeeded: { id: "automation.reviewNeeded", defaultMessage: "Run needs review" },
   pause: { id: "automation.pause", defaultMessage: "Pause" },
   resume: { id: "automation.resume", defaultMessage: "Resume" },
   runNow: { id: "automation.runNow", defaultMessage: "Run now" },
-  revoke: { id: "automation.revoke", defaultMessage: "Revoke authorization" },
-  reauthorize: { id: "automation.reauthorize", defaultMessage: "Re-authorize" },
+  takeOver: { id: "automation.takeOver", defaultMessage: "Take over" },
   remove: { id: "automation.remove", defaultMessage: "Delete automation" },
   save: { id: "automation.save", defaultMessage: "Save automation" },
   back: { id: "automation.back", defaultMessage: "Back to automations" },
@@ -33,19 +33,6 @@ export const automationMessages = {
     id: "automation.reviewHelp",
     defaultMessage:
       "Check the conversation first. Confirming review keeps the uncertain result in history and leaves the automation paused. Resuming starts with a future occurrence.",
-  },
-  grantHelp: {
-    id: "automation.grantHelp",
-    defaultMessage:
-      "Creating an automation or changing its prompt or target authorizes it to use the conversation’s current execution permissions.",
-  },
-  authorizeHelp: {
-    id: "automation.authorizeHelp",
-    defaultMessage: "Authorize this automation with the target conversation’s current execution permissions.",
-  },
-  revokeHelp: {
-    id: "automation.revokeHelp",
-    defaultMessage: "Stop future runs until you authorize this automation again.",
   },
   deleteHelp: { id: "automation.deleteHelp", defaultMessage: "Delete this automation and stop its future runs." },
   confirm: { id: "automation.confirm", defaultMessage: "Confirm" },

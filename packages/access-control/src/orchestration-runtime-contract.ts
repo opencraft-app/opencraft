@@ -1,6 +1,6 @@
 import type { ConversationRef, ThreadOrchestrationSnapshot } from "@opencraft/appserver-protocol/collaboration";
 import type { AssistantThreadAllocation, AssistantThreadStore } from "./assistant-thread-store.js";
-import type { AutomationCaller, AutomationDeliveryIntent, AutomationGrantScope, AutomationLedger } from "./automation-ledger.js";
+import type { AutomationCaller, AutomationDeliveryIntent, AutomationTargetScope, AutomationLedger } from "./automation-ledger.js";
 import type { Automation, AutomationRunState } from "./automation.js";
 import type { ChannelSyncCommand, ChannelSyncResult } from "./native-channel-sync.js";
 import type { CommunicationCommand, CommunicationResult } from "./communication-command.js";
@@ -24,11 +24,13 @@ type AutomationMutation = { caller: AutomationCaller; command: string; body: Rec
 
 /** `AutomationLedger` operations, as `ProjectAutomations` and the broker request them. */
 export interface AutomationOperations {
-  command: { input: Omit<AutomationMutation, "key"> & { key?: unknown; scope?: AutomationGrantScope }; result: ReturnType<Ledger["command"]> };
+  command: { input: Omit<AutomationMutation, "key"> & { key?: unknown; scope?: AutomationTargetScope }; result: ReturnType<Ledger["command"]> };
   automationReplay: { input: AutomationMutation & { scope: "grant" | "automation" }; result: ReturnType<Ledger["replay"]> };
   grant: { input: AutomationMutation; result: ReturnType<Ledger["grantCommand"]> };
   prepareEdit: { input: { caller: AutomationCaller; id: string; revision: unknown; command: string }; result: ReturnType<Ledger["prepareEdit"]> };
   eligible: { input: NoInput; result: ReturnType<Ledger["eligible"]> };
+  prepareRun: { input: { key: string; scope: AutomationTargetScope }; result: ReturnType<Ledger['prepareRun']> };
+  pauseExecutor: { input: { id: string; revision: number }; result: void };
   recover: { input: NoInput; result: void };
   claim: { input: { id: string; revision: number; occurrenceId: string }; result: ReturnType<Ledger["claim"]> };
   settle: {
@@ -40,8 +42,8 @@ export interface AutomationOperations {
   enqueue: { input: { key: string; id: string; threadId: string; intent: AutomationDeliveryIntent }; result: ReturnType<Ledger["enqueue"]> };
   projection: { input: NoInput; result: ReturnType<Ledger["projection"]> };
   unknownRuns: { input: NoInput; result: ReturnType<Ledger["unknownRuns"]> };
-  runGrant: { input: { key: string }; result: ReturnType<Ledger["runGrant"]> };
-  checkRunGrant: { input: { key: string }; result: ReturnType<Ledger["checkRunGrant"]> };
+  runExecutionBinding: { input: { key: string }; result: ReturnType<Ledger["runExecutionBinding"]> };
+  checkRunExecution: { input: { key: string }; result: ReturnType<Ledger["checkRunExecution"]> };
   checkDelegation: { input: { id: string }; result: ReturnType<Ledger["checkDelegation"]> };
 }
 export type AutomationOperation = keyof AutomationOperations;

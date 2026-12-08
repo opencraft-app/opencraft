@@ -133,12 +133,12 @@ test("the offline CLI accounts for every legacy row, repeats the receipt, and fe
     assert.equal(dshTask.target.environment, "opencraft-server");
     assert.equal(dshTask.legacy.status, "paused");
     assert.equal(dshTask.enabled, false);
-    assert.equal(dshTask.blockedReason, "authorization_required");
+    assert.equal(dshTask.blockedReason, "executor_unavailable");
     const codexId = archive.plans.find((plan: any) => plan.source === "codex").id;
     const task = JSON.parse(
       String(server.database.prepare("SELECT value FROM project_automations WHERE id=?").get(codexId)?.value),
     );
-    assert.equal(task.blockedReason, "authorization_required");
+    assert.equal(task.blockedReason, "executor_unavailable");
     assert.equal(task.enabled, false);
     assert.equal(task.grantId, "");
     assert.equal(task.creatorActorId, "");

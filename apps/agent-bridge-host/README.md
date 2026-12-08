@@ -529,7 +529,12 @@ key. Changed input under an existing key conflicts. Updates require the current
 revision. Results are bounded, and oversized run output is explicitly truncated
 in the catalog response.
 
-Human authorization is separate from the execution launcher. The authenticated,
+Server automation commands for existing and new conversations run as the saved
+executor. A run uses the current execution settings and does not use a grant.
+Editors can edit without changing the executor; an Editor or Owner can take
+over when the saved executor is unavailable.
+
+Legacy project launcher authorization is separate from the execution launcher. The authenticated,
 same-origin collaboration HTTP surface exposes `automation-grants` with create
 and revoke, and `automations` with the same automation commands. A grant records
 an exact target, project, Actor generation and permission snapshot. It stores no

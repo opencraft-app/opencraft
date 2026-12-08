@@ -1,7 +1,7 @@
 /** Server-owned automation semantics. Persistence and execution are asynchronous ports. */
 import { sha256Hex } from './portable-crypto.js';
 import { nextCalendarRun, nextIntervalRun } from '@opencraft/appserver-protocol';
-import { isConversationInitialPermissionMode, type AutomationAccess, type AutomationSchedule, type ConversationInitialPermissionMode, type ImportedAutomationSchedule, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget, type ScriptAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
+import { isConversationInitialPermissionMode, type AutomationAccess, type AutomationRole, type AutomationSchedule, type ConversationInitialPermissionMode, type ImportedAutomationSchedule, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget, type ScriptAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 export type { AutomationSchedule };
 export type AutomationTarget =
   | ((ExistingConversationAutomationTarget | NewConversationAutomationTarget) & { environment: string })
@@ -11,19 +11,26 @@ export type AutomationTarget =
 export interface Automation {
   id: string; projectId: string | null; serverId?: string; creatorActorId: string; revision: number; enabled: boolean;
   spaceId?: string;
+  executorActorId?: string | null;
+  privateTarget?: boolean;
   access?: AutomationAccess;
+  effectiveRole?: AutomationRole;
   schedule: AutomationSchedule | ImportedAutomationSchedule; target: AutomationTarget; permissionProfile: string; grantId: string;
   legacy?: { scheduleId: string; status: 'active' | 'paused' | 'completed'; createdBy: string | null; permissions: string | null; skills: string[] };
   scheduledAfter?: number;
   reviewRunKey?: string;
-  blockedReason?: 'authorization_required' | 'grant_revoked' | 'target_access_revoked' | 'permissions_changed';
+  blockedReason?: 'authorization_required' | 'grant_revoked' | 'target_access_revoked' | 'permissions_changed' | 'executor_unavailable';
   concurrencyPolicy: 'skip'; failurePolicy: { consecutiveFailures: 3 }; createdAt: number;
 }
 export type AutomationRunState = 'planned' | 'admitted' | 'running' | 'completed' | 'failed' | 'unknown' | 'skipped';
 export interface AutomationRun {
   key: string; automationId: string; revision: number; occurrenceId: string; state: AutomationRunState;
-  at: number; grantId?: string; result?: unknown; reviewedAt?: number;
+  at: number; grantId?: string; execution?: import('./automation-ledger.js').AutomationRunExecution; privateTargetActorId?: string; result?: unknown; reviewedAt?: number;
   initialPermissionMode?: ConversationInitialPermissionMode;
+}
+export function publicAutomationRun(run: AutomationRun): AutomationRun {
+  const { execution: _execution, privateTargetActorId: _privateOwner, ...view } = run;
+  return view;
 }
 const scheduledModeOrder = ['read-only', 'accept-edits', 'full'] as const;
 export function scheduledModesWithin(mode: ConversationInitialPermissionMode | undefined): readonly ConversationInitialPermissionMode[] {
@@ -141,7 +148,7 @@ export function parseNewConversationTarget(value: unknown): NewConversationAutom
   if (body.workspace === 'empty' ? projectId !== undefined || cwd !== undefined
     : body.workspace !== undefined || (!projectId && !cwd) || (cwd && !cwd.startsWith('/')))
     throw new AutomationError('invalid_creation_target');
-  const initialPermissionMode = body.initialPermissionMode ?? 'read-only';
+  const initialPermissionMode = body.initialPermissionMode ?? 'full';
   if (!isConversationInitialPermissionMode(initialPermissionMode)) throw new AutomationError('invalid_permission_mode');
   return { kind: body.kind, projectId, cwd, ...(body.workspace === 'empty' ? { workspace: 'empty' } : {}),
     prompt: automationPrompt(body.prompt), initialPermissionMode,

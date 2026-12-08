@@ -48,10 +48,8 @@ function taskTitle(task: ExistingAutomation) {
   return task.target.prompt.trim().split("\n", 1)[0]!.slice(0, 100);
 }
 
-type ManagementAction = "pause" | "resume" | "run" | "revoke" | "reauthorize" | "delete" | "reconcile" | "review";
+type ManagementAction = "pause" | "resume" | "run" | "access.take-over" | "delete" | "reconcile" | "review";
 const confirmHelp = {
-  revoke: "revokeHelp",
-  reauthorize: "authorizeHelp",
   delete: "deleteHelp",
   review: "reviewHelp",
 } as const;
@@ -127,8 +125,6 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     if (!snapshot) return;
     const id = snapshot.id;
     const build = (): AutomationCommand => {
-      if (action === "reauthorize")
-        return { command: action, arguments: { id, revision: snapshot.revision }, idempotencyKey: "" };
       if (action === "review")
         return { command: action, arguments: { id, runKey: snapshot.reviewRunKey! }, idempotencyKey: "" };
       if (action === "reconcile") return { command: action, arguments: { id } };
@@ -152,14 +148,15 @@ export function AutomationManagement({ port, conversations, current, onClose, re
   const status = (item: ExistingAutomation) => {
     if (item.reviewRunKey) return text("reviewNeeded");
     if (item.schedule.kind === "imported" && item.legacy?.status === "completed") return text("completed");
-    if (item.blockedReason) return text("authority");
+    if (item.blockedReason === "executor_unavailable") return text("executorUnavailable");
+    if (item.blockedReason) return text("targetUnavailable");
     return text(item.enabled ? "upcoming" : "paused");
   };
   const schedule = task?.schedule;
   const noFuture = schedule?.kind === "imported"
     ? task?.legacy?.status === "completed" || schedule.nextRunAt === null
     : schedule?.kind === "once" && schedule.at <= Date.now();
-  const authorizationRequired = task?.blockedReason === "authorization_required";
+  const needsExecutor = task?.blockedReason === "executor_unavailable";
 
   const list = (
     <section className="automation-management" aria-label={title}>
@@ -258,7 +255,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
         </SettingsNotice>
       ) : (
         <div className="automation-management__actions">
-          <SettingsButton disabled={authorizationRequired} onClick={() => setMode("edit")}>
+          <SettingsButton disabled={needsExecutor} onClick={() => setMode("edit")}>
             {text("edit")}
           </SettingsButton>
           <SettingsButton
@@ -274,17 +271,13 @@ export function AutomationManagement({ port, conversations, current, onClose, re
           <SettingsButton disabled={mutation.isPending || !task.enabled} onClick={() => execute("run")}>
             {text("runNow")}
           </SettingsButton>
-          <SettingsButton disabled={mutation.isPending} onClick={() => confirm({ action: "reauthorize", task })}>
-            {text("reauthorize")}
-          </SettingsButton>
+          {needsExecutor && !(task.schedule.kind === "imported" && noFuture) && (task.effectiveRole === "editor" || task.effectiveRole === "owner") ? (
+            <SettingsButton loading={mutation.isPending} onClick={() => execute("access.take-over")}>
+              {text("takeOver")}
+            </SettingsButton>
+          ) : null}
           <SettingsButton
-            disabled={mutation.isPending || authorizationRequired || task.blockedReason === "grant_revoked"}
-            onClick={() => confirm({ action: "revoke", task })}
-          >
-            {text("revoke")}
-          </SettingsButton>
-          <SettingsButton
-            disabled={mutation.isPending || authorizationRequired || Boolean(task.reviewRunKey)}
+            disabled={mutation.isPending || Boolean(task.reviewRunKey)}
             onClick={() => confirm({ action: "delete", task })}
           >
             {text("remove")}
@@ -541,7 +534,6 @@ function AutomationEditor({
           </>
         ) : null}
       </fieldset>
-      <SettingsNotice>{text("grantHelp")}</SettingsNotice>
       <div className="schedule-create__actions">
         <SettingsButton type="submit" variant="primary" disabled={!canSave} loading={pending}>
           {text("save")}

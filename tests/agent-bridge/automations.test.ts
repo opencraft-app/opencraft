@@ -112,7 +112,7 @@ test('a tick requested while a sweep runs gets its own sweep after the clock adv
 test('confirmed review preserves the uncertain receipt and resumes at a future occurrence', async t => {
   let dispatches = 0;
   const f = await fixture(t, {
-    async authorizeExisting(serverId, target) {
+    async resolveExisting(serverId, target) {
       return { serverId, target: { ...target, environment: 'host' }, projectId: null,
         permissionProfile: 'read-only', permissionSnapshot: 'scope' };
     },
@@ -155,17 +155,10 @@ test('confirmed review preserves the uncertain receipt and resumes at a future o
 });
 
 test('an imported plan ends at the original window without admitting an expired occurrence', async t => {
-  const readOnly = 'opencraft:permission-mode:read-only';
-  const f = await fixture(t, {
-    async authorizeExisting(serverId, target, _context, _assertCurrent, legacyPermission) {
-      return { serverId, target: { ...target, environment: 'host' }, projectId: null,
-        permissionProfile: 'read-only', permissionSnapshot: 'scope',
-        ...(legacyPermission === readOnly ? { verifiedLegacyPermission: readOnly } : {}) };
-    },
-  });
+  const f = await fixture(t);
   function imported(id: string, nextRunAt: number, endAt: number): Automation {
     return {
-      id, serverId: 'server', projectId: null, creatorActorId: '', grantId: '', revision: 1, enabled: false,
+      id, serverId: 'server', projectId: null, creatorActorId: f.context.actorId, grantId: '', revision: 1, enabled: false,
       blockedReason: 'authorization_required', permissionProfile: '', concurrencyPolicy: 'skip',
       failurePolicy: { consecutiveFailures: 3 }, createdAt: f.now(),
       target: { kind: 'existing-conversation', threadId: 'thread', prompt: 'Imported prompt', environment: 'host' },
@@ -180,9 +173,6 @@ test('an imported plan ends at the original window without admitting an expired 
   const paused = imported('legacy-paused-with-waiting-run', f.now() - 1000, f.now() + 2000);
   paused.legacy!.status = 'paused';
   const inFlight = imported('legacy-in-flight', f.now() + 1000, f.now() + 2000);
-  const incompatible = imported('legacy-different-permissions', f.now() + 1000, f.now() + 2000);
-  incompatible.legacy!.permissions = 'opencraft:permission-mode:full';
-  expired.legacy!.permissions = readOnly;
   const waiting = [expired, blocked, paused].map(task => {
     const occurrenceId = 'schedule:' + task.id + ':' + (f.now() - 1000);
     const key = importedRunKey(task.id, occurrenceId);
@@ -190,24 +180,20 @@ test('an imported plan ends at the original window without admitting an expired 
     return { key, occurrenceId, automationId: task.id, revision: task.revision, state: 'unknown' as const,
       at: f.now() - 1000, result: { legacy: { id: occurrenceId, state: 'waiting' } } };
   });
-  writeImportedAutomations(f.owner.database, [expired, expiresOnTick, blocked, paused, inFlight, incompatible], waiting);
-  const reauthorize = (task: Automation) => f.service.command(
-    f.caller, 'reauthorize', { id: task.id, revision: task.revision }, 'authorize-' + task.id,
-  ) as Promise<Automation>;
-  const ended = await reauthorize(expired);
-  assert.equal(ended.permissionProfile, 'read-only');
-  assert.equal(ended.legacy?.permissions, readOnly);
+  writeImportedAutomations(f.owner.database, [expired, expiresOnTick, blocked, paused, inFlight], waiting);
+  await f.restart();
+  await f.service.tick();
+  const show = (task: Automation) => f.service.command(f.caller, 'show', { id: task.id }) as Promise<Automation>;
+  const ended = await show(expired);
   assert.equal(ended.enabled, false);
   assert.equal(ended.legacy?.status, 'completed');
   assert.equal(ended.reviewRunKey, undefined);
-  const pending = await reauthorize(expiresOnTick);
+  const pending = await show(expiresOnTick);
   assert.equal(pending.enabled, true);
-  const onReview = await reauthorize(blocked);
+  const onReview = await show(blocked);
   assert.equal(onReview.enabled, false);
   assert.equal(onReview.reviewRunKey, waiting[1].key);
-  await reauthorize(paused);
-  await assert.rejects(reauthorize(incompatible), { code: 'automation_permissions_changed' });
-  const armed = await reauthorize(inFlight);
+  const armed = await show(inFlight);
   f.advance(1000);
   const { run, fresh } = await f.worker.automation('claim', {
     id: armed.id, revision: armed.revision, occurrenceId: 'schedule:' + armed.id + ':' + f.now(),
@@ -346,10 +332,28 @@ test('legacy scripts can run again after temporary authorization or Host policy 
   }).listen(0, '127.0.0.1');
   await once(host, 'listening');
   const url = 'http://127.0.0.1:' + (host.address() as import('node:net').AddressInfo).port;
-  const runtime = createProjectAutomations(f.worker, {}, { actors: f.actors, admittedActor: () => true }, { url, token: 'fixture' });
+  const { Collaboration } = await import('@opencraft/access-control/collaboration');
+  const collaboration = new Collaboration(f.owner, f.actors, {
+    serverId: 'server', hostId: 'host', async validate() {}, async receipt() { return null; },
+    async add() { return null; }, async steer() {}, async cancel() { return false; },
+  });
+  const bridge = { url, token: 'fixture' };
+  const runtime = createProjectAutomations(f.worker, {}, collaboration, bridge, bridge);
   t.after(async () => {
     await runtime.close();
+    await collaboration.close();
     await new Promise<void>((resolve, reject) => host.close(error => error ? reject(error) : resolve()));
+  });
+  await t.test('story 9: the Editor role does not grant script create or edit', async () => {
+    const editor = f.actors.resolveHuman({ provider: 'local', subject: 'script-editor', displayName: 'Editor', expiresAt: Date.now() + 60_000 })!;
+    const schedule = { kind: 'cron', expression: '0 0 1 1 *', timezone: 'UTC' };
+    const command = (context: typeof editor, command: string, args: object, idempotencyKey?: string) =>
+      collaboration.command(context, { action: 'automation', command, arguments: args, idempotencyKey });
+    const task = await command(f.context, 'create', { target, schedule }, 'managed-script') as Automation;
+    assert.equal((await command(editor, 'show', { id: task.id }) as Automation).effectiveRole, 'editor');
+    await assert.rejects(command(editor, 'create', { target, schedule }, 'cannot-create-script'), { code: 'automation_resource_denied' });
+    await assert.rejects(command(editor, 'update', { id: task.id, revision: task.revision, schedule }, 'cannot-edit-script'),
+      { code: 'automation_resource_denied' });
   });
   const grant = await runtime.grant(f.caller, 'create', { serverId: 'server', projectId: 'project', target, permissionProfile }, 'legacy-grant') as { id: string };
   const task = await runtime.command(f.caller, 'create', {
@@ -564,12 +568,18 @@ test('Human automation commands record rejected and unavailable steers and lost 
   const human = (subject: string) => actors.resolveHuman({ provider: 'local', subject, displayName: subject, expiresAt: Date.now() + 60_000 })!;
   const alice = human('Alice'), bob = human('Bob');
   const ref = { serverId: 'server', threadId: 'thread' };
+  const { ThreadAccessStore } = await import('@opencraft/access-control/thread-access');
+  const access = new ThreadAccessStore(owner, actors);
+  access.created(ref.serverId, 'alice-private', alice, 'private');
+  access.created(ref.serverId, 'bob-private', bob, 'private');
+  t.after(() => access.close());
   let accessible = true;
   let supportsSteer = true;
   let engine: 'codex' | 'pi' | 'dsh' = 'codex';
   let permissionProfile = ':read-only';
   const requests = new Map<string, { id: string; state: string; targetTurnId: string | null }>();
   const steers: string[] = [];
+  const appliedPermissions: unknown[] = [];
   const collaboration = new Collaboration(owner, actors, {
     serverId: ref.serverId, hostId: 'host',
     directory: () => ({ instanceId: 'test', servers: [{ serverId: 'server', label: engine, engine, connectionState: 'ready',
@@ -577,7 +587,14 @@ test('Human automation commands record rejected and unavailable steers and lost 
     async validate() {},
     async nativeAutomationPolicy() { return { profile: 'fixture', snapshot: 'fixture-snapshot' }; },
     async currentTurn() { return engine === 'codex' ? { id: 'active-turn', status: 'inProgress' } : null; },
-    async metadata() { return { ref, projectId: null, cwd: root, runtime: engine === 'codex' ? 'running' : 'idle', currentTurnId: null, recovery: null, attention: null, observedAt: Date.now() }; },
+    async metadata(reference) { return { ref: reference, projectId: null, cwd: root,
+      runtime: engine === 'codex' ? 'running' as const : 'idle' as const,
+      currentTurnId: null, recovery: null, attention: null, observedAt: Date.now() }; },
+    async discoverMetadata() {
+      const conversations = await Promise.all(['shared', 'alice-private', 'bob-private'].map(threadId =>
+        this.metadata!({ serverId: ref.serverId, threadId })));
+      return { conversations: conversations.filter(item => item !== null), nextCursor: null };
+    },
     async receipt(_, id) { return requests.get(id) ?? null; },
     async add(binding, id) {
       if (engine !== 'codex') {
@@ -585,6 +602,7 @@ test('Human automation commands record rejected and unavailable steers and lost 
         return { id, state: 'discarded', targetTurnId: 'late-turn', reason: 'steer_unavailable' };
       }
       assert.equal(binding.mode, 'steer');
+      appliedPermissions.push(collaboration.scheduledInputPermissions(binding.threadId, 'actor-input:' + id));
       const receipt = { id, state: 'queued', targetTurnId: null };
       requests.set(id, receipt);
       return receipt;
@@ -594,11 +612,13 @@ test('Human automation commands record rejected and unavailable steers and lost 
       throw Object.assign(Error('Turn changed'), { code: -32602 });
     },
     async cancel(_binding, id) { requests.delete(id); return true; },
-  }, Date.now, () => true, worker, context => context.actorId === alice.actorId && accessible);
+  }, Date.now, () => true, worker, (context, candidate) => candidate.threadId === ref.threadId
+    ? context.actorId === alice.actorId && accessible : access.allows(candidate.serverId, candidate.threadId, context));
   const execution = {
     async prepare() { return { permissions: permissionProfile, approvalPolicy: 'on-request', cwd: root }; },
   } as unknown as ConstructorParameters<typeof ThreadOrchestrationBroker>[1];
   const broker = new ThreadOrchestrationBroker(collaboration, execution, Date.now, worker);
+  broker.automationThreadPolicy = ({ serverId, threadId }) => access.read(serverId, threadId);
   broker.legacySchedule = async () => null;
   const scheduler = createProjectAutomations(worker, broker, collaboration, undefined);
   await scheduler.start();
@@ -617,6 +637,44 @@ test('Human automation commands record rejected and unavailable steers and lost 
     target: { kind: 'existing-conversation', threadId: ref.threadId, prompt: 'Follow up' },
     schedule: { kind: 'once', at: Date.now() },
   };
+  await t.test('story 8: target choices and private automation membership', async () => {
+    const ids = async (context: typeof alice, id?: string) => {
+      const page = await command(context, 'targets', { serverId: ref.serverId, ...(id ? { id } : {}) }) as {
+        conversations: { ref: { threadId: string } }[];
+      };
+      return page.conversations.map(row => row.ref.threadId);
+    };
+    assert.deepEqual(await ids(alice), ['shared', 'alice-private']);
+    assert.deepEqual(await ids(bob), ['shared', 'bob-private']);
+    const schedule = { kind: 'once', at: Date.now() + 86_400_000 };
+    const shared = await command(alice, 'create', {
+      ...definition, target: { ...definition.target, threadId: 'shared' }, schedule,
+    }, 'shared-choice') as Automation;
+    assert.deepEqual(await ids(bob, shared.id), ['shared'], 'an Editor cannot enumerate the executor’s private targets');
+    const args = { ...definition, target: { ...definition.target, threadId: 'alice-private' }, schedule };
+    await assert.rejects(command(bob, 'create', args, 'foreign-private'), { code: 'automation_resource_denied' });
+    const task = await command(alice, 'create', args, 'own-private') as Automation;
+    assert.equal(task.privateTarget, true);
+    assert.deepEqual(task.access, {
+      generalAccess: { mode: 'added-members' },
+      members: [{ actorId: alice.actorId, role: 'owner' }],
+    });
+    await assert.rejects(command(alice, 'access.add-member', { id: task.id, actorId: bob.actorId, role: 'viewer' }, 'private-member'),
+      { code: 'automation_private_target' });
+    await assert.rejects(command(bob, 'runs', { id: task.id }), { code: 'automation_unavailable' });
+
+    await command(alice, 'run', { id: task.id }, 'run-private');
+    const prior = await result(task.id);
+    steers.length = 0;
+    appliedPermissions.length = 0;
+    const updated = await command(alice, 'update', {
+      id: task.id, revision: task.revision, reference: { serverId: ref.serverId, threadId: 'shared' },
+    }, 'retarget-private') as Automation;
+    assert.equal(updated.privateTarget, false);
+    await command(alice, 'access.set-general', { id: task.id, generalAccess: { mode: 'all-members', role: 'editor' } }, 'share-retargeted');
+    assert.deepEqual((await command(bob, 'runs', { id: task.id }) as { items: AutomationRun[] }).items, []);
+    assert.equal((await command(alice, 'runs', { id: task.id }) as { items: AutomationRun[] }).items[0]?.key, prior.key);
+  });
   await assert.rejects(command(bob, 'create', definition, 'other-human'), { code: 'automation_resource_denied' });
   broker.existingAutomationSupported = () => false;
   await assert.rejects(command(alice, 'create', definition, 'unsupported-host'), { code: 'unsupported_capability' });
@@ -624,8 +682,7 @@ test('Human automation commands record rejected and unavailable steers and lost 
   const [task, replay] = await Promise.all([command(alice, 'create', definition, 'schedule'), command(alice, 'create', definition, 'schedule')]) as any[];
   assert.equal(replay.id, task.id);
   assert.equal((await command(bob, 'show', { id: task.id }) as { effectiveRole: string }).effectiveRole, 'editor');
-  await assert.rejects(scheduler.command({ context: alice }, 'create', { grantId: task.grantId, schedule: definition.schedule }, 'reuse'),
-    { code: 'automation_grant_unavailable' });
+  assert.equal(task.grantId, '', 'conversation creation requires no grant');
 
   async function result(id: string) {
     for (let attempt = 0; attempt < 100; attempt++) {
@@ -661,28 +718,22 @@ test('Human automation commands record rejected and unavailable steers and lost 
   }
   engine = 'codex';
 
+  supportsSteer = true;
   const permissionTask = await command(alice, 'create', { ...definition, schedule: { kind: 'once', at: Date.now() + 100 } }, 'permission-change') as any;
   permissionProfile = ':workspace-write';
   const drifted = await result(permissionTask.id);
-  assert.equal(drifted.result.reason, 'permissions_changed');
-  const paused = await command(alice, 'show', { id: permissionTask.id }) as any;
-  const renewed = await command(alice, 'reauthorize', { id: paused.id, revision: paused.revision }, 'renew-permissions') as any;
-  assert.equal(renewed.id, permissionTask.id);
-  assert.notEqual(renewed.grantId, permissionTask.grantId);
-  assert.equal(renewed.permissionProfile, ':workspace-write');
-  assert.equal(renewed.enabled, false);
-  assert.equal(renewed.blockedReason, undefined);
-  const history = await command(alice, 'runs', { id: renewed.id }) as { items: { key: string }[] };
-  assert.deepEqual(history.items.map(run => run.key), [drifted.key]);
-  await assert.rejects(command(bob, 'reauthorize', { id: renewed.id, revision: renewed.revision }, 'unauthorized-renew'),
-    { code: 'automation_role_denied' });
+  assert.equal(drifted.result.reason, 'steer_rejected');
+  assert.equal((await command(alice, 'show', { id: permissionTask.id }) as Automation).blockedReason, undefined);
+  assert.deepEqual(appliedPermissions.map((entry: any) => [entry?.permissions, entry?.approvalPolicy]), [
+    [':read-only', 'on-request'], [':workspace-write', 'on-request'],
+  ]);
 
   const scheduled = await command(alice, 'create', { ...definition, schedule: { kind: 'once', at: Date.now() + 100 } }, 'target-access') as any;
   accessible = false;
   const blocked = await result(scheduled.id);
   assert.equal(blocked.result.reason, 'target_access_revoked');
   assert.equal((await command(alice, 'show', { id: scheduled.id }) as any).blockedReason, 'target_access_revoked');
-  assert.deepEqual(steers, ['active-turn']);
+  assert.deepEqual(steers, ['active-turn', 'active-turn']);
 });
 
 test('the Human automation API follows the same Codex queue receipt through delivery and recovery', async t => {
@@ -881,7 +932,10 @@ test('a recovered new conversation receives the first input once, even if enqueu
     serverId: ref.serverId, hostId: 'host',
     directory: () => ({ instanceId: 'test', servers: [{ serverId: ref.serverId, engine: 'codex', label: 'Codex', connectionState: 'ready',
       capabilities: { metadata: true, read: true, boundedRead: true, queue: true, steer: true, create: true } }] }),
-    async prepareScheduledCreation() { return { cwd: root, permissions: ':read-only' }; },
+    async prepareScheduledCreation(target) {
+      assert.equal(target.initialPermissionMode, 'full');
+      return { cwd: root, permissions: ':danger-full-access' };
+    },
     async allocateScheduledConversation(serverId, _settings, _context, authorize) {
       await authorize();
       allocations.push(serverId);
@@ -926,6 +980,8 @@ test('a recovered new conversation receives the first input once, even if enqueu
   }
 
   const unknown = await observe('unknown');
+  assert.equal(unknown.initialPermissionMode, 'full');
+  assert.equal(unknown.grantId, undefined);
   const reconciled = await command('reconcile', { id: task.id }) as { items: any[] };
   assert.equal(reconciled.items[0].key, unknown.key);
   assert.deepEqual(inputs, [], 'an inspect-only command must never enqueue an input');
@@ -1200,7 +1256,8 @@ test('the automation connector writes without approval and schedules fresh conve
   const { revision } = (await later.call('show', { id: task.id })).value;
   const changed = (await later.call('edit', { id: task.id, revision, prompt: 'Summarize the changes', key: 'edit' })).value;
   assert.equal(changed.id, task.id);
-  assert.notEqual(changed.grantId, task.grantId);
+  assert.equal(changed.executorActorId, task.executorActorId);
+  assert.equal(changed.grantId, '');
   assert.equal((await later.call('run_now', { id: task.id, key: 'manual' })).isError, false);
   authorMode = 'read-only';
   assert.deepEqual(await later.call('create_new', daily),
@@ -1243,7 +1300,7 @@ test('the automation connector writes without approval and schedules fresh conve
   assert.match(first.occurrenceId, /^manual-/u);
   assert.equal(first.initialPermissionMode, 'full');
   assert.equal(second.initialPermissionMode, 'read-only');
-  const grant = await worker.automation('runGrant', { key: first.key }, Date.now());
+  const grant = await worker.automation('runExecutionBinding', { key: first.key }, Date.now());
   assert.equal(grant.target.kind, 'new-conversation');
   assert.equal(grant.target.initialPermissionMode, 'full');
   assert.equal(JSON.parse(grant.permissionSnapshot).permissions, ':danger-full-access');
@@ -1286,7 +1343,7 @@ test('the automation connector writes without approval and schedules fresh conve
 
 test('fresh-conversation edits and resumes do not run the current cron minute or rearm a past once', async t => {
   const f = await fixture(t, {
-    async authorizeNew(serverId, target) {
+    async resolveNew(serverId, target) {
       return { serverId, projectId: null, target: { ...target, environment: 'host' },
         permissionProfile: 'read-only', permissionSnapshot: 'permission-snapshot' };
     },
@@ -1319,8 +1376,15 @@ async function sharingFixture(t: TestContext, execution?: Partial<AutomationExec
   const { Collaboration } = await import('@opencraft/access-control/collaboration');
   const { MembershipStore } = await import('@opencraft/access-control');
   const seenExecutors: string[] = [];
+  const removed = new Set<string>();
+  let actorStore: ActorStore;
   const f = await fixture(t, {
-    async authorizeExisting(serverId, target) {
+    executorContext(actorId) {
+      const actor = actorStore?.get(actorId);
+      if (actor?.enabled && !removed.has(actorId))
+        return { actorId, generation: actor.generation, credentialId: null, expiresAt: Date.now() + 60_000 };
+    },
+    async resolveExisting(serverId, target) {
       return { serverId, target: { ...target, environment: 'host' }, projectId: null,
         permissionProfile: 'read-only', permissionSnapshot: 'scope' };
     },
@@ -1333,6 +1397,7 @@ async function sharingFixture(t: TestContext, execution?: Partial<AutomationExec
   const human = (subject: string) => f.actors.resolveHuman({
     provider: 'local', subject, displayName: subject, expiresAt: Date.now() + 86_400_000,
   })!;
+  actorStore = f.actors;
   const owner = f.context, editor = human('editor'), viewer = human('viewer'), admin = human('admin');
   const membership = new MembershipStore(f.owner);
   membership.setActor(admin.actorId, 'admin', true, owner.actorId);
@@ -1340,13 +1405,15 @@ async function sharingFixture(t: TestContext, execution?: Partial<AutomationExec
   const collaboration = new Collaboration(f.owner, f.actors);
   t.after(() => collaboration.close());
   collaboration.automations = f.service;
-  const command = (context: typeof owner, name: string, args: object = {}, idempotencyKey?: string) =>
-    collaboration.command(context, { action: 'automation', command: name, arguments: args, idempotencyKey }) as Promise<any>;
+  const command = (context: typeof owner, name: string, args: object = {}, idempotencyKey?: string) => {
+    collaboration.automations = f.service;
+    return collaboration.command(context, { action: 'automation', command: name, arguments: args, idempotencyKey }) as Promise<any>;
+  };
   const create = (key: string) => command(owner, 'create', {
     serverId: 'server', target: { kind: 'existing-conversation', threadId: 'thread', prompt: 'Shared prompt' },
     schedule: { kind: 'once', at: f.now() + 60_000 },
   }, key);
-  return { ...f, ownerContext: owner, editor, viewer, admin, command, create, seenExecutors };
+  return { ...f, get service() { return f.service; }, ownerContext: owner, editor, viewer, admin, command, create, seenExecutors, removed };
 }
 
 test('automation API: a second Human reads and edits the default shared automation and runs it as its creator', async t => {
@@ -1537,4 +1604,53 @@ test('automation API: deleting a private-target automation retires uncertain run
   assert.equal(inspections, inspectionsAtDelete);
   assert.deepEqual((await f.worker.automation('unknownRuns', {}, f.now())).filter(run => run.key === key)
     .map(run => ({ state: run.state, reviewedAt: run.reviewedAt })), [{ state: 'unknown', reviewedAt: f.now() }]);
+});
+
+test('automation API: old authorization pauses clear on restart and the next occurrence dispatches without a grant', async t => {
+  const f = await sharingFixture(t);
+  const tasks = ['authorization_required', 'grant_revoked', 'permissions_changed'].map((reason, index): Automation => ({
+    id: 'old-auth-' + index, serverId: 'server', projectId: null, creatorActorId: f.ownerContext.actorId, grantId: 'obsolete',
+    revision: 1, enabled: false, blockedReason: reason as Automation['blockedReason'], permissionProfile: '',
+    concurrencyPolicy: 'skip', failurePolicy: { consecutiveFailures: 3 }, createdAt: f.now(),
+    target: { kind: 'existing-conversation', threadId: 'thread', environment: 'host', prompt: 'Previously blocked' },
+    schedule: { kind: 'once', at: f.now() + 60_000 },
+  }));
+  writeImportedAutomations(f.owner.database, tasks, []);
+  await f.restart();
+  f.advance(60_000);
+  await f.service.tick();
+  await f.flush();
+  for (const { id } of tasks) {
+    assert.equal((await f.command(f.editor, 'show', { id })).blockedReason, undefined);
+    const { items } = await f.command(f.editor, 'runs', { id });
+    assert.deepEqual(items.map((run: AutomationRun) => [run.state, run.grantId]), [['completed', undefined]]);
+  }
+  assert.deepEqual(f.seenExecutors, tasks.map(() => f.ownerContext.actorId));
+});
+
+test('automation API: a disabled or no longer admitted executor pauses and an Editor can take over', async t => {
+  for (const mode of ['disabled', 'not admitted'] as const) await t.test(mode, async t => {
+    const f = await sharingFixture(t);
+    const { id } = await f.create('old-executor');
+    if (mode === 'disabled') f.actors.setEnabled(f.ownerContext.actorId, false, f.admin.actorId);
+    else f.removed.add(f.ownerContext.actorId);
+    await f.service.tick();
+    const paused = await f.command(f.editor, 'show', { id });
+    assert.equal(paused.enabled, false);
+    assert.equal(paused.blockedReason, 'executor_unavailable');
+    assert.equal(paused.executorActorId, f.ownerContext.actorId);
+    await assert.rejects(f.command(f.editor, 'resume', { id }, 'resume-unavailable'), { code: 'executor_unavailable' });
+    const takeover = () => f.command(f.editor, 'access.take-over', { id }, 'take-over');
+    const changed = await takeover();
+    assert.deepEqual(await takeover(), changed);
+    assert.equal(changed.executorActorId, f.editor.actorId);
+    assert.equal(changed.enabled, true);
+    assert.equal(changed.effectiveRole, 'editor');
+    assert.equal((await f.command(f.editor, 'show', { id })).creatorActorId, f.ownerContext.actorId);
+    assert.equal((await f.command(f.editor, 'show', { id })).blockedReason, undefined);
+    f.advance(60_000);
+    await f.service.tick();
+    await f.flush();
+    assert.deepEqual(f.seenExecutors, [f.editor.actorId]);
+  });
 });

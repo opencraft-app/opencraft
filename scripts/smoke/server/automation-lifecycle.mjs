@@ -108,7 +108,7 @@ export async function exerciseAutomationLifecycle({
   ];
   const edited = await cli(...edit);
   assert.equal(edited.id, id);
-  assert.notEqual(edited.grantId, original.grantId);
+  assert.equal(edited.executorActorId, original.executorActorId);
   assert.notEqual(edited.target.threadId, threadId);
   assert.equal(edited.target.prompt, "Edited automation lifecycle fixture");
   assert.equal((await cli(...edit)).grantId, edited.grantId);
@@ -120,21 +120,8 @@ export async function exerciseAutomationLifecycle({
     (await cli("automation", "list", "--conversation", secondRef)).items.find((item) => item.id === id)?.id,
     id,
   );
-  const revoked = await cli("automation", "revoke", id, "--key", "lifecycle-revoke");
-  await assert.rejects(cli("automation", "run-now", id, "--key", "lifecycle-revoked-run"), /AUTOMATION_PAUSED/u);
-  const renewed = await cli(
-    "automation",
-    "reauthorize",
-    id,
-    "--revision",
-    String(revoked.revision),
-    "--key",
-    "lifecycle-renew",
-  );
-  assert.equal(renewed.id, id);
-  assert.notEqual(renewed.grantId, revoked.grantId);
-  assert.equal(renewed.enabled, false);
-  assert.equal(renewed.blockedReason, undefined);
+  await cli("automation", "pause", id, "--key", "lifecycle-pause-for-run");
+  await assert.rejects(cli("automation", "run-now", id, "--key", "lifecycle-paused-run"), /AUTOMATION_PAUSED/u);
   assert.deepEqual(
     (await runs(id)).map((item) => item.key),
     [delivered.key],
@@ -183,31 +170,8 @@ export async function exerciseAutomationLifecycle({
     const context = await chromiumBrowser.newContext({ locale: "en-US", viewport: { width: 1060, height: 860 } });
     await context.addCookies(cookies);
     const page = await context.newPage();
-    const commands = observeAutomationCommands(page);
     const manager = await openTaskManager(page, origin, shared.id);
-    await manager.getByRole("button", { name: "Re-authorize", exact: true }).click();
-    const updatedPrompt = "Automation edited while confirmation is open";
-    const updated = await cli(
-      "automation",
-      "edit",
-      shared.id,
-      "--revision",
-      String(shared.revision),
-      "--prompt",
-      updatedPrompt,
-      "--key",
-      "browser-confirmation-edit",
-    );
-    await manager.getByRole("heading", { name: updatedPrompt, exact: true }).waitFor();
-    await expectStaleConfirmation(page, manager);
-    assert.deepEqual(commands.find((item) => item.command === "reauthorize")?.arguments, {
-      id: shared.id,
-      revision: shared.revision,
-    });
-    const current = await cli("automation", "show", shared.id);
-    assert.equal(current.grantId, updated.grantId);
-    assert.equal(current.revision, updated.revision);
-    await manager.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal(await manager.getByRole("button", { name: "Re-authorize", exact: true }).count(), 0);
     await manager.getByRole("button", { name: "Pause", exact: true }).click();
     await manager.getByText("Paused", { exact: true }).waitFor();
     assert.equal((await cli("automation", "show", shared.id)).enabled, false);
@@ -219,17 +183,19 @@ export async function exerciseAutomationLifecycle({
     await sameTask.getByText("Paused", { exact: true }).waitFor();
     if (importedPausedPlan) {
       const imported = await openTaskManager(page, origin, importedPausedPlan.id);
-      await imported.getByText("Authorization required", { exact: true }).waitFor();
+      await imported.getByText("Executor unavailable", { exact: true }).waitFor();
       await imported.getByText(importedPausedPlan.schedule.timeZone, { exact: false }).waitFor();
       assert.equal(await imported.getByRole("button", { name: "Resume", exact: true }).isDisabled(), true);
-      await imported.getByRole("button", { name: "Re-authorize", exact: true }).click();
-      await imported.getByRole("button", { name: "Confirm", exact: true }).click();
+      await imported.getByRole("button", { name: "Take over", exact: true }).click();
+      await imported.getByText("Scheduled", { exact: true }).waitFor();
+      const takenOver = await cli("automation", "show", importedPausedPlan.id);
+      assert.equal(takenOver.id, importedPausedPlan.id);
+      assert.equal(takenOver.enabled, true);
+      assert.ok(takenOver.executorActorId);
+      assert.equal(takenOver.grantId, "");
+      assert.equal(takenOver.schedule.kind, importedPausedPlan.schedule.kind);
+      await imported.getByRole("button", { name: "Pause", exact: true }).click();
       await imported.getByText("Paused", { exact: true }).waitFor();
-      const authorized = await cli("automation", "show", importedPausedPlan.id);
-      assert.equal(authorized.id, importedPausedPlan.id);
-      assert.equal(authorized.enabled, false);
-      assert.ok(authorized.grantId);
-      assert.deepEqual(authorized.schedule, importedPausedPlan.schedule);
       await imported.getByRole("button", { name: "Edit automation", exact: true }).click();
       const editedPrompt = importedPausedPlan.target.prompt + " after cutover";
       await imported.getByRole("textbox", { name: "Prompt", exact: true }).fill(editedPrompt);
@@ -238,7 +204,7 @@ export async function exerciseAutomationLifecycle({
       const editedImport = await cli("automation", "show", importedPausedPlan.id);
       assert.equal(editedImport.target.prompt, editedPrompt);
       assert.equal(editedImport.enabled, false);
-      assert.deepEqual(editedImport.schedule, importedPausedPlan.schedule);
+      assert.deepEqual(editedImport.schedule, takenOver.schedule);
       await page.goto(origin + "/overhome");
       const applications = page.getByRole("main", { name: "Applications", exact: true });
       await applications.waitFor();
@@ -250,5 +216,5 @@ export async function exerciseAutomationLifecycle({
   } finally {
     await chromiumBrowser.close();
   }
-  console.log("Automation lifecycle, grant replacement, and browser cross-entry checks passed");
+  console.log("Automation lifecycle, executor takeover, and browser cross-entry checks passed");
 }

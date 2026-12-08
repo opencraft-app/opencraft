@@ -165,7 +165,7 @@ export class Collaboration {
     const origin = this.inputOrigin(threadId, inputId);
     if (origin?.kind !== 'system' || !origin.operationId || !origin.delegationId) return undefined;
     if (!this.automationAuthorityAllowed?.(origin.delegationId))
-      throw new CollaborationError(403, 'automation_grant_revoked');
+      throw new CollaborationError(403, 'automation_run_unavailable');
     return this.automationPermissionOverrides?.(origin.delegationId);
   }
   #cursor = 0;
@@ -289,7 +289,7 @@ export class Collaboration {
   get capabilities(): CollaborationCapabilities {
     return {
       ...COLLABORATION_CAPABILITIES,
-      ...(this.automations ? { automation: true, automationLifecycle: true, automationAccess: true } : {}),
+      ...(this.automations ? { automation: true, automationLifecycle: true, automationAccess: true, automationExecutor: true } : {}),
       ...(this.automations && this.supportsScheduledCreation ? { automationNewConversation: true } : {}),
       ...(this.automations?.supportsScriptCreation ? { automationScript: true } : {}),
       ...(this.#spaces?.activeThreads && this.executionPort?.activeThreadPage && this.readConversationOwner ? { activeThreadList: true } : {}),
@@ -1252,7 +1252,7 @@ export class Collaboration {
         fields(input, ['id']);
         return this.automations.reconcile({ context }, text(input.id));
       }
-      if (!['create', 'show', 'list', 'runs', 'update', 'pause', 'resume', 'run', 'revoke', 'reauthorize', 'review', 'delete', ...AUTOMATION_ACCESS_COMMANDS].includes(command)
+      if (!['create', 'show', 'list', 'runs', 'update', 'pause', 'resume', 'run', 'revoke', 'review', 'delete', 'access.take-over', 'targets', ...AUTOMATION_ACCESS_COMMANDS].includes(command)
         || command === 'create' && input.target === undefined)
         throw new CollaborationError(400, 'unknown_automation_command');
       if (command === 'list' && input.reference !== undefined) this.assertAutomationListAccess(context, input.reference);

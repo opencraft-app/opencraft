@@ -182,6 +182,12 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
             case "eligible":
               result = automation.eligible();
               break;
+            case "prepareRun":
+              result = automation.prepareRun(input.key, input.scope);
+              break;
+            case "pauseExecutor":
+              automation.pauseExecutor(input.id, input.revision);
+              break;
             case "recover":
               automation.recover();
               break;
@@ -206,11 +212,11 @@ export function orchestrationRuntimeDomain(source: OrchestrationRuntimeSource) {
             case "unknownRuns":
               result = automation.unknownRuns();
               break;
-            case "runGrant":
-              result = automation.runGrant(input.key);
+            case "runExecutionBinding":
+              result = automation.runExecutionBinding(input.key);
               break;
-            case "checkRunGrant":
-              result = automation.checkRunGrant(input.key);
+            case "checkRunExecution":
+              result = automation.checkRunExecution(input.key);
               break;
             case "checkDelegation":
               result = automation.checkDelegation(input.id);

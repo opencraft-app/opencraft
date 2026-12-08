@@ -88,7 +88,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
     const at = legacyPlan.nextRunAt;
     const imported = await cli("automation", "show", codexImport.id);
     assert.equal(imported.enabled, false);
-    assert.equal(imported.blockedReason, "authorization_required");
+    assert.equal(imported.blockedReason, "executor_unavailable");
     assert.equal(imported.grantId, "");
     assert.equal(imported.target.threadId, threadId);
     assert.equal(imported.schedule.nextRunAt, at);
@@ -100,25 +100,23 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
     assert.ok(visibleBeforeGrant.items.every((item) => item.id !== piImport.id));
     const piTask = await cli("automation", "show", piImport.id);
     assert.equal(piTask.enabled, false);
-    assert.equal(piTask.blockedReason, "authorization_required");
+    assert.equal(piTask.blockedReason, "executor_unavailable");
     assert.equal(piTask.legacy.status, "paused");
     assert.equal(piTask.schedule.nextRunAt, fixture.pausedPi.nextRunAt);
     assert.equal(piTask.schedule.timeZone, "Asia/Shanghai");
     const historical = await runs(imported.id);
     assert.deepEqual(new Set(historical.map(run => run.occurrenceId)), new Set([fixture.firstRun.id, fixture.run.id]));
     assert.equal(historical.find(run => run.occurrenceId === fixture.run.id).state, "failed");
-    await assert.rejects(cli("automation", "resume", imported.id, "--key", "missing-grant"), /authorization_required/iu);
-    const reauthorize = () => cli("automation", "reauthorize", imported.id, "--revision", String(imported.revision), "--key", "reauthorize-import");
-    const task = await reauthorize();
-    assert.equal(task.id, imported.id);
-    assert.equal(task.enabled, true);
+    await assert.rejects(cli("automation", "resume", imported.id, "--key", "missing-executor"), /executor_unavailable/iu);
+    const takeOver = () => cli("automation", "take-over", imported.id, "--key", "take-over-import");
+    const receipt = await takeOver();
+    assert.equal(receipt.executorActorId, fixture.actorId);
+    assert.equal(receipt.enabled, true);
+    assert.deepEqual(await takeOver(), receipt);
+    const task = await cli("automation", "show", imported.id);
     assert.equal(task.legacy.permissions, legacyPlan.permissions);
-    assert.equal(task.permissionProfile, ":read-only");
-    assert.equal(task.creatorActorId, fixture.actorId);
-    assert.notEqual(task.grantId, "");
-    assert.deepEqual(await reauthorize(), task);
+    assert.equal(task.grantId, "");
     assert.deepEqual(await runs(task.id), historical);
-    assert.equal((await cli("automation", "show", task.id)).grantId, task.grantId);
     assert.equal(
       (await cli("automation", "list")).items.find((item) => item.id === task.id)?.target.threadId,
       threadId,
@@ -208,13 +206,12 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
       );
       assert.ok(userInputs(sameTurn.find((turn) => turn.id === active.id)).includes(steerText));
 
-      const revoked = await create("Revoked task fixture", Date.now() + 6_000, "to-revoke");
-      const revocation = await cli("automation", "revoke", revoked.id, "--key", "revoke-task");
-      assert.equal(revocation.enabled, false);
-      assert.equal(revocation.blockedReason, "grant_revoked");
-      await delay(Math.max(0, revoked.schedule.at - Date.now()) + 1_200);
-      assert.deepEqual(await runs(revoked.id), []);
-      assert.ok((await history(client)).every((turn) => !userInputs(turn).includes("Revoked task fixture")));
+      const paused = await create("Paused task fixture", Date.now() + 6_000, "to-pause");
+      const pauseReceipt = await cli("automation", "pause", paused.id, "--key", "pause-task");
+      assert.equal(pauseReceipt.enabled, false);
+      await delay(Math.max(0, paused.schedule.at - Date.now()) + 1_200);
+      assert.deepEqual(await runs(paused.id), []);
+      assert.ok((await history(client)).every((turn) => !userInputs(turn).includes("Paused task fixture")));
 
       const models = await client.request("model/list");
       const secondaryModel = models.data.find(entry => entry.model.startsWith("configured/schedule-fixture/"));
@@ -414,7 +411,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
           legacyState: fixture.run.state,
           idle: idle.state,
           steer: busy.state,
-          revoked: revocation.blockedReason,
+          paused: !pauseReceipt.enabled,
           stateAfterRestart: recovered.state,
           reconciled: reconciled.state,
           newConversationOccurrences: 2,

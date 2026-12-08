@@ -153,7 +153,7 @@ Use these installed skills for this task: ${skills.join(", ")}`
       revision,
       enabled: false,
       grantId: "",
-      blockedReason: "authorization_required",
+      blockedReason: "executor_unavailable",
       permissionProfile: permissions ?? "",
       target: { ...target, environment: source === "codex" ? "local-codex" : "opencraft-server" },
       schedule: { kind: "imported", nextRunAt, anchorAt: nextRunAt, intervalMinutes, timeZone, calendar, window },

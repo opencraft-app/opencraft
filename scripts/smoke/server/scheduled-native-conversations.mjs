@@ -97,7 +97,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
       const prompt = `Scheduled ${engine} idle input`;
       const at = Date.now() + 6_000;
       const task = await create(prompt, at, "idle");
-      assert.ok(task.grantId);
+      assert.equal(task.grantId, "");
       const api = await browser.call("/__opencraft_actors/collaboration/automations", {
         command: "show",
         arguments: { id: task.id },
@@ -154,7 +154,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
             value: turns,
           };
         }, "DSH busy turn finished");
-        const changedPrompt = "Scheduled with the old DSH permissions";
+        const changedPrompt = "Scheduled with current DSH permissions";
         const changed = await create(changedPrompt, Date.now() + 8_000, "changed-permissions");
         const { turn } = await web.request("turn/start", {
           threadId,
@@ -166,24 +166,19 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
           const turns = await history();
           return { done: turns?.some((entry) => entry.id === turn.id && entry.status === "completed"), value: turns };
         }, "DSH turn under the new permissions");
-        const refused = await terminal(changed, "DSH permission change refusal");
-        assert.equal(refused.state, "failed", JSON.stringify(refused));
-        assert.equal(refused.result.reason, "permissions_changed");
-        assert.ok((await history()).every((entry) => userInputs(entry).every((text) => !text.includes(changedPrompt))));
+        const applied = await terminal(changed, "DSH schedule after permission change");
+        assert.equal(applied.state, "completed", JSON.stringify(applied));
       }
 
-      const revokedPrompt = `Revoked native ${engine} input`;
-      const revoked = await create(revokedPrompt, Date.now() + 3_000, "revoked");
-      assert.equal(
-        (await cli("automation", "revoke", revoked.id, "--key", `revoke-${engine}`)).blockedReason,
-        "grant_revoked",
-      );
-      await delay(Math.max(0, revoked.schedule.at - Date.now()) + 1_200);
-      assert.deepEqual(await runs(revoked), []);
+      const pausedPrompt = `Paused native ${engine} input`;
+      const paused = await create(pausedPrompt, Date.now() + 3_000, "paused");
+      assert.equal((await cli("automation", "pause", paused.id, "--key", `pause-${engine}`)).enabled, false);
+      await delay(Math.max(0, paused.schedule.at - Date.now()) + 1_200);
+      assert.deepEqual(await runs(paused), []);
       const final = await history();
       assert.ok(
         final.every((turn) =>
-          userInputs(turn).every((text) => !text.includes(revokedPrompt) && !text.includes("Do not queue")),
+          userInputs(turn).every((text) => !text.includes(pausedPrompt) && !text.includes("Do not queue")),
         ),
       );
       const restartPrompt = `Keep the scheduled ${engine} input running across Gateway restart`;
@@ -256,16 +251,11 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         assert.equal(imported?.serverId, serverId);
         assert.equal(imported.target.environment, "opencraft-server");
         assert.equal(imported.enabled, false);
-        assert.equal(imported.blockedReason, "authorization_required");
-        const authorized = await cli("automation", "reauthorize", imported.id,
-          "--revision", String(imported.revision), "--key", "authorize-imported-dsh");
-        assert.ok(authorized.grantId);
-        assert.equal(authorized.id, imported.id);
-        assert.equal(authorized.permissionProfile, pending.permissionProfile);
-        assert.equal(authorized.legacy.permissions, plan.permissions);
-        assert.equal(authorized.enabled, false);
-        assert.equal(authorized.legacy.status, "paused");
-        assert.deepEqual(authorized.schedule, imported.schedule);
+        assert.equal(imported.blockedReason, "executor_unavailable");
+        assert.equal(imported.executorActorId, null);
+        assert.equal(imported.grantId, "");
+        assert.equal(imported.legacy.permissions, plan.permissions);
+        assert.equal(imported.legacy.status, "paused");
       }
       console.log(
         JSON.stringify({
@@ -274,7 +264,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
           delivery: run.result.deliveryState,
           busy: "steer_unavailable",
           legacySchedules: legacySchedules ? "conflict" : "unsupported",
-          revoked: true,
+          paused: true,
           reconciled: settled.state,
         }),
       );
