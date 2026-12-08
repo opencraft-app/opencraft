@@ -971,7 +971,7 @@ test("an uncertain send failure keeps the existing generic failure presentation"
   assert.equal(composerDocumentToPlainText(draft.document), "Review @runtime.ts with review skill");
 });
 
-test("sending the kept draft again creates a new delivery identity", () => {
+test("sending the kept draft again preserves the original delivery identity", () => {
   const controller = createComposerController(existing("rejected-retry"), services());
   controller.dispatch({ type: "set-document", document: richDocument });
   const rejected = controller.createSubmitIntent();
@@ -979,6 +979,7 @@ test("sending the kept draft again creates a new delivery identity", () => {
   assert.equal(controller.settleSubmission(controller.getSnapshot().draft.id, rejected,
     { status: "not-sent", reason: "cliUnavailable" }), true);
   const retry = controller.createSubmitIntent();
-  assert.notEqual(retry.commandId, rejected.commandId);
-  assert.notEqual(retry.clientMessageId, rejected.clientMessageId);
+  assert.equal(retry.commandId, rejected.commandId);
+  assert.equal(retry.clientMessageId, rejected.clientMessageId);
+  assert.equal(retry.document, controller.getSnapshot().draft.document);
 });

@@ -654,7 +654,7 @@ export function createComposerController(
       const sameContent = sameSubmissionContent(owner.document, intent.document)
         && sameSubmissionContent(owner.attachments, intent.attachments)
         && sameSubmissionContent(owner.context, intent.context);
-      if (result.status !== "failed" || !sameContent) submissionIntents.delete(draftId);
+      if ((result.status !== "failed" && result.status !== "not-sent") || !sameContent) submissionIntents.delete(draftId);
       const partial = result.status === "accepted" && result.attachmentIds !== undefined;
       const acceptedIds = partial ? new Set(result.attachmentIds) : null;
       const next = partial
