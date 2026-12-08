@@ -258,11 +258,11 @@ using the existing selection for the combined candidate.
 Fork and external PRs, an unreadable diff, and changes to the website, CI,
 toolchain, dependencies or server archive inputs keep their existing PR validation.
 Source changes to the automation CLI, access-control automation and Workbench
-automation screens can use the fast PR with focused suites. Their packaged
-cross-entry rehearsal still runs on the merge group. Changes to the rehearsal,
-migration tooling, storage packages or archive inputs run it on the PR as well.
-Both
-profiles report the same required `build-checks` and `security-checks` statuses.
+toolbar model can use the fast PR with focused suites. Their packaged cross-entry
+rehearsal still runs on the merge group. Workbench automation screens retain
+their packaged browser smoke on the PR, as do changes to the rehearsal, migration
+tooling, storage packages or archive inputs.
+Both profiles report the same required `build-checks` and `security-checks` statuses.
 Each aggregate requires the jobs selected for its event to succeed.
 
 Any change that selects a Web build or Linux server regressions also runs

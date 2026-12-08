@@ -379,12 +379,14 @@ function isHeadlessArchiveInput(path) {
     || /^scripts\/smoke\/server\/scheduled-(?:native-conversations|conversation-fixture)\.mjs$/.test(path)
     || path === "scripts/admin/automation-migrate.ts"
     || /^(packages\/(sqlite-node|storage-node)\/|\.github\/actions\/headless-upgrade\/)/.test(path)
+    // The packaged lifecycle smoke exercises these surfaces through the browser.
+    || /^apps\/workbench-web\/src\/(?:components\/(?:automation-management(?:-messages)?|conversation-task-menu|scheduled-tasks-page)\.tsx?|runtime\/(?:automation-management|conversation-schedules-extension|scheduled-task-catalog-context)\.ts|styles\/(?:automation-management|scheduled-tasks-page)\.scss)$/.test(path)
     || /^tests\/server\/(headless-installer|server-deployment)\.test\.mjs$/.test(path);
 }
 
 function isHeadlessRehearsalSource(path) {
   return /^(apps\/opencraft-cli\/src\/automation\.ts|packages\/access-control\/src\/automation(?:-import|-ledger|-runtime)?\.ts)$/.test(path)
-    || /^apps\/workbench-web\/src\/(?:components\/(?:automation-management(?:-messages)?|conversation-task-menu|scheduled-tasks-page|toolbar-dock-model)\.tsx?|runtime\/(?:automation-management|conversation-schedules-extension|scheduled-task-catalog-context)\.ts|styles\/(?:automation-management|scheduled-tasks-page)\.scss)$/.test(path);
+    || path === "apps/workbench-web/src/components/toolbar-dock-model.ts";
 }
 
 /** Automatic checks stay on Linux/Web. Other platforms require an explicit manual request. */

@@ -323,22 +323,26 @@ test('server runtime changes test without packaging; archive inputs also build a
     assert.deepEqual(plan.targets, webTargets, path);
   }
 });
-test('automation menu and page changes run the packaged Headless cross-entry smoke', () => {
+test('automation surfaces without focused rendering coverage keep the PR cross-entry smoke', () => {
   for (const path of [
     'apps/workbench-web/src/components/automation-management.tsx',
     'apps/workbench-web/src/components/conversation-task-menu.tsx',
-    'apps/workbench-web/src/components/toolbar-dock-model.ts',
     'apps/workbench-web/src/components/scheduled-tasks-page.tsx',
+    'apps/workbench-web/src/components/automation-management-messages.tsx',
     'apps/workbench-web/src/runtime/automation-management.ts',
+    'apps/workbench-web/src/runtime/conversation-schedules-extension.ts',
+    'apps/workbench-web/src/runtime/scheduled-task-catalog-context.ts',
+    'apps/workbench-web/src/styles/automation-management.scss',
     'apps/workbench-web/src/styles/scheduled-tasks-page.scss',
   ]) {
-    assert.equal(planChanges([path]).headlessPackage, true, path);
+    const pr = planPullRequest([path]);
+    assert.equal(pr.fastPr, false, path);
+    assert.equal(pr.headlessPackage, true, path);
   }
 });
 test('source-only changes get focused PR feedback and keep the packaged rehearsal in the merge queue', () => {
   const sourceCases = [
     ['apps/workbench-web/src/components/toolbar-dock-model.ts', 'workbench:unit'],
-    ['apps/workbench-web/src/styles/scheduled-tasks-page.scss', 'controls'],
     ['apps/opencraft-cli/src/automation.ts', 'cli'],
     ['packages/access-control/src/automation.ts', 'agent-bridge'],
     ['packages/access-control/src/automation-import.ts', 'agent-bridge'],
