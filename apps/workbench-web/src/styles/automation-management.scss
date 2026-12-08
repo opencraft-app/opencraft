@@ -82,6 +82,7 @@
 
   &__avatar {
     @include typography.role(metadata);
+    position: relative;
     display: inline-grid;
     place-items: center;
     inline-size: calc(var(--spacing) * 7);
@@ -92,7 +93,7 @@
     background: var(--color-badge-indigo-background);
     overflow: hidden;
 
-    img { width: 100%; height: 100%; object-fit: cover; }
+    img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     &[data-unavailable] {
       background: transparent;
       border: 1px dashed var(--color-text-tertiary);

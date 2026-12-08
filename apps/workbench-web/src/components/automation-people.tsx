@@ -43,7 +43,10 @@ export function AutomationAvatar({ person, label }: { person?: ChannelPerson; la
       aria-hidden={label ? undefined : true}
       title={label}
     >
-      <AvatarImage src={photo} fallback={initial} />
+      {/* The shared photo component hides its image while loading. Keep the initial
+          underneath so an unreachable employee-photo host cannot leave an empty circle. */}
+      {initial ? <span className="automation-management__avatar-initial" aria-hidden="true">{initial}</span> : null}
+      <AvatarImage src={photo} fallback={null} />
     </span>
   );
 }

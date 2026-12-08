@@ -39,6 +39,7 @@ tests/execution/recovery-diagnostics.test.ts
 tests/resources/inline-markdown-file-preview.test.mjs
 tests/shell/agent-availability-catalog.test.ts
 tests/shell/agent-directory.test.ts
+tests/shell/automation-owner-avatar.test.tsx
 tests/shell/conversation-appearance.test.ts
 tests/shell/crew-desk.test.tsx
 tests/shell/crew-phonebook.test.tsx
