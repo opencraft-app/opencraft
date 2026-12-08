@@ -1722,3 +1722,19 @@ test('automation API: sharing a retargeted automation cannot expose or acknowled
   await f.command(f.ownerContext, 'review', { id, runKey: key }, 'review-own');
   assert.equal((await f.command(f.editor, 'resume', { id }, 'resume-reviewed')).enabled, true);
 });
+
+test('automation API: admission lost during run preparation is reported as an unavailable executor', async t => {
+  const f = await sharingFixture(t, {
+    async prepareConversation(_execution, context) {
+      f.removed.add(context.actorId);
+      throw Object.assign(new Error('Admission removed while checking the target'), { code: 'automation_resource_denied' });
+    },
+  });
+  const { id } = await f.create('executor-left-during-preparation');
+  await f.command(f.editor, 'run', { id }, 'run-before-executor-left');
+  await f.flush();
+  const shown = await f.command(f.editor, 'show', { id });
+  assert.equal(shown.enabled, false);
+  assert.equal(shown.blockedReason, 'executor_unavailable');
+  assert.deepEqual(f.seenExecutors, []);
+});

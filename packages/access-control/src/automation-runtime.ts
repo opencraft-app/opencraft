@@ -141,10 +141,7 @@ export class ProjectAutomations {
     if (command === 'resume' || command === 'run') {
       const value = await this.command(caller, 'show', { id: body.id }) as Automation;
       if (value.effectiveRole === 'viewer') throw new AutomationError('automation_role_denied', 403);
-      if (this.execution.executorContext && value.executorActorId && !this.executorContext(value) && (value.target.kind === 'existing-conversation' || value.target.kind === 'new-conversation' || value.serverId)) {
-        await this.call('pauseExecutor', { id: value.id, revision: value.revision });
-        throw new AutomationError('executor_unavailable', 409);
-      }
+      if (await this.noteUnavailableExecutor(value)) throw new AutomationError('executor_unavailable', 409);
     }
     if (command === 'create' && body.target !== undefined) {
       const kind = automationRecord(body.target).kind;
@@ -196,6 +193,14 @@ export class ProjectAutomations {
     const actorId = value.executorActorId ?? value.creatorActorId;
     return actorId ? this.execution.executorContext?.(actorId) : undefined;
   }
+  private executorUnavailable(value: Automation): boolean {
+    return !!(this.execution.executorContext && value.serverId && value.executorActorId && !this.executorContext(value));
+  }
+  private async noteUnavailableExecutor(value: Automation): Promise<boolean> {
+    if (!this.executorUnavailable(value)) return false;
+    await this.call('pauseExecutor', { id: value.id, revision: value.revision });
+    return true;
+  }
   private async launch(automation: Automation, occurrenceId: string): Promise<AutomationRun> {
     const claim=await this.call('claim',{id:automation.id,revision:automation.revision,occurrenceId});
     if(!claim.fresh)return claim.run;
@@ -208,10 +213,7 @@ export class ProjectAutomations {
     const context:ActorContext={actorId:grant.actorId,generation:grant.generation,credentialId:null,expiresAt:this.now()+3_600_000};
     try {
       const direct = run.execution !== undefined;
-      if (this.execution.executorContext && !this.executorContext(automation) && (direct || automation.serverId)) {
-        await this.call('pauseExecutor', { id: automation.id, revision: automation.revision });
-        throw new AutomationError('executor_unavailable', 403);
-      }
+      if (this.executorUnavailable(automation)) throw new AutomationError('executor_unavailable', 403);
       if (direct && this.execution.prepareConversation) {
         const scope = await this.execution.prepareConversation(grant, context);
         grant = await this.call('prepareRun', { key: run.key, scope });
@@ -220,7 +222,8 @@ export class ProjectAutomations {
       }
       if(this.closing)throw new AutomationError('automation_closed',503);
     } catch (error) {
-      const code = (error as { code?: string }).code;
+      const code = await this.noteUnavailableExecutor(automation)
+        ? 'executor_unavailable' : (error as { code?: string }).code;
       const blockedReason = code === 'automation_resource_denied' || code === 'automation_project_environment_mismatch'
         ? 'target_access_revoked' : !run.execution && code === 'automation_permissions_changed' ? 'permissions_changed' : undefined;
       await this.call('settle', { key: run.key, state: 'failed', result: { reason: blockedReason ?? (run.execution ? code ?? 'preparation_refused' : 'authorization_refused') }, blockedReason });
@@ -235,8 +238,10 @@ export class ProjectAutomations {
       if (!await this.call('checkRunExecution', { key: run.key }))
         throw new AutomationError(run.execution ? 'automation_run_unavailable' : 'automation_grant_revoked', 403);
     } catch (error) {
+      const executorUnavailable = await this.noteUnavailableExecutor(automation);
       await this.call('settle', { key: run.key, state: 'failed',
-        result: { reason: error instanceof AutomationError && error.code === 'automation_grant_revoked' ? 'grant_revoked' : 'preparation_refused' } });
+        result: { reason: executorUnavailable ? 'executor_unavailable'
+          : error instanceof AutomationError && error.code === 'automation_grant_revoked' ? 'grant_revoked' : 'preparation_refused' } });
       return;
     }
     try {
@@ -244,6 +249,7 @@ export class ProjectAutomations {
       const settled=await this.call('settle',{key:run.key,...outcome});
       if(settled.state==='running')this.active.set(run.key,settled);
     } catch(error) {
+      await this.noteUnavailableExecutor(automation);
       // Any error after execution may have been attempted is ambiguous.
       const denied = target.kind === 'script' && error instanceof AutomationError && error.code === 'automation_resource_denied';
       await this.call('settle', { key: run.key, state: error instanceof AutomationError ? 'failed' : 'unknown',
@@ -277,10 +283,7 @@ export class ProjectAutomations {
       const now=this.now(),values=await this.call('eligible',{});
       for(const value of values) {
         if(this.closing)break;
-        if (this.execution.executorContext && value.executorActorId && !this.executorContext(value) && value.serverId) {
-          await this.call('pauseExecutor', { id: value.id, revision: value.revision });
-          continue;
-        }
+        if (await this.noteUnavailableExecutor(value)) continue;
         const occurrence = value.schedule.kind === 'imported'
           ? importedOccurrence(value, now) : automationOccurrence(value.schedule, now, value.scheduledAfter);
         if (occurrence) {

@@ -128,7 +128,9 @@ export class AutomationLedger {
   }
   pauseExecutor(id: string, revision: number): void {
     this.db.transaction(() => {
-      const value = this.definition(id);
+      const row = this.row('SELECT value FROM project_automations WHERE id=? AND deleted=0', id);
+      if (!row) return;
+      const value = this.readDefinition(row.value);
       if (value.revision !== revision || !value.enabled) return;
       value.enabled = false;
       value.blockedReason = 'executor_unavailable';
