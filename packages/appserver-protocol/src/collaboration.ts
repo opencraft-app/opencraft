@@ -20,7 +20,7 @@ export type ConversationCreationLookup =
   | { found: false; serverId: string; operationKey: string };
 export type ConversationArchiveAction = 'archive' | 'unarchive';
 export interface ConversationArchiveResult { ref: ConversationRef; archived: boolean }
-export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; createModel?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true; automationNewConversation?: true; automationLifecycle?: true; automationScript?: true };
+export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; createModel?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true; automationNewConversation?: true; automationLifecycle?: true; automationAccess?: true; automationScript?: true };
 export type AutomationSchedule =
   | { kind: 'once'; at: number }
   | { kind: 'cron'; expression: string; timezone: string };
@@ -53,7 +53,28 @@ export interface AutomationEdit {
   reference?: ConversationRef;
   prompt?: string;
 }
+export type AutomationRole = 'viewer' | 'editor' | 'owner';
+export type AutomationGeneralAccess =
+  | { mode: 'all-members'; role: Exclude<AutomationRole, 'owner'> }
+  | { mode: 'added-members' };
+export interface AutomationAccess {
+  generalAccess: AutomationGeneralAccess;
+  members: { actorId: string; role: AutomationRole }[];
+}
+export interface AutomationAccessResult extends AutomationAccess {
+  id: string;
+  effectiveRole: AutomationRole;
+}
+export const AUTOMATION_ACCESS_COMMANDS = [
+  'access.read', 'access.set-general', 'access.add-member', 'access.set-role', 'access.remove-member',
+] as const;
+export type AutomationAccessCommand =
+  | { command: 'access.read'; arguments: { id: string } }
+  | { command: 'access.set-general'; arguments: { id: string; generalAccess: AutomationGeneralAccess }; idempotencyKey: string }
+  | { command: 'access.add-member' | 'access.set-role'; arguments: { id: string; actorId: string; role: AutomationRole }; idempotencyKey: string }
+  | { command: 'access.remove-member'; arguments: { id: string; actorId: string }; idempotencyKey: string };
 export type AutomationCommand =
+  | AutomationAccessCommand
   | { command: 'create'; arguments: { serverId: string; target: ExistingConversationAutomationTarget | NewConversationAutomationTarget; schedule: AutomationSchedule }; idempotencyKey: string }
   | { command: 'create'; arguments: { target: ScriptAutomationTarget; schedule: AutomationSchedule }; idempotencyKey: string }
   | { command: 'update'; arguments: AutomationEdit; idempotencyKey: string }
