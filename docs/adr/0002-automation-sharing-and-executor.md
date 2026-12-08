@@ -7,4 +7,6 @@ An automation runs as its executor, initially its creator, under the executor's 
 - **Re-authorize as the last editor.** An ordinary edit would silently change the execution identity and could change which conversations the automation can reach. Execution identity changes through an explicit takeover.
 - **Give all server members Viewer by default.** This lets teammates see scheduled work but still makes them wait for an Owner to grant Editor access before they can maintain it or pause a noisy task.
 
+For a creator-less legacy import targeting a private conversation, the conversation's recorded creator is the automation Owner. The automation still has no executor until that person takes over. Instance administrators have the Owner role on automation definitions, including private ones; only the conversation's creator can take over or inspect runs on that private target.
+
 See [automation terminology](../../GLOSSARY.md#automations).

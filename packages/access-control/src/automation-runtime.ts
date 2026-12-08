@@ -305,6 +305,10 @@ export class ProjectAutomations {
   async reconcile(caller:AutomationCaller,id:string):Promise<unknown> {
     const value = await this.command(caller, 'show', { id }) as Automation & { effectiveRole: string };
     if (value.effectiveRole === 'viewer') throw new AutomationError('automation_role_denied', 403);
+    // The private access view only names the conversation creator. Admin
+    // access to the automation definition does not carry access to its runs.
+    if (value.privateTarget && !value.access?.members.some(member => member.actorId === caller.context.actorId))
+      throw new AutomationError('automation_unavailable', 404);
     const runs=await this.call('unknownRuns',{});
     const results=[];
     for (const run of runs.filter(run => run.automationId === value.id

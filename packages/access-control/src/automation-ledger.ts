@@ -172,37 +172,41 @@ export class AutomationLedger {
     const row = this.row("SELECT creator_actor_id FROM thread_access WHERE server_id=? AND thread_id=? AND access_mode='private'", serverId ?? '', threadId);
     return row?.creator_actor_id as string | null | undefined;
   }
-  private accessView(value: Automation) {
-    const privateOwner = this.privateTargetOwner(value);
+  private accessView(value: Automation, privateOwner = this.privateTargetOwner(value)) {
+    const executor = value.executorActorId ?? value.creatorActorId;
+    // A creator-less import has no executor until takeover. Use the private
+    // conversation's recorded creator for access, without assigning execution.
+    const unclaimedImport = value.schedule.kind === 'imported' && !!value.legacy && !executor;
     if (privateOwner !== undefined) return {
       generalAccess: { mode: 'added-members' } as const,
-      members: privateOwner && privateOwner === (value.executorActorId ?? value.creatorActorId)
+      members: privateOwner && (privateOwner === executor || unclaimedImport)
         ? [{ actorId: privateOwner, role: 'owner' as const }] : [],
     };
     return automationAccess(value);
   }
   private effectiveRole(caller: AutomationCaller, value: Automation): AutomationRole | undefined {
     const actorId = caller.context.actorId;
-    const privateOwner = this.privateTargetOwner(value);
-    if (privateOwner !== undefined && privateOwner !== actorId) return undefined;
     // A direct Human session call carries the Human's automation role. Legacy
     // execution-bound callers keep their creator scope until the session
     // surface is explicitly admitted by its Broker.
     if (caller.authorityId && !caller.humanSession
       && (value.creatorActorId !== actorId || !this.scopedTargetAllowed(caller, value))) return undefined;
-    if (privateOwner !== undefined) return automationRole(this.accessView(value), actorId);
-    if (this.isAdministrator(actorId)) return 'owner';
-    return automationRole(automationAccess(value), actorId);
+    const privateOwner = this.privateTargetOwner(value);
+    if ((privateOwner === undefined || !caller.authorityId || caller.humanSession) && this.isAdministrator(actorId))
+      return 'owner';
+    return automationRole(privateOwner === undefined ? automationAccess(value) : this.accessView(value, privateOwner), actorId);
   }
   private isAdministrator(actorId: string): boolean {
     return !!this.row("SELECT 1 FROM actor_members WHERE actor_id=? AND role='admin' AND enabled=1", actorId);
   }
   private canStopWithoutReading(caller: AutomationCaller, value: Automation, command: string): boolean {
-    if (caller.authorityId && !caller.humanSession || command !== 'pause' && command !== 'delete'
-      || this.privateTargetOwner(value) === undefined || this.effectiveRole(caller, value)) return false;
-    // A conversation owner can revoke read access without making the automation
-    // impossible for its own Owners or an administrator to stop or remove.
-    return this.isAdministrator(caller.context.actorId) || automationRole(automationAccess(value), caller.context.actorId) === 'owner';
+    if (caller.authorityId && !caller.humanSession || command !== 'pause' && command !== 'delete') return false;
+    const privateOwner = this.privateTargetOwner(value);
+    const actorId = caller.context.actorId;
+    if (privateOwner === undefined || automationRole(this.accessView(value, privateOwner), actorId)) return false;
+    // Preserve the stop receipt and allow retiring unresolved work when the
+    // caller can manage the automation but cannot inspect the private target.
+    return this.isAdministrator(actorId) || automationRole(automationAccess(value), actorId) === 'owner';
   }
   private stopReceipt(value: Pick<Automation, 'id' | 'revision' | 'enabled'>) {
     return { id: value.id, revision: value.revision, enabled: value.enabled };
@@ -255,11 +259,15 @@ export class AutomationLedger {
     }
     return ['automation', command, body];
   }
+  private canReadTargetRuns(caller: AutomationCaller, value: Automation): boolean {
+    const privateOwner = this.privateTargetOwner(value);
+    return privateOwner === undefined || privateOwner === caller.context.actorId;
+  }
   private definitionView(caller: AutomationCaller, value: Automation): Automation {
     const { executorRevision: _executorRevision, ...view } = value;
     if (view.reviewRunKey) {
       const row = this.row("SELECT json_extract(value,'$.privateTargetActorId') AS owner FROM automation_runs WHERE key=?", view.reviewRunKey);
-      if (typeof row?.owner === 'string' && row.owner !== caller.context.actorId) {
+      if (!this.canReadTargetRuns(caller, value) || typeof row?.owner === 'string' && row.owner !== caller.context.actorId) {
         delete view.reviewRunKey;
         view.reviewRequired = true;
       }
@@ -374,7 +382,10 @@ export class AutomationLedger {
         try { reference = conversationRef(body.reference); }
         catch { throw new AutomationError('invalid_reference'); }
       }
-      const runsRole = command === 'runs' ? this.requireRole(caller, this.definition(filter!), 'viewer') : undefined;
+      const task = command === 'runs' ? this.definition(filter!) : undefined;
+      const runsRole = task ? this.requireRole(caller, task, 'viewer') : undefined;
+      // Pre-upgrade history may not have a per-run private owner marker.
+      if (task && !this.canReadTargetRuns(caller, task)) throw new AutomationError('automation_unavailable', 404);
       const limit=body.limit??20;
       if(!Number.isSafeInteger(limit)||Number(limit)<1||Number(limit)>100)throw new AutomationError('invalid_automation_limit');
       let after='';
@@ -505,7 +516,8 @@ export class AutomationLedger {
         const row = this.row("SELECT value FROM automation_runs WHERE key=? AND automation_id=? AND state='unknown'", key, value.id);
         if (!row || value.reviewRunKey !== key) throw new AutomationError('automation_review_conflict', 409);
         const run = JSON.parse(String(row.value)) as AutomationRun;
-        if (run.privateTargetActorId !== undefined && run.privateTargetActorId !== caller.context.actorId)
+        if (!this.canReadTargetRuns(caller, value)
+          || run.privateTargetActorId !== undefined && run.privateTargetActorId !== caller.context.actorId)
           throw new AutomationError('automation_review_conflict', 409);
         this.storeRun({ ...run, reviewedAt: this.now });
         this.nextReview(value);
