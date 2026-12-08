@@ -7,13 +7,18 @@ export interface AutomationPeople {
   people: Map<string, ChannelPerson>;
 }
 
-export async function readAutomationPeople(port: AutomationManagementPort, signal: AbortSignal): Promise<AutomationPeople> {
+export async function readAutomationPeople(
+  port: AutomationManagementPort,
+  signal: AbortSignal,
+): Promise<AutomationPeople> {
   const people = new Map<string, ChannelPerson>();
   let after: string | undefined;
   do {
     signal.throwIfAborted();
-    const page = await port.command({ command: "people", arguments: { after } }) as unknown as {
-      actorId: string; people: ChannelPerson[]; next: string | null;
+    const page = (await port.command({ command: "people", arguments: { after } })) as unknown as {
+      actorId: string;
+      people: ChannelPerson[];
+      next: string | null;
     };
     for (const person of page.people) {
       if (person.kind === "human") people.set(person.actorId, person);
@@ -25,9 +30,19 @@ export async function readAutomationPeople(port: AutomationManagementPort, signa
 }
 
 export function AutomationAvatar({ name, label }: { name?: string; label?: string }) {
-  const initial = name?.trim().match(/^\p{L}|^\p{N}/u)?.[0]?.toLocaleUpperCase();
-  return <span className="automation-management__avatar" role={label ? "img" : undefined}
-    aria-label={label} aria-hidden={label ? undefined : true} title={label}>
-    {initial || <PersonIcon size={15} aria-hidden="true" />}
-  </span>;
+  const initial = name
+    ?.trim()
+    .match(/^\p{L}|^\p{N}/u)?.[0]
+    ?.toLocaleUpperCase();
+  return (
+    <span
+      className="automation-management__avatar"
+      role={label ? "img" : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      title={label}
+    >
+      {initial || <PersonIcon size={15} aria-hidden="true" />}
+    </span>
+  );
 }
