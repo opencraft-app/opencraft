@@ -342,7 +342,8 @@ test('automation session tools act with the Human role and refuse a Viewer', asy
     provider: "local", subject, displayName: subject, expiresAt: Date.now() + 3_600_000,
   })!;
   const author = human("author"), editor = human("editor"), viewer = human("viewer"), temporary = human("temporary");
-  const contexts = new Map([author, editor, viewer, temporary].map(context => [context.actorId, context]));
+  const limited = human("limited");
+  const contexts = new Map([author, editor, viewer, temporary, limited].map(context => [context.actorId, context]));
   const worker = new OrchestrationRuntimeWorker(join(root, "opencraft-server.sqlite"));
   await worker.start();
   const dispatched: string[] = [];
@@ -360,12 +361,16 @@ test('automation session tools act with the Human role and refuse a Viewer', asy
       return { serverId, target: { ...target, environment: "host" }, projectId: null,
         permissionProfile: "read-only", permissionSnapshot: "scope" };
     },
+    async resolveNew(serverId, target) {
+      return { serverId, target: { ...target, environment: "host" }, projectId: null,
+        permissionProfile: "read-only", permissionSnapshot: "scope" };
+    },
   });
   await service.start();
   const capabilities = new SessionCapabilities();
   const sessionFor = (threadId: string) => ({ serverId: "server", threadId,
     execution: { inputId: "input-" + threadId, turnId: "turn-" + threadId, executionId: "execution-" + threadId } });
-  const threadActor = new Map([["author-thread", author], ["editor-thread", editor], ["viewer-thread", viewer], ["admin-thread", temporary]]);
+  const threadActor = new Map([["author-thread", author], ["editor-thread", editor], ["viewer-thread", viewer], ["admin-thread", temporary], ["limited-thread", limited]]);
   capabilities.resolveContext(async session => ({
     host: { id: "host", engine: "codex" },
     ...(session.execution && threadActor.has(session.threadId) ? {
@@ -375,7 +380,7 @@ test('automation session tools act with the Human role and refuse a Viewer', asy
   }));
   const callerFor = (session: import("@opencraft/session-capabilities").CapabilitySession) => {
     const context = contexts.get(session.context!.actor!.id)!;
-    return { context, authorityId: "delegation-" + context.actorId, humanSession: true, sourcePermissionMode: "full" as const,
+    return { context, authorityId: "delegation-" + context.actorId, humanSession: true, sourcePermissionMode: (session.threadId === "limited-thread" ? "read-only" : "full") as "read-only" | "full",
       execution: { source: { serverId: "server", threadId: session.threadId }, scheduledServerId: "server" } };
   };
   capabilities.register(createAutomationCapability({
@@ -420,6 +425,7 @@ test('automation session tools act with the Human role and refuse a Viewer', asy
   const sessionOwner = await open("author-thread", author);
   const sessionEditor = await open("editor-thread", editor);
   const sessionViewer = await open("viewer-thread", viewer);
+  const sessionLimited = await open("limited-thread", limited);
   const names = (await sessionOwner.client.listTools()).tools.map(tool => tool.name);
   for (const name of ["automation_list", "automation_show", "automation_edit", "automation_pause",
     "automation_resume", "automation_run_now", "automation_delete", "automation_access_read",
@@ -516,6 +522,24 @@ test('automation session tools act with the Human role and refuse a Viewer', asy
     prompt: "Editor follow-up", schedule: { cron: "0 10 * * *", timezone: "UTC" }, key: "editor-create",
   });
   assert.equal(created.isError, false);
+
+  const fresh = await service.command({ context: author }, "create", {
+    serverId: "server",
+    target: { kind: "new-conversation", cwd: root, prompt: "Fresh read-only", initialPermissionMode: "read-only" },
+    schedule: { kind: "cron", expression: "0 14 * * *", timezone: "UTC" },
+  }, "create-fresh") as { id: string };
+  const freshShow = await sessionLimited.call("show", { id: fresh.id });
+  assert.equal(freshShow.value.effectiveRole, "editor");
+  const raised = await sessionLimited.call("edit", {
+    id: fresh.id, revision: freshShow.value.revision, initialPermissionMode: "full", key: "raise-mode",
+  });
+  assert.equal(raised.isError, true);
+  assert.equal(raised.value.error, "automation_permission_exceeds_source");
+  const kept = await sessionLimited.call("edit", {
+    id: fresh.id, revision: freshShow.value.revision, initialPermissionMode: "read-only", key: "keep-mode",
+  });
+  assert.equal(kept.isError, false);
+  assert.equal(kept.value.target.initialPermissionMode, "read-only");
 
   const privateTask = await service.command({ context: author }, "create", {
     serverId: "server", target: { kind: "existing-conversation", threadId: "private-thread", prompt: "Private target" },
