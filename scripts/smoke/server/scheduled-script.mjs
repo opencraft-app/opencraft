@@ -104,7 +104,7 @@ process.exitCode = 7;
   assert.deepEqual(task.target, { kind: "script", hostId, environment, cwd: workspace, argv });
   assert.equal(task.permissionProfile, "sandbox-policy:script-smoke");
   assert.deepEqual(task.schedule, { kind: "once", at });
-  assert.deepEqual(await cli("automation", "show", task.id), task);
+  assert.deepEqual(await cli("automation", "show", task.id), { ...task, effectiveRole: "owner" });
   assert.equal((await create("script", at)).id, task.id);
   assert.deepEqual((await cli("automation", "runs", task.id)).items, []);
 
