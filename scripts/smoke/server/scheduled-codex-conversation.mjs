@@ -226,7 +226,17 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
         const turns = await readHistory(client.request, secondary.id);
         return { done: turns?.some(turn => turn.id === secondaryTurn.id && turn.status === "completed"), value: turns };
       }, "the second target must have a durable native conversation");
-      await exerciseAutomationLifecycle({ cli, create, runs, waitRun, origin, browser: reader.browser, threadId, ref,
+      const viewer = await fixture.loginMember("automation-viewer", "Automation Viewer");
+      const unlisted = await fixture.loginMember("automation-unlisted", "Unlisted Member");
+      assert.equal(new Set([reader.actorId, viewer.actorId, unlisted.actorId]).size, 3);
+      for (const { browser: member } of [viewer, unlisted]) {
+        assert.equal((await (await member.call("/__opencraft_access/session")).json()).role, "member");
+      }
+      const threadAccess = await client.request("opencraft/thread-access/read", { threadId });
+      if (threadAccess.accessMode === "private") {
+        await client.request("opencraft/thread-access/set", { threadId, accessMode: "shared", expectedRevision: threadAccess.revision });
+      }
+      await exerciseAutomationLifecycle({ cli, create, runs, waitRun, origin, browser: reader.browser, threadId, ref, shareIdentities: { viewer, unlisted },
         secondRef: encodeConversationRef({ serverId, threadId: secondary.id }), importedPausedPlan: piTask });
 
       const recoveringPrompt = "Wait while the Gateway restarts";
@@ -383,6 +393,7 @@ await withLegacyCodexSchedule(baseline, async (fixture) => {
           origin,
           browser: reader.browser,
           id: reviewable.id,
+          name: reviewable.target.prompt.split("\n")[0],
           runKey: uncertain.key,
           reviewAndResume: async () => {
             const reviewed = await cli(

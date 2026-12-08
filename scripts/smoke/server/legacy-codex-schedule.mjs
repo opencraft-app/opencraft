@@ -136,9 +136,9 @@ export async function connect(origin, cookie, selectedHost = hostId) {
   }
 }
 
-async function login(origin, issuer, lifetimeSeconds, owner) {
+async function login(origin, issuer, lifetimeSeconds, owner, name) {
   const expiresAt = (Math.floor(Date.now() / 1000) + lifetimeSeconds) * 1000;
-  issuer.setClaims({ exp: expiresAt / 1000 });
+  issuer.setClaims({ exp: expiresAt / 1000, ...(name ? { name } : {}) });
   const browser = owner ?? new AuthBrowser(origin);
   const result = await browser.call(await browser.start(owner ? "link" : "login"));
   assert.equal(result.status, 303);
@@ -604,6 +604,11 @@ export async function withLegacyCodexSchedule(releaseDirectory, use, { seedPause
       holdReply,
       deliveryDiagnostics: () => gateway?.deliveryDiagnostics() ?? [],
       login: () => login(origin, issuer, 3600),
+      async loginMember(subject, name) {
+        issuer.setSubject(subject);
+        try { return await login(origin, issuer, 3600, undefined, name); }
+        finally { issuer.setSubject("person-one"); }
+      },
       async startCandidate(candidateDirectory, { sshConfig, dsh, agentBridgeConfig } = {}) {
         dshExecutable = dsh;
         if (dshExecutable) {
@@ -619,6 +624,7 @@ export async function withLegacyCodexSchedule(releaseDirectory, use, { seedPause
         }
         release = await realpath(candidateDirectory);
         await configureGateway([
+          "--access-control", "--access-member-provider", "oidc",
           ...(sshConfig ? ["--ssh-config", sshConfig] : []),
           ...(agentBridgeConfig ? ["--agent-bridge-config", agentBridgeConfig] : []),
         ]);

@@ -1,24 +1,153 @@
+@use "@opencraft/design-system/typography-mixins.web" as typography;
+
 .automation-management {
   display: grid;
-  gap: calc(var(--spacing) * 3);
+  gap: calc(var(--spacing) * 4);
   min-width: 0;
+  container-type: inline-size;
 
-  &__actions {
+  &__header, &__actions, &__facts, &__trailing {
     display: flex;
-    gap: calc(var(--spacing) * 2);
     align-items: center;
+    gap: calc(var(--spacing) * 2);
+  }
+
+  &__header {
+    justify-content: space-between;
     flex-wrap: wrap;
+
+    h2 { @include typography.role(settings-title); margin: 0; }
   }
 
-  code, &__prompt {
-    overflow-wrap: anywhere;
+  &__actions { flex-wrap: wrap; }
+  &__filters { justify-self: start; }
+
+  &__list, &__runs, .automation-sharing__members {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  &__list {
+    border-block: 1px solid var(--color-border-subtle);
+    > li { padding-block: var(--spacing); }
+    > li + li { border-block-start: 1px solid var(--color-border-subtle); }
   }
 
+  &__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    align-items: center;
+    gap: calc(var(--spacing) * 3);
+    width: 100%;
+    padding-block: var(--spacing);
+  }
+
+  &__identity, &__timing {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: calc(var(--spacing) * 2);
+  }
+  &__name {
+    @include typography.role(body);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  &__private { display: inline-flex; color: var(--color-text-secondary); }
+
+  &__timing {
+    @include typography.role(metadata, secondary);
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 calc(var(--spacing) * 2);
+  }
+  &__timing time { color: var(--color-text); }
+  &__state { @include typography.role(metadata); color: var(--color-text-warning); }
+  &__identity > &__state {
+    flex: none;
+    border-radius: var(--radius-sm);
+    padding: 0 var(--spacing);
+    background: var(--color-badge-yellow-background);
+    color: var(--color-badge-yellow-foreground);
+  }
+  &__trailing { color: var(--color-text-tertiary); flex: none; }
+
+  &__avatar {
+    @include typography.role(metadata);
+    display: inline-grid;
+    place-items: center;
+    inline-size: calc(var(--spacing) * 7);
+    block-size: calc(var(--spacing) * 7);
+    flex: none;
+    border-radius: var(--radius-full);
+    color: var(--color-badge-indigo-foreground);
+    background: var(--color-badge-indigo-background);
+  }
+
+  &__empty, &__overview {
+    @include typography.role(body, secondary);
+  }
+  &__empty { margin-block: calc(var(--spacing) * 3); }
+  &__overview {
+    display: grid;
+    gap: var(--spacing);
+    p { margin: 0; }
+  }
+  &__facts { flex-wrap: wrap; }
   &__prompt {
+    @include typography.role(body);
+    margin: 0;
+    padding: calc(var(--spacing) * 4);
+    border-radius: var(--radius-md);
+    background: var(--color-background-surface-under);
+    overflow-wrap: anywhere;
     white-space: pre-wrap;
   }
-
-  &__runs {
-    padding-inline-start: calc(var(--spacing) * 5);
+  &__section-title {
+    @include typography.role(settings-section-title);
+    margin: calc(var(--spacing) * 2) 0 0;
   }
+  &__runs li {
+    @include typography.role(metadata, secondary);
+    padding: calc(var(--spacing) * 2) 0;
+    border-block-start: 1px solid var(--color-border-subtle);
+  }
+}
+
+.automation-sharing {
+  &__section {
+    display: grid;
+    gap: calc(var(--spacing) * 3);
+    h3 { @include typography.role(settings-section-title); margin: 0; }
+  }
+  &__row, &__add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+  }
+  &__general, &__add {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content max-content;
+    align-items: center;
+  }
+  &__general { grid-template-columns: auto minmax(0, 1fr) max-content; }
+  &__row {
+    padding-block: calc(var(--spacing) * 2);
+    border-block-start: 1px solid var(--color-border-subtle);
+  }
+  &__name { @include typography.role(body); overflow-wrap: anywhere; flex: 1 1 8rem; }
+  &__role { @include typography.role(metadata, secondary); }
+  &__add select, &__row select { min-width: 0; max-width: 100%; }
+}
+
+@container (width < 33rem) {
+  .automation-management__row { grid-template-columns: minmax(0, 1fr); gap: var(--spacing); }
+}
+
+@container (width < 26rem) {
+  .automation-sharing__add { grid-template-columns: minmax(0, 1fr) auto; }
+  .automation-sharing__add > :first-child { grid-column: 1 / -1; }
+  .automation-sharing__general { grid-template-columns: auto minmax(0, 1fr); }
+  .automation-sharing__general > :nth-child(3) { grid-column: 2; justify-self: start; }
 }

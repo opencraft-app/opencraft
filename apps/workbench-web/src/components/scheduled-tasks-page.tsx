@@ -11,6 +11,7 @@ import { scheduledTasksMessages as messages } from "./scheduled-tasks-messages";
 import { projectScheduledTaskRows } from "../runtime/scheduled-task-rows";
 import "../styles/scheduled-tasks-page.scss";
 import { isExistingCodexConversation, legacySchedulePresentationEnabled } from "../runtime/automation-management";
+import { automationMessages } from "./automation-management-messages";
 import { AutomationManagement } from "./automation-management";
 import { ScheduleCreateDialog } from "./schedule-create-dialog";
 import { scheduleCreateMessages } from "./schedule-create-messages";
@@ -40,14 +41,14 @@ export function ScheduledTasksPage() {
     try { if (!await catalog.openConversation(hostId, threadId)) throw new Error("Navigation not committed"); }
     catch { notices.error({ key: "schedule-catalog-navigation", message: text("openError") }); }
   };
-  return <section className="scheduled-tasks-page" aria-label={text("title")}>
-    <div className="scheduled-tasks-page__header">
+  return <section className="scheduled-tasks-page" aria-label={catalog.automations ? intl.formatMessage(automationMessages.title) : text("title")}>
+    {catalog.automations ? <AutomationManagement key={catalog.automations.scope} port={catalog.automations}
+      conversations={catalog.threads.filter(thread => thread.connectionHostId === catalog.automations?.hostId && isExistingCodexConversation(thread.id))} /> : null}
+    {(!catalog.automations || hosts.length > 0) && legacySchedulePresentationEnabled ? <div className="scheduled-tasks-page__header">
       <SettingsPageHeader title={text("title")} description={text("description")} />
-      {legacySchedulePresentationEnabled ? <SettingsButton variant="primary" disabled={!hosts.some(host => host.creation && host.port)} onClick={event => { returnFocus.current = event.currentTarget; setCreating(true); }}>{intl.formatMessage(scheduleCreateMessages.title)}</SettingsButton> : null}
-    </div>
+      <SettingsButton variant="primary" disabled={!hosts.some(host => host.creation && host.port)} onClick={event => { returnFocus.current = event.currentTarget; setCreating(true); }}>{intl.formatMessage(scheduleCreateMessages.title)}</SettingsButton>
+    </div> : null}
     <div className="scheduled-tasks-page__groups">
-      {catalog.automations ? <AutomationManagement key={catalog.automations.scope} port={catalog.automations}
-        conversations={catalog.threads.filter(thread => thread.connectionHostId === catalog.automations?.hostId && isExistingCodexConversation(thread.id))} /> : null}
       {hosts.map(host => {
         const rows = projectScheduledTaskRows([host], catalog.threads);
         const phase = host.phase === "offline" ? "disconnected" : host.phase === "loading" ? "loading" : host.phase === "error" ? "failed" : "connected";

@@ -52,7 +52,7 @@ import { observeEvent } from './runtime/observability';
 import { executionEngineExtension } from "@opencraft/appserver-client";
 import { ScheduledTaskCatalogContext } from "./runtime/scheduled-task-catalog-context";
 import { isExistingCodexConversation, legacySchedulePresentationEnabled, scheduledTasksPresentationEnabled, type AutomationManagementPort } from "./runtime/automation-management";
-import { COLLABORATION_METHOD, conversationRef } from "@opencraft/appserver-protocol/collaboration";
+import { COLLABORATION_METHOD, conversationRef, type CollaborationCapabilities, type ConversationDirectory } from "@opencraft/appserver-protocol/collaboration";
 import { SIDE_CHAT_COMPOSER_COMMAND, runSideChatComposerCommand } from "./panels/side-chat-composer-command";
 import { MonitorIcon as Monitor } from "@opencraft/design-system-web/action-icons";
 import type { ConversationPresentationProvider } from "./runtime/conversation-presentation";
@@ -2352,11 +2352,16 @@ export function App({
     retry: false,
   });
   const schedulesAvailable = scheduleCapability?.version === 1 && runtime.resources.host.canRequest?.("opencraft/schedules/read") === true;
-  const automationCapability = runtime.resources.host.getInitializeResult()?.capabilities?.extensions?.[COLLABORATION_METHOD] as { automationLifecycle?: true } | undefined;
+  const automationCapability = runtime.resources.host.getInitializeResult()?.capabilities?.extensions?.[COLLABORATION_METHOD] as CollaborationCapabilities | undefined;
   const automationPort: AutomationManagementPort | undefined = scheduledTasksPresentationEnabled && snapshot.phase === "ready"
     && automationCapability?.automationLifecycle === true && runtime.resources.host.canRequest?.(COLLABORATION_METHOD) === true
     ? {
       hostId: snapshot.hostId,
+      access: automationCapability.automationAccess === true,
+      targetServers: automationCapability.automationExecutor === true ? async () => {
+        const directory = await hostCatalog.agentRuntimes.request(snapshot.hostId, COLLABORATION_METHOD, { action: "servers" }) as unknown as ConversationDirectory;
+        return directory.servers.filter(server => server.connectionState === "ready" && server.capabilities.metadata);
+      } : undefined,
       scope: JSON.stringify([snapshot.hostId, snapshot.connectionGeneration, extensionProjection.account?.snapshot.readStateScope]),
       command: command => hostCatalog.agentRuntimes.request(snapshot.hostId, COLLABORATION_METHOD, { action: "automation", ...command }),
       async reference(threadId) {

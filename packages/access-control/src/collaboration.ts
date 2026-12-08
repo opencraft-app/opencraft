@@ -1248,6 +1248,10 @@ export class Collaboration {
           throw new CollaborationError(403, 'automation_human_authority_required');
       };
       assertCurrent();
+      if (command === 'people') {
+        fields(input, ['after']);
+        return { actorId: context.actorId, ...this.channels.people(context, '', input.after === undefined ? '' : text(input.after)) };
+      }
       if (command === 'reconcile') {
         fields(input, ['id']);
         return this.automations.reconcile({ context }, text(input.id));

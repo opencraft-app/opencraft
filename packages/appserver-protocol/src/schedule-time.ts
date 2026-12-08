@@ -30,17 +30,30 @@ function parts(format: Intl.DateTimeFormat, stamp: number) {
 /** At most 370 calendar days; missing month days and DST gaps are skipped.
  * Ambiguous wall times execute once: the earliest matching instant for that date. */
 export function nextCalendarRun(calendar: ScheduleCalendar, zone: string, after: number, scheduleWindow?: ScheduleWindow | null): number | null {
+  return nextWallTimeRun(calendar.times, zone, Math.max(after, scheduleWindow?.startAt ?? after), 370,
+    date => {
+      const weekday = date.getUTCDay();
+      return (calendar.period !== "weekly" || calendar.days.includes(weekday))
+        && (calendar.period !== "monthly" || calendar.days.includes(date.getUTCDate()))
+        && (!scheduleWindow || scheduleWindow.weekdays.includes(weekday));
+    }, scheduleWindow?.endAt);
+}
+
+function nextWallTimeRun(times: readonly string[], zone: string, start: number, horizonDays: number,
+  includesDay: (date: Date) => boolean, until?: number | null): number | null {
   const format = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const start = Math.max(after, scheduleWindow?.startAt ?? after);
   const local = parts(format, start);
   const first = Date.UTC(Number(local.year), Number(local.month) - 1, Number(local.day));
-  const times = [...new Set(calendar.times)].sort();
-  for (let day = 0; day <= 370; day++) {
-    const date = new Date(first + day * 86400000), weekday = date.getUTCDay();
-    if (calendar.period === "weekly" && !calendar.days.includes(weekday) || calendar.period === "monthly" && !calendar.days.includes(date.getUTCDate()) || scheduleWindow && !scheduleWindow.weekdays.includes(weekday)) continue;
-    for (const time of times) {
+  const firstMinute = Number(local.hour) * 60 + Number(local.minute);
+  const sortedTimes = [...new Set(times)].sort();
+  for (let day = 0; day <= horizonDays; day++) {
+    const date = new Date(first + day * 86400000);
+    if (!includesDay(date)) continue;
+    for (const time of sortedTimes) {
       const [hour, minute] = time.split(":").map(Number);
-      const target = date.getTime() + hour! * 3600000 + minute! * 60000;
+      const minuteOfDay = hour! * 60 + minute!;
+      if (day === 0 && minuteOfDay < firstMinute) continue;
+      const target = date.getTime() + minuteOfDay * 60_000;
       const candidates: number[] = [];
       // Offsets on both sides of a transition, including half-hour zones.
       for (const delta of [-86400000, 0, 86400000]) {
@@ -51,7 +64,7 @@ export function nextCalendarRun(calendar: ScheduleCalendar, zone: string, after:
       }
       if (!candidates.length) continue;
       const candidate = Math.min(...candidates);
-      if (candidate >= start && (scheduleWindow?.endAt == null || candidate < scheduleWindow.endAt)) return candidate;
+      if (candidate >= start && (until == null || candidate < until)) return candidate;
     }
   }
   return null;
@@ -68,4 +81,38 @@ export function nextIntervalRun(anchor: number, intervalMinutes: number, zone: s
     if (scheduleWindow.weekdays.includes(days.indexOf(formatter.format(candidate)))) return candidate;
   }
   return null;
+}
+
+const limits = [[0,59],[0,23],[1,31],[1,12],[0,6]] as const;
+/** Five-field cron, numeric lists/ranges/steps. Sunday=0; DOM and DOW use cron OR semantics. */
+export function automationCronFields(expression: string): Set<number>[] {
+  const fields = expression.trim().split(/\s+/u);
+  if (fields.length !== 5) throw new TypeError('invalid_cron');
+  return fields.map((field, index) => {
+    const [min,max] = limits[index]!, values = new Set<number>();
+    for (const part of field.split(',')) {
+      const match = /^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/u.exec(part);
+      if (!match) throw new TypeError('invalid_cron');
+      const step = Number(match[2] ?? 1), range = match[1] === '*' ? [min,max] : match[1]!.split('-').map(Number);
+      const start = range[0]!, end = range[1] ?? (match[2] ? max : start);
+      if (!Number.isInteger(step) || step < 1 || step > max-min+1 || start < min || end > max || start > end) throw new TypeError('invalid_cron');
+      for (let n=start;n<=end;n+=step) values.add(n);
+    }
+    return values;
+  });
+}
+
+/** Project the next wall-clock occurrence with the execution lane's cron grammar. */
+export function nextAutomationCronRun(expression: string, zone: string, after: number): number | null {
+  const [minutes, hours, days, months, weekdays] = automationCronFields(expression);
+  const fields = expression.trim().split(/\s+/u);
+  const times = [...hours!].flatMap(hour => [...minutes!].map(minute =>
+    `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
+  ));
+  // A February 29 schedule may cross a non-leap century.
+  return nextWallTimeRun(times, zone, after, 8 * 366, date => {
+    if (!months!.has(date.getUTCMonth() + 1)) return false;
+    const day = days!.has(date.getUTCDate()), weekday = weekdays!.has(date.getUTCDay());
+    return fields[2] === "*" ? weekday : fields[4] === "*" ? day : day || weekday;
+  });
 }
