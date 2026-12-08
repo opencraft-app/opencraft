@@ -32,7 +32,7 @@ export function AutomationSharing({
   const intl = useIntl();
   const t = (key: keyof typeof messages) => intl.formatMessage(messages[key]);
   const [candidate, setCandidate] = useState("");
-  const [role, setRole] = useState<AutomationRole>("viewer");
+  const [draftRole, setRole] = useState<AutomationRole>();
   const [generalRole, setGeneralRole] = useState(
     access.generalAccess.mode === "all-members" ? access.generalAccess.role : "editor",
   );
@@ -41,14 +41,22 @@ export function AutomationSharing({
     .filter((person) => !members.some((member) => member.actorId === person.actorId))
     .sort((a, b) => a.displayName.localeCompare(b.displayName, intl.locale));
   const owners = members.filter((member) => member.role === "owner").length;
+  const floor = generalAccess.mode === "all-members" ? generalAccess.role : "viewer";
+  const effective = (role: AutomationRole) => (role === "viewer" ? floor : role);
+  const addRole = effective(draftRole ?? (owners === 0 ? "owner" : floor));
   const setGeneral = (next: AutomationAccessResult["generalAccess"], done?: () => void) =>
     change({ command: "access.set-general", arguments: { id, generalAccess: next }, idempotencyKey: "" }, done);
-  const roleOptions = (roles: AutomationRole[]) =>
-    roles.map((item) => (
-      <option key={item} value={item}>
-        {t(item)}
-      </option>
-    ));
+  const roleOptions = (roles: AutomationRole[], forMember = false) =>
+    roles.map((item) => {
+      const actual = forMember ? effective(item) : item;
+      return (
+        <option key={item} value={item} disabled={actual !== item}>
+          {actual === item
+            ? t(item)
+            : intl.formatMessage(messages.roleWithEffective, { role: t(item), effective: t(actual) })}
+        </option>
+      );
+    });
 
   return (
     <div className="automation-management automation-sharing" aria-busy={pending}>
@@ -71,7 +79,9 @@ export function AutomationSharing({
             }
           >
             <option value="all-members">{t("allMembers")}</option>
-            <option value="added-members">{t("addedMembers")}</option>
+            <option value="added-members" disabled={owners === 0}>
+              {t("addedMembers")}
+            </option>
           </SettingsSelect>
           {generalAccess.mode === "all-members" ? (
             <SettingsSelect
@@ -87,6 +97,7 @@ export function AutomationSharing({
             </SettingsSelect>
           ) : null}
         </div>
+        {owners === 0 && !privateTarget ? <SettingsNotice>{t("ownerRequired")}</SettingsNotice> : null}
       </section>
       <section className="automation-sharing__section">
         <h3>{t("members")}</h3>
@@ -115,10 +126,13 @@ export function AutomationSharing({
                         })
                       }
                     >
-                      {roleOptions(["viewer", "editor", "owner"])}
+                      {roleOptions(["viewer", "editor", "owner"], true)}
                     </SettingsSelect>
                     <SettingsIconButton
-                      label={intl.formatMessage(messages.removeMember, { name })}
+                      label={intl.formatMessage(
+                        generalAccess.mode === "all-members" ? messages.removeKeepsGeneral : messages.removeMember,
+                        { name },
+                      )}
                       disabled={pending}
                       onClick={() =>
                         change({
@@ -153,8 +167,15 @@ export function AutomationSharing({
               event.preventDefault();
               if (pending || !options.some((person) => person.actorId === candidate)) return;
               change(
-                { command: "access.add-member", arguments: { id, actorId: candidate, role }, idempotencyKey: "" },
-                () => setCandidate(""),
+                {
+                  command: "access.add-member",
+                  arguments: { id, actorId: candidate, role: addRole },
+                  idempotencyKey: "",
+                },
+                () => {
+                  setCandidate("");
+                  setRole(undefined);
+                },
               );
             }}
           >
@@ -176,11 +197,11 @@ export function AutomationSharing({
             </SettingsSelect>
             <SettingsSelect
               aria-label={t("newMemberRole")}
-              value={role}
+              value={addRole}
               disabled={pending}
               onChange={(event) => setRole(event.target.value as AutomationRole)}
             >
-              {roleOptions(["viewer", "editor", "owner"])}
+              {roleOptions(["viewer", "editor", "owner"], true)}
             </SettingsSelect>
             <SettingsButton type="submit" variant="secondary" disabled={pending || !candidate}>
               {t("addMember")}

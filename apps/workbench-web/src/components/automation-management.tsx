@@ -209,8 +209,13 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     ? task?.legacy?.status === "completed" || schedule.nextRunAt === null
     : schedule?.kind === "once" && schedule.at <= Date.now();
   const needsExecutor = task?.blockedReason === "executor_unavailable";
+  const canTakeOver = task && needsExecutor && !noFuture && !task.reviewRunKey && !task.reviewRequired
+    && (!task.privateTarget || task.access?.members.some(member => member.role === "owner" && member.actorId === directory.data?.actorId))
+    && (task.target.kind !== "script" || directory.data?.canManageScripts === true);
 
-  const formattedDate = (at: number) => intl.formatDate(at, {
+  const formattedDate = (at: number, timeZone?: string) => intl.formatDate(at, timeZone ? {
+    dateStyle: "medium", timeStyle: "short", timeZone,
+  } : {
     month: "short", day: "numeric", hour: "numeric", minute: "numeric",
     ...(new Date(at).getFullYear() !== new Date().getFullYear() ? { year: "numeric" as const } : {}),
   });
@@ -306,7 +311,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
         <div className="automation-management__facts">
           <CalendarClockIcon size={18} aria-hidden="true" />
           <span>{cadence(task)}{task.schedule.kind === "cron" ? ` · ${task.schedule.expression} · ${task.schedule.timezone}` :
-            nextAt(task) !== null ? ` · ${formattedDate(nextAt(task)!)}` : ""}</span>
+            nextAt(task) !== null ? ` · ${formattedDate(nextAt(task)!, task.schedule.kind === "imported" ? task.schedule.timeZone : undefined)}` : ""}</span>
           {task.schedule.kind === "imported" ? <span>{task.schedule.timeZone}</span> : null}
         </div>
         {task.executorActorId !== undefined ? <p>{intl.formatMessage(messages.runsAs, {
@@ -350,7 +355,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
           <SettingsButton disabled={mutation.isPending || !task.enabled} onClick={() => execute("run")}>
             {text("runNow")}
           </SettingsButton>
-          {needsExecutor && !task.privateTarget && !noFuture ? <SettingsButton loading={mutation.isPending}
+          {canTakeOver ? <SettingsButton loading={mutation.isPending}
             onClick={() => execute("access.take-over")}>{text("takeOver")}</SettingsButton> : null}
           {owner ? <SettingsButton variant="quiet" disabled={mutation.isPending || Boolean(task.reviewRunKey || task.reviewRequired)}
             onClick={() => confirm({ action: "delete", task })}>

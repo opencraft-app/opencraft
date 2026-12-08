@@ -89,4 +89,7 @@ export const automationMessages = {
   monthly: { id: "automation.monthly", defaultMessage: "Monthly" },
   hourly: { id: "automation.hourly", defaultMessage: "Hourly" },
   peopleUnavailable: { id: "automation.peopleUnavailable", defaultMessage: "Could not load server members." },
+  roleWithEffective: { id: "automation.roleWithEffective", defaultMessage: "{role} (effective: {effective})" },
+  removeKeepsGeneral: { id: "automation.removeKeepsGeneral", defaultMessage: "Remove {name} from members; general access remains" },
+  ownerRequired: { id: "automation.ownerRequired", defaultMessage: "Add an Owner before limiting access." },
 } as const;

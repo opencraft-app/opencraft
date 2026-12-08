@@ -4,6 +4,7 @@ import type { AutomationManagementPort } from "../runtime/automation-management"
 
 export interface AutomationPeople {
   actorId: string;
+  canManageScripts: boolean;
   people: Map<string, ChannelPerson>;
 }
 
@@ -17,13 +18,14 @@ export async function readAutomationPeople(
     signal.throwIfAborted();
     const page = (await port.command({ command: "people", arguments: { after } })) as unknown as {
       actorId: string;
+      canManageScripts: boolean;
       people: ChannelPerson[];
       next: string | null;
     };
     for (const person of page.people) {
       if (person.kind === "human") people.set(person.actorId, person);
     }
-    if (!page.next) return { actorId: page.actorId, people };
+    if (!page.next) return { actorId: page.actorId, canManageScripts: page.canManageScripts, people };
     if (page.next === after) throw new Error("People cursor did not advance");
     after = page.next;
   } while (true);

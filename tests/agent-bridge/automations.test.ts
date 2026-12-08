@@ -357,6 +357,10 @@ test('legacy scripts can run again after temporary authorization or Host policy 
       collaboration.command(context, { action: 'automation', command, arguments: args, idempotencyKey });
     const task = await command(f.context, 'create', { target, schedule }, 'managed-script') as Automation;
     assert.equal((await command(editor, 'show', { id: task.id }) as Automation).effectiveRole, 'editor');
+    assert.equal((await command(editor, 'people', {}) as { canManageScripts: boolean }).canManageScripts, false);
+    assert.equal((await command(f.context, 'people', {}) as { canManageScripts: boolean }).canManageScripts, true);
+    await assert.rejects(command(editor, 'access.take-over', { id: task.id }, 'cannot-take-over-script'),
+      { code: 'automation_resource_denied' });
     await assert.rejects(command(editor, 'create', { target, schedule }, 'cannot-create-script'), { code: 'automation_resource_denied' });
     await assert.rejects(command(editor, 'update', { id: task.id, revision: task.revision, schedule }, 'cannot-edit-script'),
       { code: 'automation_resource_denied' });
@@ -1418,12 +1422,19 @@ async function sharingFixture(t: TestContext, execution?: Partial<AutomationExec
     collaboration.automations = f.service;
     return collaboration.command(context, { action: 'automation', command: name, arguments: args, idempotencyKey }) as Promise<any>;
   };
-  const create = (key: string) => command(owner, 'create', {
-    serverId: 'server', target: { kind: 'existing-conversation', threadId: 'thread', prompt: 'Shared prompt' },
+  const create = (key: string, name?: string) => command(owner, 'create', {
+    serverId: 'server', ...(name === undefined ? {} : { name }), target: { kind: 'existing-conversation', threadId: 'thread', prompt: 'Shared prompt' },
     schedule: { kind: 'once', at: f.now() + 60_000 },
   }, key);
   return { ...f, get service() { return f.service; }, ownerContext: owner, editor, viewer, admin, command, create, seenExecutors, removed };
 }
+
+test('automation names are normalized and round-trip through shared list and detail', async t => {
+  const f = await sharingFixture(t);
+  const { id } = await f.create('named', '  Daily handoff  ');
+  assert.equal((await f.command(f.editor, 'show', { id })).name, 'Daily handoff');
+  assert.equal((await f.command(f.editor, 'list')).items[0].name, 'Daily handoff');
+});
 
 test('automation API: a second Human reads and edits the default shared automation and runs it as its creator', async t => {
   const f = await sharingFixture(t);

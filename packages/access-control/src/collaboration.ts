@@ -1250,7 +1250,11 @@ export class Collaboration {
       assertCurrent();
       if (command === 'people') {
         fields(input, ['after']);
-        return { actorId: context.actorId, ...this.channels.people(context, '', input.after === undefined ? '' : text(input.after)) };
+        return {
+          actorId: context.actorId,
+          canManageScripts: this.actors.can(context, this.actors.managementResource, 'actors.manage'),
+          ...this.channels.people(context, '', input.after === undefined ? '' : text(input.after)),
+        };
       }
       if (command === 'reconcile') {
         fields(input, ['id']);

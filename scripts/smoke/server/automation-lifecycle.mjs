@@ -63,6 +63,10 @@ async function exerciseAutomationSharing({ chromiumBrowser, origin, owner, viewe
     await manager.getByRole("button", { name: "Share", exact: true }).click();
     const generalAccess = manager.getByRole("combobox", { name: "General access", exact: true });
     assert.equal(await generalAccess.inputValue(), "all-members");
+    const newRole = manager.getByRole("combobox", { name: "New member role", exact: true });
+    await newRole.waitFor();
+    assert.equal(await newRole.inputValue(), "editor");
+    assert.equal(await newRole.locator('option[value="viewer"]').isDisabled(), true);
     if (screenshots) await ownerPage.screenshot({ path: join(screenshots, "share-light.png") });
     await generalAccess.selectOption("added-members");
     await manager.getByRole("combobox", { name: "General access role", exact: true }).waitFor({ state: "detached" });
@@ -79,6 +83,12 @@ async function exerciseAutomationSharing({ chromiumBrowser, origin, owner, viewe
     await manager.getByRole("button", { name: "Add", exact: true }).click();
     await manager.getByRole("combobox", { name: "Role for Automation Viewer", exact: true }).waitFor();
     assert.ok(commands.some(command => command.command === "access.add-member" && command.idempotencyKey));
+    await generalAccess.selectOption("all-members");
+    const memberRole = manager.getByRole("combobox", { name: "Role for Automation Viewer", exact: true });
+    await memberRole.getByText("Viewer (effective: Editor)", { exact: true }).waitFor({ state: "attached" });
+    await manager.getByRole("button", { name: "Remove Automation Viewer from members; general access remains" }).waitFor();
+    await generalAccess.selectOption("added-members");
+    await manager.getByRole("combobox", { name: "General access role", exact: true }).waitFor({ state: "detached" });
 
     await openAutomationList(otherPage, origin);
     await otherPage.getByText("No automations here yet.", { exact: true }).or(otherPage.locator(".automation-management__list")).waitFor();
@@ -90,7 +100,7 @@ async function exerciseAutomationSharing({ chromiumBrowser, origin, owner, viewe
     const viewerDetails = await openTaskManager(viewerPage, origin, name, id);
     await viewerDetails.locator(".settings-panel").getByRole("heading", { name: name, exact: true }).waitFor();
     await viewerDetails.locator(".settings-panel").getByRole("heading", { name: "Run history", exact: true }).waitFor();
-    for (const action of ["Edit automation", "Pause", "Resume", "Run now", "Delete automation", "Share", "Re-authorize", "Revoke authorization"]) {
+    for (const action of ["Edit automation", "Pause", "Resume", "Run now", "Take over", "Delete automation", "Share", "Re-authorize", "Revoke authorization"]) {
       assert.equal(await viewerDetails.getByRole("button", { name: action, exact: true }).count(), 0, `Viewer must not see ${action}`);
     }
   } catch (error) {
@@ -235,13 +245,27 @@ export async function exerciseAutomationLifecycle({
     assert.equal(await phoneDialog.getByLabel("Target conversation").inputValue(), threadId);
     await touch.close();
 
-    const context = await chromiumBrowser.newContext({ locale: "en-US", viewport: { width: 1060, height: 860 } });
+    const context = await chromiumBrowser.newContext({ locale: "en-US", viewport: { width: 1060, height: 860 }, timezoneId: "America/Los_Angeles" });
     await context.addCookies(cookies);
     const page = await context.newPage();
     await exerciseAutomationSharing({ chromiumBrowser, origin, owner: { browser }, ...shareIdentities, name, id: shared.id });
     const manager = await openTaskManager(page, origin, name, shared.id);
     await manager.getByText("Runs as Example Person", { exact: true }).waitFor();
     assert.equal(await manager.getByRole("button", { name: "Re-authorize", exact: true }).count(), 0);
+    const rename = async value => {
+      await manager.getByRole("button", { name: "Edit automation", exact: true }).click();
+      await manager.getByRole("textbox", { name: "Name (optional)", exact: true }).fill(value);
+      await manager.getByRole("button", { name: "Save automation", exact: true }).click();
+    };
+    const named = "Cross-entry availability";
+    await rename("  " + named + "  ");
+    await manager.locator(".settings-panel").getByRole("heading", { name: named, exact: true }).waitFor();
+    assert.equal((await cli("automation", "show", shared.id)).name, named);
+    await manager.getByRole("button", { name: "Back to automations", exact: true }).click();
+    await automationRow(page, named).click();
+    await rename("");
+    await manager.locator(".settings-panel").getByRole("heading", { name, exact: true }).waitFor();
+    assert.equal((await cli("automation", "show", shared.id)).name, undefined);
     await manager.getByRole("button", { name: "Pause", exact: true }).click();
     await manager.getByText("Paused", { exact: true }).waitFor();
     assert.equal((await cli("automation", "show", shared.id)).enabled, false);
@@ -254,7 +278,18 @@ export async function exerciseAutomationLifecycle({
     if (importedPausedPlan) {
       const imported = await openTaskManager(page, origin, importedPausedPlan.target.prompt.split("\n")[0], importedPausedPlan.id);
       await imported.getByText("Executor unavailable", { exact: true }).waitFor();
-      await imported.getByText(importedPausedPlan.schedule.timeZone, { exact: false }).waitFor();
+      const { timeZone, nextRunAt } = importedPausedPlan.schedule;
+      await imported.getByText(timeZone, { exact: true }).waitFor();
+      if (nextRunAt !== null) {
+        const expected = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone }).format(nextRunAt);
+        await imported.getByText(expected, { exact: false }).waitFor();
+      }
+      await imported.getByRole("button", { name: "Share", exact: true }).click();
+      await imported.getByText("Add an Owner before limiting access.", { exact: true }).waitFor();
+      const access = imported.getByRole("combobox", { name: "General access", exact: true });
+      assert.equal(await access.locator('option[value="added-members"]').isDisabled(), true);
+      assert.equal(await imported.getByRole("combobox", { name: "New member role", exact: true }).inputValue(), "owner");
+      await imported.getByRole("button", { name: "Back to details", exact: true }).click();
       assert.equal(await imported.getByRole("button", { name: "Resume", exact: true }).isDisabled(), true);
       await imported.getByRole("button", { name: "Take over", exact: true }).click();
       await imported.getByText("Scheduled", { exact: true }).waitFor();
