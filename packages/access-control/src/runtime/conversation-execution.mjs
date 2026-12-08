@@ -1,4 +1,5 @@
 import { conversationFailure } from '../conversation-failure-diagnostics.mjs';
+import { ConversationServerUnavailable } from '../conversation-server-unavailable.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { normalize, isAbsolute, relative, sep } from 'node:path';
 import { realpath, stat } from 'node:fs/promises';
@@ -602,11 +603,13 @@ export function createRoutedConversationExecution(getAppHost, { machineId, engin
   const reject = () => { throw Object.assign(new Error('Unsupported conversation execution'), {code:-32602}); };
   const serverForHost = (hostId, threadId) => {
     if (hostId === 'local-codex') return descriptors[0].serverId;
-    if (hostId !== agentHostId) return reject();
+    if (hostId !== agentHostId) throw new ConversationServerUnavailable();
     const requested = agentEngine(threadId);
     const connected = /^(?:codex_|cursor_|codebuddy_|claude_|pi_)/u.test(threadId);
     const owner = engines.includes(requested) ? requested : connected ? connectedAgentsOwner : undefined;
-    return descriptors.find(server => server.engine === (owner ?? requested))?.serverId ?? reject();
+    const route = descriptors.find(server => server.engine === (owner ?? requested));
+    if (!route) throw new ConversationServerUnavailable();
+    return route.serverId;
   };
   const select = binding => {
     const serverId = binding.serverId ?? primary.serverId, port = ports.get(serverId);

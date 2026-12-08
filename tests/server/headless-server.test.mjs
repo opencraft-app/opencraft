@@ -1,4 +1,4 @@
-import { once } from "node:events";
+import { on, once } from "node:events";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { access, chmod, lstat, mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
@@ -188,6 +188,102 @@ test("Codex-only headless Gateway keeps platform services without opening a lega
     await server?.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("Codex-only App Host lists tasks for a member even when a stored link belongs to DSH", { timeout: 15_000 }, async t => {
+  const cleanup = ownedCleanup(t);
+  const root = await mkdtemp(join(tmpdir(), "oc-tasks-disabled-engine-"));
+  cleanup.last(() => rm(root, { recursive: true, force: true }));
+  const dataDirectory = join(root, "data"), webRoot = join(root, "web");
+  await mkdir(webRoot);
+  await writeFile(join(webRoot, "index.html"), "<html><body>Workbench</body></html>");
+  await writeHeadlessVersion(webRoot);
+
+  const { openServerDatabase } = await import("@opencraft/storage-node/server");
+  const { ActorStore } = await import("@opencraft/access-control/actors");
+  const { MembershipStore } = await import("@opencraft/access-control");
+  const { readDaemonMachineIdentity } = await import("@opencraft/opencraft-daemon/machine-identity");
+  const { machineId } = await readDaemonMachineIdentity(dataDirectory);
+  const codexServer = `server:${machineId}:codex`;
+  const provider = "fixture";
+  const identify = subject => ({ provider, subject, displayName: subject, expiresAt: Date.now() + 60_000 });
+  const seed = await openServerDatabase(dataDirectory);
+  try {
+    const actors = new ActorStore(seed);
+    const membership = new MembershipStore(seed);
+    try {
+      const owner = actors.resolveHuman(identify("owner")).actorId;
+      const member = actors.resolveHuman(identify("member")).actorId;
+      membership.setActor(owner, "admin", true, "fixture");
+      membership.setActor(member, "member", true, "fixture");
+      seed.database.prepare("INSERT INTO collaboration_spaces VALUES ('shared','Shared',?,1,0)").run(owner);
+      seed.database.prepare("INSERT INTO collaboration_space_members VALUES ('shared',?,'owner',1),('shared',?,'member',1)").run(owner, member);
+      seed.database.prepare("INSERT INTO collaboration_space_threads VALUES (?,'visible-codex','shared')").run(codexServer);
+    } finally {
+      membership.close();
+      actors.close();
+    }
+  } finally { await seed.close(); }
+
+  const tasks = new TasksService(join(dataDirectory, "agent", "tasks.sqlite"), () => {});
+  try {
+    const id = "existing-task";
+    tasks.handle("opencraft/tasks/create", { id, title: "Existing task", description: "", status: "todo", projectId: null, projectServerId: null });
+    for (const [index, [serverId, threadId]] of [
+      ["opencraft-server", "5f701b13-d510-4df2-a878-16f6c8c405cd"],
+      [codexServer, "visible-codex"],
+      [codexServer, "inaccessible-codex"],
+    ].entries()) {
+      tasks.handle("opencraft/tasks/conversations/attach", { id, expectedRevision: index + 1, serverId, threadId });
+    }
+  } finally { tasks.close(); }
+
+  const headers = { "x-fixture-member": "1" };
+  const server = await startHeadlessServer({
+    root, webRoot, dataDirectory, port: 0, engines: [], defaultEngine: "codex", accessControl: true,
+  }, {
+    createIdentity: () => ({
+      providers: [{ authenticate: req => req.headers["x-fixture-member"] === "1" ? identify("member") : null }],
+      close() {},
+    }),
+  });
+  cleanup.own(() => server.close());
+  const access = await fetch(server.url + "/__opencraft_access/session", { headers });
+  assert.equal((await access.json()).role, "member");
+  const socket = new WebSocket(server.url.replace(/^http/u, "ws") + "/apphost", { headers, origin: server.url });
+  cleanup.own(() => socket.terminate());
+  const frames = on(socket, "message", { close: ["close"], signal: AbortSignal.timeout(5_000) });
+  const send = message => socket.send(JSON.stringify(message));
+  const waitFor = async (predicate, description) => {
+    for (;;) {
+      const { value, done } = await frames.next();
+      if (done) assert.fail(`App Host closed before ${description}`);
+      const packet = JSON.parse(String(value[0]));
+      if (predicate(packet)) return packet;
+    }
+  };
+  await once(socket, "open");
+  send({ type: "hello", protocolVersion: 2, rendererId: "tasks-regression" });
+  await waitFor(row => row.type === "ready", "ready");
+  const hostId = "opencraft-server", leaseId = "tasks";
+  send({ type: "host/connect", requestId: "connect", hostId, leaseId });
+  const connected = await waitFor(row => row.type === "response" && row.requestId === "connect", "attachment");
+  assert.equal(connected.ok, true);
+  const rpc = async method => {
+    send({ type: "host/send", requestId: method, hostId, leaseId, generation: connected.result.generation,
+      frame: JSON.stringify({ jsonrpc: "2.0", id: method, method, params: {} }) });
+    const reply = await waitFor(row => row.type === "host/frame" && JSON.parse(row.frame).id === method, method);
+    const { result, error } = JSON.parse(reply.frame);
+    assert.equal(error, undefined);
+    return result;
+  };
+  assert.ok(await rpc("initialize"));
+  const result = await rpc("opencraft/tasks/list");
+  assert.deepEqual(result.members, []);
+  assert.deepEqual(result.tasks.map(task => [task.id, task.conversations.map(link => link.threadId)]), [
+    ["existing-task", ["visible-codex"]],
+  ]);
+  assert.equal((await rpc("runtime/status/read")).engineId, "codex");
 });
 
 test('an optional legacy Host can fail and recover without taking Gateway health down', { timeout: 15_000 }, async () => {
