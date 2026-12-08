@@ -5,19 +5,25 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { WebSocketServer } from "ws";
 import { AppServerRpcError, JsonRpcAppServerClient } from "@opencraft/appserver-client";
 import { WebSocketTransport } from "@opencraft/appserver-transport-websocket";
 import { createOrchestrationHistoryRelay } from "../../apps/codex-core/src/orchestration-history-relay";
 import { ThreadPublication } from "../../apps/codex-core/src/thread-publication";
 
-async function fixture(t: import("node:test").TestContext, burstSize: number) {
+async function fixture(
+  t: import("node:test").TestContext,
+  burstSize: number,
+  options: { unansweredThread?: string; requestTimeoutMs?: number } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), "orchestration-history-"));
   const endpoint = join(root, "native.sock");
   const native = createServer();
   const nativeSockets = new WebSocketServer({ server: native });
   const started = Promise.withResolvers<void>();
   const receivedBurst = Promise.withResolvers<void>();
+  const unansweredRead = Promise.withResolvers<void>();
   const drain = Promise.withResolvers<void>();
   let received = 0;
   let reading = 0;
@@ -27,6 +33,10 @@ async function fixture(t: import("node:test").TestContext, burstSize: number) {
       const { id, method, params } = JSON.parse(String(raw));
       if (id === undefined) return;
       if (method === "thread/turns/list") {
+        if (params.threadId === options.unansweredThread) {
+          unansweredRead.resolve();
+          return;
+        }
         peak = Math.max(peak, ++reading);
         if (reading === 4) started.resolve();
         await drain.promise;
@@ -68,7 +78,7 @@ async function fixture(t: import("node:test").TestContext, burstSize: number) {
   const client = new JsonRpcAppServerClient({
     hostId: "history-burst",
     transport: new WebSocketTransport({ url: `ws://127.0.0.1:${address.port}` }),
-    requestTimeoutMs: 3000,
+    requestTimeoutMs: options.requestTimeoutMs ?? 3000,
   });
   t.after(async () => {
     drain.resolve();
@@ -89,6 +99,7 @@ async function fixture(t: import("node:test").TestContext, burstSize: number) {
     received: receivedBurst.promise,
     release: drain.resolve,
     closeRelay: () => relay.close(),
+    unansweredRead: unansweredRead.promise,
     peak: () => peak,
   };
 }
@@ -139,3 +150,20 @@ test(
     await replies;
   },
 );
+
+test("waiting for a reader does not restart the history RPC deadline", { timeout: 45_000 }, async (t) => {
+  const f = await fixture(t, 5, { unansweredThread: "slow-queued", requestTimeoutMs: 40_000 });
+  const active = Promise.all(Array.from({ length: 4 }, (_, i) => f.read(`thread-${i}`)));
+  void active.catch(() => {});
+  await f.started;
+  const began = performance.now();
+  const queued = assert.rejects(f.read("slow-queued"), retryableHistoryError);
+  void queued.catch(() => {});
+  await f.received;
+  // Leave a measurable gap between the original deadline and one started
+  // when the fifth request reaches the native reader.
+  await delay(4000);
+  f.release();
+  await Promise.all([active, f.unansweredRead, queued]);
+  assert(performance.now() - began < 32_000, "the 30 s deadline includes the 4 s queue wait");
+});
