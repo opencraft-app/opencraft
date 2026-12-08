@@ -335,6 +335,41 @@ test('automation menu and page changes run the packaged Headless cross-entry smo
     assert.equal(planChanges([path]).headlessPackage, true, path);
   }
 });
+test('source-only changes get focused PR feedback and keep the packaged rehearsal in the merge queue', () => {
+  const sourceCases = [
+    ['apps/workbench-web/src/components/toolbar-dock-model.ts', 'workbench:unit'],
+    ['apps/workbench-web/src/styles/scheduled-tasks-page.scss', 'controls'],
+    ['apps/opencraft-cli/src/automation.ts', 'cli'],
+    ['packages/access-control/src/automation-runtime.ts', 'schedules'],
+  ];
+  for (const [path, suite] of sourceCases) {
+    const pr = planPullRequest([path]);
+    assert.equal(pr.fastPr, true, path);
+    assert.equal(pr.headlessPackage, false, path);
+    assert.ok(pr.quickTests.includes(suite), path);
+    const group = planRun([path], { eventName: 'merge_group' });
+    assert.equal(group.headlessPackage, true, path);
+    assert.equal(group.headlessTests, true, path);
+  }
+
+  const source = sourceCases[0][0];
+  for (const input of [
+    'scripts/packaging/package-headless-linux.mjs',
+    'scripts/smoke/server/scheduled-codex-conversation.mjs',
+    'scripts/admin/automation-migrate.ts',
+    'packages/sqlite-node/src/lifecycle.ts',
+    'package-lock.json',
+  ]) {
+    const pr = planPullRequest([source, input]);
+    assert.equal(pr.fastPr, false, input);
+    assert.equal(pr.headlessPackage, true, input);
+  }
+  const external = planPullRequest([source], {
+    event: { ...internalRequest, pull_request: { ...internalRequest.pull_request, author_association: 'CONTRIBUTOR' } },
+  });
+  assert.equal(external.fastPr, false);
+  assert.equal(external.headlessPackage, true);
+});
 test('changes to the Headless upgrade action select the archive rehearsal', () => {
   const plan = planChanges(['.github/actions/headless-upgrade/action.yml']);
   assert.equal(plan.headlessPackage, true);

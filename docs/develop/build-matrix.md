@@ -256,7 +256,12 @@ browser smoke tests and Docker Compose drill run on the queue's `merge_group`
 using the existing selection for the combined candidate.
 
 Fork and external PRs, an unreadable diff, and changes to the website, CI,
-toolchain, dependencies or server archive inputs keep their existing PR validation. Both
+toolchain, dependencies or server archive inputs keep their existing PR validation.
+Source changes to the automation CLI, access-control automation and Workbench
+automation screens can use the fast PR with focused suites. Their packaged
+cross-entry rehearsal still runs on the merge group. Changes to the rehearsal,
+migration tooling, storage packages or archive inputs run it on the PR as well.
+Both
 profiles report the same required `build-checks` and `security-checks` statuses.
 Each aggregate requires the jobs selected for its event to succeed.
 

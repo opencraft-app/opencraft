@@ -140,6 +140,7 @@ export const quickTestSuites = [
     id: 'schedules',
     patterns: [
       /^packages\/host-schedules\//,
+      /^packages\/access-control\/src\/automation(?:-import|-ledger|-runtime)?\.ts$/,
       /^apps\/headless-server\/src\/project-automations\.mjs$/,
     ],
   },
@@ -369,6 +370,22 @@ export function releaseToolingOnly(path) {
     || /^scripts\/release\/(?!publish-workbench-web\.mjs$)[^/]+\.(?:mjs|sh)$/.test(path)
     || /^tests\/tooling\/(?:android-release|ios-release|ios-testflight|app-release|container-release|product-version|dev-build)\.test\.mjs$/.test(path);
 }
+// Archive inputs need feedback on the PR itself. Product sources below are
+// exercised by quick suites and still select the packaged rehearsal in the queue.
+function isHeadlessArchiveInput(path) {
+  return /^(deploy\/web-server\/|scripts\/server-deployment\/|apps\/headless-server\/src\/server-deployment\/|apps\/headless-server\/src\/headless-web-release\.mjs$)/.test(path)
+    || /^(scripts\/(packaging\/(package-headless-linux\.mjs|install-headless-linux\.sh|headless-(codex-launcher|server-launcher)\.sh|headless-web-build\.mjs)|smoke\/server\/(smoke-headless-(package|release-upgrade)|headless-smoke-process|(?:build-)?legacy-codex-schedule|scheduled-codex-conversation|scheduled-script|automation-lifecycle)\.mjs)|config\/build-matrix\.json)$/.test(path)
+    || /^scripts\/smoke\/server\/scheduled-(?:native-conversations|conversation-fixture)\.mjs$/.test(path)
+    || path === "scripts/admin/automation-migrate.ts"
+    || /^(packages\/(sqlite-node|storage-node)\/|\.github\/actions\/headless-upgrade\/)/.test(path)
+    || /^tests\/server\/(headless-installer|server-deployment)\.test\.mjs$/.test(path);
+}
+
+function isHeadlessRehearsalSource(path) {
+  return /^(apps\/opencraft-cli\/src\/automation\.ts|packages\/access-control\/src\/automation(?:-import|-ledger|-runtime)?\.ts)$/.test(path)
+    || /^apps\/workbench-web\/src\/(?:components\/(?:automation-management(?:-messages)?|conversation-task-menu|scheduled-tasks-page|toolbar-dock-model)\.tsx?|runtime\/(?:automation-management|conversation-schedules-extension|scheduled-task-catalog-context)\.ts|styles\/(?:automation-management|scheduled-tasks-page)\.scss)$/.test(path);
+}
+
 /** Automatic checks stay on Linux/Web. Other platforms require an explicit manual request. */
 export function planChanges(paths, { event = 'pull_request', unknownDiff = false, fullMatrix = false } = {}) {
   const websiteOnly = !unknownDiff && ['pull_request', 'merge_group'].includes(event)
@@ -405,14 +422,7 @@ export function planChanges(paths, { event = 'pull_request', unknownDiff = false
       || /^tests\/suites\/(?:pretest-)?extensions?(?:-storage)?\.txt$/.test(path)
       || path === 'apps/workbench-web/src/runtime/module-url-extension-loader.ts') extensions = true;
     if (isDocumentationPath(path)) continue;
-    if (/^(deploy\/web-server\/|scripts\/server-deployment\/|apps\/headless-server\/src\/server-deployment\/|apps\/headless-server\/src\/headless-web-release\.mjs$)/.test(path)
-      || /^(scripts\/(packaging\/(package-headless-linux\.mjs|install-headless-linux\.sh|headless-(codex-launcher|server-launcher)\.sh|headless-web-build\.mjs)|smoke\/server\/(smoke-headless-(package|release-upgrade)|headless-smoke-process|(?:build-)?legacy-codex-schedule|scheduled-codex-conversation|scheduled-script|automation-lifecycle)\.mjs)|config\/build-matrix\.json)$/.test(path)
-      || /^(apps\/opencraft-cli\/src\/automation\.ts|packages\/access-control\/src\/automation(?:-import|-ledger|-runtime)?\.ts)$/.test(path)
-      || /^scripts\/smoke\/server\/scheduled-(?:native-conversations|conversation-fixture)\.mjs$/.test(path)
-      || /^apps\/workbench-web\/src\/(?:components\/(?:automation-management(?:-messages)?|conversation-task-menu|scheduled-tasks-page|toolbar-dock-model)\.tsx?|runtime\/(?:automation-management|conversation-schedules-extension|scheduled-task-catalog-context)\.ts|styles\/(?:automation-management|scheduled-tasks-page)\.scss)$/.test(path)
-      || path === "scripts/admin/automation-migrate.ts"
-      || /^(packages\/(sqlite-node|storage-node)\/|\.github\/actions\/headless-upgrade\/)/.test(path)
-      || /^tests\/server\/(headless-installer|server-deployment)\.test\.mjs$/.test(path)) {
+    if (isHeadlessArchiveInput(path) || isHeadlessRehearsalSource(path)) {
       headlessTests = true;
       headlessPackage = true;
     }
@@ -506,7 +516,8 @@ export function selectQuickTests(paths) {
 export function planRun(paths, { eventName, event, unknownDiff = false, fullMatrix = false }) {
   const plan = planChanges(paths, { event: eventName, unknownDiff, fullMatrix });
   const fastPr = !unknownDiff && isInternalMainPullRequest(eventName, event)
-    && !plan.website && !plan.headlessPackage && !plan.audits.length && !paths.some(affectsValidation);
+    && !plan.website && !plan.audits.length && !paths.some(affectsValidation)
+    && !paths.some(path => !isDocumentationPath(path) && isHeadlessArchiveInput(path));
   if (!fastPr) return { ...plan, fastPr, quickTests: [] };
 
   const quickTests = selectQuickTests(paths);
@@ -515,6 +526,7 @@ export function planRun(paths, { eventName, event, unknownDiff = false, fullMatr
     targets: [],
     managedWeb: false,
     headlessTests: false,
+    headlessPackage: false,
     extensions: false,
     fastPr,
     quickTests,
