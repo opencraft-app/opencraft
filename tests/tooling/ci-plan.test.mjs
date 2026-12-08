@@ -323,16 +323,72 @@ test('server runtime changes test without packaging; archive inputs also build a
     assert.deepEqual(plan.targets, webTargets, path);
   }
 });
-test('automation menu and page changes run the packaged Headless cross-entry smoke', () => {
+test('automation surfaces without focused rendering coverage keep the PR cross-entry smoke', () => {
   for (const path of [
     'apps/workbench-web/src/components/automation-management.tsx',
     'apps/workbench-web/src/components/conversation-task-menu.tsx',
-    'apps/workbench-web/src/components/toolbar-dock-model.ts',
     'apps/workbench-web/src/components/scheduled-tasks-page.tsx',
+    'apps/workbench-web/src/components/automation-management-messages.tsx',
     'apps/workbench-web/src/runtime/automation-management.ts',
+    'apps/workbench-web/src/runtime/conversation-schedules-extension.ts',
+    'apps/workbench-web/src/runtime/scheduled-task-catalog-context.ts',
+    'apps/workbench-web/src/styles/automation-management.scss',
     'apps/workbench-web/src/styles/scheduled-tasks-page.scss',
   ]) {
-    assert.equal(planChanges([path]).headlessPackage, true, path);
+    const pr = planPullRequest([path]);
+    assert.equal(pr.fastPr, false, path);
+    assert.equal(pr.headlessPackage, true, path);
+  }
+});
+test('source-only changes get focused PR feedback and keep the packaged rehearsal in the merge queue', () => {
+  const sourceCases = [
+    ['apps/workbench-web/src/components/toolbar-dock-model.ts', 'workbench:unit'],
+    ['apps/opencraft-cli/src/automation.ts', 'cli'],
+    ['packages/access-control/src/automation.ts', 'agent-bridge'],
+    ['packages/access-control/src/automation-import.ts', 'agent-bridge'],
+    ['packages/access-control/src/automation-runtime.ts', 'agent-bridge'],
+    ['packages/access-control/src/automation-ledger.ts', 'actors'],
+  ];
+  for (const [path, suite] of sourceCases) {
+    const pr = planPullRequest([path]);
+    assert.equal(pr.fastPr, true, path);
+    assert.equal(pr.headlessPackage, false, path);
+    assert.ok(pr.quickTests.includes(suite), path);
+    const group = planRun([path], { eventName: 'merge_group' });
+    assert.equal(group.headlessPackage, true, path);
+    assert.equal(group.headlessTests, true, path);
+  }
+
+  const source = sourceCases[0][0];
+  for (const input of [
+    'scripts/packaging/package-headless-linux.mjs',
+    'scripts/smoke/server/scheduled-codex-conversation.mjs',
+    'scripts/admin/automation-migrate.ts',
+    'packages/sqlite-node/src/lifecycle.ts',
+    'package-lock.json',
+  ]) {
+    const pr = planPullRequest([source, input]);
+    assert.equal(pr.fastPr, false, input);
+    assert.equal(pr.headlessPackage, true, input);
+  }
+  const external = planPullRequest([source], {
+    event: { ...internalRequest, pull_request: { ...internalRequest.pull_request, author_association: 'CONTRIBUTOR' } },
+  });
+  assert.equal(external.fastPr, false);
+  assert.equal(external.headlessPackage, true);
+});
+test('automation source changes run the affected runtime, import and ledger regression files', () => {
+  const scripts = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).scripts;
+  const cases = [
+    ['tests/agent-bridge/automations.test.ts', ['automation', 'automation-import', 'automation-runtime']],
+    ['tests/identity/actor-collaboration-codex.test.ts', ['automation-ledger']],
+  ];
+  for (const [testFile, sources] of cases) {
+    for (const source of sources) {
+      const { quickTests } = planPullRequest([`packages/access-control/src/${source}.ts`]);
+      const files = quickTests.flatMap(suite => resolveDirectSuiteFiles(scripts[`test:${suite}`]));
+      assert.ok(files.includes(testFile), `${source} must run ${testFile}; selected ${quickTests.join(', ')}`);
+    }
   }
 });
 test('changes to the Headless upgrade action select the archive rehearsal', () => {
