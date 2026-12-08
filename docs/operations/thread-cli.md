@@ -162,14 +162,30 @@ the employee CLI. This does
 not change the employee CLI's `--permission-mode` option or its default.
 Use `automation_create` to put future inputs in the current conversation instead.
 
-The Human who started the turn owns the task and its grant. Writes use that
-Human's existing permissions and do not open an approval dialog. Use
-`automation_list` and `automation_show` to verify the result. Edit with the
-revision returned by show. Generate a different key for each write. If
-its outcome is uncertain, inspect the task before retrying the identical
-request with the same key. Run now is a separate occurrence, including for
-one-off schedules. Check `automation_runs` for the actual conversation,
-turn and result.
+Calls act with the role of the Human who started the turn. New tasks are
+shared with all server members as Editors by default, with their creator as
+the Owner. Writes do not open an approval dialog. Use `automation_list` and
+`automation_show` to verify the result. Edit with the revision returned by
+show. Generate a different key for each write. If its outcome is uncertain,
+inspect the task before retrying the identical request with the same key.
+Run now is a separate occurrence, including for one-off schedules. Check
+`automation_runs` for the actual conversation, turn and result.
+
+Use `automation_access_read` to read a task's general access, added members
+and the caller's effective role. Only an Owner can change access: use
+`automation_access_set_general` to allow all members with a Viewer or Editor
+role, or only added members; `automation_access_add_member`,
+`automation_access_set_role` and `automation_access_remove_member` manage
+individual roles. The last Owner cannot be removed or demoted. A Viewer can
+list, inspect and read run history but cannot edit, pause, resume, run or
+delete the task. Use `automation_access_take_over` when a task paused because
+its executor is unavailable: an Editor or Owner becomes the executor and the
+task resumes. `automation_targets` lists the conversations a task or the
+caller may target. An automation targeting a private conversation stays
+private: only that conversation's owner can read or run it, and its share
+controls are unavailable. If the target becomes private later, the
+automation Owner and server administrators can still pause or delete it by
+ID; those responses contain only `id`, `revision` and `enabled`.
 
 If the tools are missing, check **OpenCraft Automations** in Workbench's
 connector directory. Start a Human-initiated turn on the supported server

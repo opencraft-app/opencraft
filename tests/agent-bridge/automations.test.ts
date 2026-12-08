@@ -402,16 +402,21 @@ test('all automation CLI commands use the execution launcher, JSON, help, pagina
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address() as any;
   const launcher=await issueThreadCli(root,{serverId:'server',threadId:'thread',execution:{inputId:'input'}} as any,{url:`http://127.0.0.1:${address.port}/thread-cli`,token:'test'});
   t.after(async()=>{await launcher.revoke();await new Promise<void>(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true});});
-  const commands:Record<string,string[]>={list:['--project-id','project','--cursor','cursor','--limit','2'],show:['id'],create:['--grant-id','grant','--schedule','{"kind":"once","at":1}'],update:['id','--revision','1','--schedule','{"kind":"once","at":2}'],pause:['id'],resume:['id'],delete:['id'],run:['id','--occurrence-id','manual-1','--run-key','id:1:manual-1'],runs:['id','--limit','2']};
+  const commands:Record<string,string[]>={list:['--project-id','project','--cursor','cursor','--limit','2'],show:['id'],create:['--grant-id','grant','--schedule','{"kind":"once","at":1}'],update:['id','--revision','1','--schedule','{"kind":"once","at":2}'],pause:['id'],resume:['id'],delete:['id'],run:['id','--occurrence-id','manual-1','--run-key','id:1:manual-1'],runs:['id','--limit','2'],access:['id'],'set-general':['id','editor'],'add-member':['id','actor','viewer'],'set-role':['id','actor','owner'],'remove-member':['id','actor'],'take-over':['id']};
+  const accessCommands:Record<string,string>={access:'automation.access.read','set-general':'automation.access.set-general','add-member':'automation.access.add-member','set-role':'automation.access.set-role','remove-member':'automation.access.remove-member','take-over':'automation.access.take-over'};
   for(const [command,args] of Object.entries(commands)) {
     const help=await exec(launcher.launcher,['automation',command,'--help','--json']);assert.match(JSON.parse(help.stdout).help,/automation/);
-    const mutation=!['list','show','runs'].includes(command);
+    const mutation=!['list','show','runs','access'].includes(command);
     if(mutation)await assert.rejects(exec(launcher.launcher,['automation',command,...args,'--json']));
     const reply=await exec(launcher.launcher,['automation',command,...args,...(mutation?['--idempotency-key','key-'+command]:[]),'--json']);
-    assert.equal(JSON.parse(reply.stdout).nextCursor,'next-page');assert.equal(requests.at(-1).command,'automation.'+command);
+    assert.equal(JSON.parse(reply.stdout).nextCursor,'next-page');assert.equal(requests.at(-1).command,accessCommands[command]??'automation.'+command);
     if(mutation)assert.equal(requests.at(-1).idempotencyKey,'key-'+command);
+    if(command==='set-general')assert.deepEqual(requests.at(-1).arguments,{id:'id',generalAccess:{mode:'all-members',role:'editor'}});
+    if(command==='add-member')assert.deepEqual(requests.at(-1).arguments,{id:'id',actorId:'actor',role:'viewer'});
+    if(command==='remove-member')assert.deepEqual(requests.at(-1).arguments,{id:'id',actorId:'actor'});
+    if(command==='take-over')assert.deepEqual(requests.at(-1).arguments,{id:'id'});
   }
-  assert.equal(requests.length,9);
+  assert.equal(requests.length,15);
 });
 
 test('Server assembly drives once through Broker and cron through input ledger with current project grant',async t=>{
@@ -1145,7 +1150,7 @@ test('the automation connector writes without approval and schedules fresh conve
   const daily = { prompt: 'Read the changes', schedule: { cron: '0 9 * * *', timezone: 'Asia/Shanghai' }, key: 'daily' };
   const main = await open(author, 'author-thread', 'first');
   const secondary = await open(other, 'other-thread', 'other');
-  assert.equal((await main.client.listTools()).tools.length, 10);
+  assert.equal((await main.client.listTools()).tools.length, 17);
   const shell = { launcher: false, connection: false, pathEntry: false };
   const smoke = await checkAutomationSmoke([main, secondary].map(turn => ({
     session: turn.session, configuration: turn.config, shell,
@@ -1181,15 +1186,34 @@ test('the automation connector writes without approval and schedules fresh conve
   assert.equal(scopedEmpty.value.target.workspace, 'empty');
   assert.equal((await main.call('delete', { id: scopedEmpty.value.id, key: 'delete-scoped-empty' })).isError, false);
   assert.equal((await main.call('show', { id: task.id })).value.grantId, task.grantId);
-  assert.deepEqual((await secondary.call('list')).value.items, []);
-  assert.equal((await secondary.call('show', { id: task.id })).value.error, 'automation_unavailable');
-  assert.equal((await secondary.call('delete', { id: task.id, key: 'other-delete' })).value.error, 'automation_unavailable');
+  const shared = (await secondary.call('list')).value.items;
+  assert.deepEqual(shared.map((value: Automation & { effectiveRole: string }) => [value.id, value.effectiveRole]),
+    [[task.id, 'editor']]);
+  assert.equal((await secondary.call('show', { id: task.id })).value.effectiveRole, 'editor');
+  assert.equal((await secondary.call('pause', { id: task.id, key: 'other-pause' })).value.enabled, false);
+  assert.equal((await secondary.call('resume', { id: task.id, key: 'other-resume' })).value.enabled, true);
+  assert.equal((await secondary.call('delete', { id: task.id, key: 'other-delete' })).value.error,
+    'automation_role_denied');
+  const cliAccess = await broker.cli(secondary.session, {
+    command: 'automation.access.read', arguments: { id: task.id },
+  }) as { effectiveRole: string };
+  assert.equal(cliAccess.effectiveRole, 'editor');
+  await assert.rejects(broker.cli(secondary.session, {
+    command: 'automation.access.set-general',
+    arguments: { id: task.id, generalAccess: { mode: 'added-members' } },
+    idempotencyKey: 'cli-editor-general',
+  }), { code: 'automation_role_denied' });
+  assert.equal((await broker.cli(secondary.session, {
+    command: 'automation.pause', arguments: { id: task.id }, idempotencyKey: 'cli-editor-pause',
+  }) as { enabled: boolean }).enabled, false);
+  assert.equal((await broker.cli(secondary.session, {
+    command: 'automation.resume', arguments: { id: task.id }, idempotencyKey: 'cli-editor-resume',
+  }) as { enabled: boolean }).enabled, true);
   const limited = await open(author, 'limited-thread', 'limited');
   assert.deepEqual(await limited.call('create_new', { ...daily, initialPermissionMode: 'full', key: 'exceeds-source' }),
     { isError: true, value: { error: 'automation_permission_exceeds_source' } });
-  assert.deepEqual((await limited.call('list')).value.items, []);
-  assert.deepEqual(await limited.call('run_now', { id: task.id, key: 'limited-run' }),
-    { isError: true, value: { error: 'automation_unavailable' } });
+  assert.deepEqual((await limited.call('list')).value.items.map((value: Automation) => value.id), [task.id]);
+  assert.equal((await limited.call('show', { id: task.id })).value.effectiveRole, 'owner');
 
   const legacyTask = async (target: object, schedule: object, name: string) => {
     const caller = { context: author };
@@ -1208,16 +1232,15 @@ test('the automation connector writes without approval and schedules fresh conve
     { kind: 'cron', expression: `0 ${laterHour} * * *`, timezone: 'UTC' }, 'cron');
   const legacyScript = await legacyTask({ kind: 'script', hostId: 'host', environment: 'host', cwd: root, argv: ['/bin/true'] },
     laterAt, 'script');
-  assert.deepEqual((await limited.call('list')).value.items, []);
+  assert.deepEqual((await limited.call('list')).value.items.map((value: Automation) => value.id),
+    [task.id, legacyOnce.id, legacyCron.id, legacyScript.id].sort());
   for (const legacy of [legacyOnce, legacyCron, legacyScript]) {
-    const denied = { isError: true, value: { error: 'automation_unavailable' } };
-    assert.deepEqual(await limited.call('show', { id: legacy.id }), denied);
-    assert.deepEqual(await limited.call('resume', { id: legacy.id, key: 'legacy-resume-' + legacy.id }), denied);
-    assert.deepEqual(await limited.call('edit', {
-      id: legacy.id, revision: legacy.revision, schedule: { at: new Date(laterAt.at).toISOString() }, key: 'legacy-edit-' + legacy.id,
-    }), denied);
+    assert.equal((await limited.call('show', { id: legacy.id })).value.effectiveRole, 'owner');
     const own = await collaboration.command(author, { action: 'automation', command: 'show', arguments: { id: legacy.id } });
-    assert.deepEqual(own, { ...legacy, effectiveRole: 'owner' });
+    assert.deepEqual(own, { ...legacy, access: {
+      generalAccess: { mode: 'all-members', role: 'editor' },
+      members: [{ actorId: author.actorId, role: 'owner' }],
+    }, effectiveRole: 'owner' });
     await collaboration.command(author, { action: 'automation', command: 'delete', arguments: { id: legacy.id },
       idempotencyKey: 'remove-legacy-' + legacy.id });
   }
@@ -1267,12 +1290,16 @@ test('the automation connector writes without approval and schedules fresh conve
   assert.equal(changed.id, task.id);
   assert.equal(changed.executorActorId, task.executorActorId);
   assert.equal(changed.grantId, '');
-  assert.equal((await later.call('run_now', { id: task.id, key: 'manual' })).isError, false);
+  const manual = await later.call('run_now', { id: task.id, key: 'manual' });
+  assert.equal(manual.isError, false);
+  // A direct Human keeps their automation role across source permission
+  // changes; the existing receipt is replayed, not a new execution scope.
   authorMode = 'read-only';
-  assert.deepEqual(await later.call('create_new', daily),
-    { isError: true, value: { error: 'automation_unavailable' } });
-  assert.deepEqual(await later.call('run_now', { id: task.id, key: 'manual' }),
-    { isError: true, value: { error: 'automation_unavailable' } });
+  assert.deepEqual(await later.call('create_new', daily), { isError: false, value: task });
+  const replayedManual = await later.call('run_now', { id: task.id, key: 'manual' });
+  assert.equal(replayedManual.isError, false);
+  assert.equal(replayedManual.value.key, manual.value.key);
+  assert.equal(replayedManual.value.occurrenceId, manual.value.occurrenceId);
   authorMode = 'full';
   const at = new Date(Date.now() + 2_000).toISOString();
   const once = (await later.call('create_new', {
@@ -1347,7 +1374,7 @@ test('the automation connector writes without approval and schedules fresh conve
   assert.deepEqual((await state(other)).approvals, []);
   await assert.rejects(connectors.dispatch(author, 'host', 'connect', { id: 'opencraft.automation' }));
   assert.equal((await later.client.listTools()).tools.length, 0);
-  assert.equal((await secondary.client.listTools()).tools.length, 10);
+  assert.equal((await secondary.client.listTools()).tools.length, 17);
 });
 
 test('fresh-conversation edits and resumes do not run the current cron minute or rearm a past once', async t => {
