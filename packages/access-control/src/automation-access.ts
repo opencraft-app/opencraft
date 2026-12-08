@@ -58,7 +58,7 @@ export function changeAutomationAccess(
     if (role !== "viewer" && role !== "editor" && role !== "owner")
       throw new AutomationError("invalid_automation_role");
     if (!isMember(actorId)) throw new AutomationError("automation_member_unavailable", 404);
-    const entry = { actorId, role };
+    const entry: AutomationAccess["members"][number] = { actorId, role };
     members = member
       ? access.members.map((candidate) => (candidate.actorId === actorId ? entry : candidate))
       : [...members, entry];
