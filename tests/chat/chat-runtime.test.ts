@@ -11,6 +11,7 @@ import {
   ContinuationCommandError,
   SubmissionOutcomeUnknownError,
   SubmissionNotDispatchedError,
+  SubmissionRejectedError,
   type ConversationCommandPort,
   type ConversationReplicaReader,
 } from "@opencraft/chat-runtime";
@@ -1447,6 +1448,34 @@ test("unknown delivery is fenced until an authoritative Item acknowledges it", a
     { id: "confirmed-user", type: "userMessage", clientId: intent.clientMessageId, content: [{ type: "text", text: "Hello" }] },
   ] }] }));
   assert.equal(runtime.getSnapshot().pendingSubmissions.length, 0);
+  runtime.dispose();
+});
+
+test("a definite pre-start rejection retires the optimistic row and a retry stays one message", async () => {
+  const key = createConversationKey("local", "thread-one");
+  const replica = new FakeReplica(idleThreadView());
+  let calls = 0;
+  const runtime = createReplicaConversationRuntime({ key, replica,
+    commands: commands({ submit: async intent => {
+      calls++;
+      if (calls === 1) throw new SubmissionRejectedError("cliUnavailable");
+      return receipt(intent.commandId, intent.clientMessageId);
+    } }), history: { async loadOlder() {} },
+  });
+  const intent = textIntent(key, "rejected-once", "Hello");
+  await assert.rejects(runtime.submit(intent), SubmissionRejectedError);
+  assert.equal(runtime.getSnapshot().pendingSubmissions.length, 0,
+    "a pre-start rejection must retire the failed optimistic row");
+  assert.equal(runtime.getSnapshot().timeline.frames.flatMap(f => f.blocks)
+    .filter(block => block.type === "user-message" && block.message === "Hello").length, 0);
+  await runtime.submit(intent);
+  assert.equal(runtime.getSnapshot().pendingSubmissions.length, 1);
+  replica.setEntity(idleThreadView([{ id: "confirmed-user", type: "userMessage", clientId: intent.clientMessageId,
+    content: [{ type: "text", text: "Hello" }] }]));
+  assert.equal(runtime.getSnapshot().pendingSubmissions.length, 0);
+  assert.equal(runtime.getSnapshot().timeline.frames.flatMap(f => f.blocks)
+    .filter(block => block.type === "user-message" && block.message === "Hello").length, 1,
+    "the retried submission stays a single user message");
   runtime.dispose();
 });
 

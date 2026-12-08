@@ -41,7 +41,7 @@ import type {
   QueuedSubmission,
 } from "./models";
 import { createInterruptInteractionResponse } from "./interaction-lifecycle";
-import { ContinuationCommandError, SubmissionNotDispatchedError, SubmissionOutcomeUnknownError } from "./ports";
+import { ContinuationCommandError, SubmissionNotDispatchedError, SubmissionOutcomeUnknownError, SubmissionRejectedError } from "./ports";
 import type {
   ConversationCommandPort,
   ConversationHistoryPort,
@@ -1837,6 +1837,15 @@ export function createReplicaConversationRuntime(
         }
         const submissionError =
           error instanceof Error ? error : new Error(String(error));
+        // A definite pre-start rejection never entered the conversation. Retire
+        // the optimistic row and its raw-code error card so the retained Draft is
+        // the only copy; a retry reuses this submission identity and stays one row.
+        if (intent.target.type !== "enqueue-follow-up" && error instanceof SubmissionRejectedError) {
+          pendingSubmissions.delete(intent.commandId);
+          localRevision += 1;
+          publish();
+          throw error;
+        }
         if (intent.target.type === "enqueue-follow-up") {
           const acknowledgedByQueue = [...authoritativeQueue.values()].some((submission) =>
             submission.clientMessageId === intent.clientMessageId);
