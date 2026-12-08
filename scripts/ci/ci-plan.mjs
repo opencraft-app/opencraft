@@ -52,6 +52,7 @@ export const quickTestSuites = [
     patterns: [
       /^apps\/(?:agent-bridge-host|claude-code-bridge|cursor-bridge|local-agent-host|opencraft-daemon)\//,
       /^packages\/agent-bridge-/,
+      /^packages\/access-control\/src\/automation(?:-import|-ledger|-runtime)?\.ts$/,
       /^plugins\/(?:acp-engine|pi-bridge|builtin-agents)\//,
       /^runtime\/codex\//,
     ],
@@ -140,7 +141,6 @@ export const quickTestSuites = [
     id: 'schedules',
     patterns: [
       /^packages\/host-schedules\//,
-      /^packages\/access-control\/src\/automation(?:-import|-ledger|-runtime)?\.ts$/,
       /^apps\/headless-server\/src\/project-automations\.mjs$/,
     ],
   },
@@ -203,6 +203,7 @@ export const quickTestSuites = [
     id: 'actors',
     patterns: [
       /^packages\/(?:identity-core|owner-wake)\//,
+      /^packages\/access-control\/src\/automation-ledger\.ts$/,
       /^apps\/headless-server\/src\/(?:thread-orchestration-|availability-notification)/,
     ],
   },

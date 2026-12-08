@@ -340,7 +340,10 @@ test('source-only changes get focused PR feedback and keep the packaged rehearsa
     ['apps/workbench-web/src/components/toolbar-dock-model.ts', 'workbench:unit'],
     ['apps/workbench-web/src/styles/scheduled-tasks-page.scss', 'controls'],
     ['apps/opencraft-cli/src/automation.ts', 'cli'],
-    ['packages/access-control/src/automation-runtime.ts', 'schedules'],
+    ['packages/access-control/src/automation.ts', 'agent-bridge'],
+    ['packages/access-control/src/automation-import.ts', 'agent-bridge'],
+    ['packages/access-control/src/automation-runtime.ts', 'agent-bridge'],
+    ['packages/access-control/src/automation-ledger.ts', 'actors'],
   ];
   for (const [path, suite] of sourceCases) {
     const pr = planPullRequest([path]);
@@ -369,6 +372,20 @@ test('source-only changes get focused PR feedback and keep the packaged rehearsa
   });
   assert.equal(external.fastPr, false);
   assert.equal(external.headlessPackage, true);
+});
+test('automation source changes run the affected runtime, import and ledger regression files', () => {
+  const scripts = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).scripts;
+  const cases = [
+    ['tests/agent-bridge/automations.test.ts', ['automation', 'automation-import', 'automation-runtime']],
+    ['tests/identity/actor-collaboration-codex.test.ts', ['automation-ledger']],
+  ];
+  for (const [testFile, sources] of cases) {
+    for (const source of sources) {
+      const { quickTests } = planPullRequest([`packages/access-control/src/${source}.ts`]);
+      const files = quickTests.flatMap(suite => resolveDirectSuiteFiles(scripts[`test:${suite}`]));
+      assert.ok(files.includes(testFile), `${source} must run ${testFile}; selected ${quickTests.join(', ')}`);
+    }
+  }
 });
 test('changes to the Headless upgrade action select the archive rehearsal', () => {
   const plan = planChanges(['.github/actions/headless-upgrade/action.yml']);
