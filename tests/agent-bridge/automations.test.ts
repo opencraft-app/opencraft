@@ -1315,7 +1315,7 @@ test('fresh-conversation edits and resumes do not run the current cron minute or
     { code: 'automation_no_future_occurrence' });
 });
 
-async function sharingFixture(t: TestContext) {
+async function sharingFixture(t: TestContext, execution?: Partial<AutomationExecution>) {
   const { Collaboration } = await import('@opencraft/access-control/collaboration');
   const { MembershipStore } = await import('@opencraft/access-control');
   const seenExecutors: string[] = [];
@@ -1328,6 +1328,7 @@ async function sharingFixture(t: TestContext) {
       seenExecutors.push(grant.actorId);
       return { state: 'completed' };
     },
+    ...execution,
   });
   const human = (subject: string) => f.actors.resolveHuman({
     provider: 'local', subject, displayName: subject, expiresAt: Date.now() + 86_400_000,
@@ -1466,7 +1467,7 @@ test('automation API: Owners and admins can stop a fenced automation without rea
   await command(owner, 'pause', { id }, 'public-pause');
   const before = await command(owner, 'resume', { id }, 'public-resume');
   access.set(...ref, 'private', 1, f.viewer);
-  for (const actor of [owner, admin, editor]) {
+  for (const actor of [owner, admin, editor, f.viewer]) {
     assert.deepEqual((await command(actor, 'list')).items, []);
     await assert.rejects(command(actor, 'show', { id }), { code: 'automation_unavailable' });
     await assert.rejects(command(actor, 'runs', { id }), { code: 'automation_unavailable' });
@@ -1476,10 +1477,64 @@ test('automation API: Owners and admins can stop a fenced automation without rea
   assert.deepEqual(await command(owner, 'pause', { id }, 'private-pause'), paused);
   const prior = await command(owner, 'pause', { id }, 'public-pause');
   assert.deepEqual(Object.keys(prior).sort(), ['enabled', 'id', 'revision']);
-  await assert.rejects(command(editor, 'delete', { id }, 'editor-delete'), { code: 'automation_unavailable' });
+  for (const actor of [editor, f.viewer]) {
+    await assert.rejects(command(actor, 'pause', { id }, 'editor-pause'), { code: 'automation_unavailable' });
+    await assert.rejects(command(actor, 'delete', { id }, 'editor-delete'), { code: 'automation_unavailable' });
+  }
   const deleted = await command(admin, 'delete', { id }, 'admin-delete-fenced');
   assert.deepEqual(deleted, { id, enabled: false, revision: paused.revision + 1 });
   assert.deepEqual(await command(admin, 'delete', { id }, 'admin-delete-fenced'), deleted);
   access.set(...ref, 'shared', 2, f.viewer);
   assert.deepEqual((await command(owner, 'list')).items, []);
+});
+
+test('automation API: default Editor can replay their own demotion after the target becomes private', async t => {
+  const { ThreadAccessStore } = await import('@opencraft/access-control/thread-access');
+  const f = await sharingFixture(t);
+  const access = new ThreadAccessStore(f.owner, f.actors);
+  t.after(() => access.close());
+  const ref = ['server', 'thread'] as const;
+  access.created(...ref, f.viewer);
+  const { id } = await f.create('shared-demotion');
+  await f.command(f.admin, 'access.add-member', { id, actorId: f.editor.actorId, role: 'owner' }, 'other-owner');
+  const self = { id, actorId: f.ownerContext.actorId, role: 'viewer' };
+  const moved = await f.command(f.ownerContext, 'access.set-role', self, 'self-demote-shared');
+  assert.equal(moved.effectiveRole, 'editor');
+  assert.deepEqual(await f.command(f.ownerContext, 'access.set-role', self, 'self-demote-shared'), moved);
+  access.set(...ref, 'private', 1, f.viewer);
+  await assert.rejects(f.command(f.ownerContext, 'access.read', { id }), { code: 'automation_unavailable' });
+  assert.deepEqual(await f.command(f.ownerContext, 'access.set-role', self, 'self-demote-shared'), moved);
+});
+
+test('automation API: deleting a private-target automation retires uncertain runs without retrying them', async t => {
+  const { ThreadAccessStore } = await import('@opencraft/access-control/thread-access');
+  let inspections = 0;
+  let authorityId: string | undefined;
+  const f = await sharingFixture(t, {
+    async dispatch(_automation, _run, _grant, delegation) {
+      authorityId = delegation?.id;
+      return { state: 'unknown' };
+    },
+    async inspect() { inspections++; return { state: 'unknown' }; },
+  });
+  const access = new ThreadAccessStore(f.owner, f.actors);
+  t.after(() => access.close());
+  const ref = ['server', 'thread'] as const;
+  access.created(...ref, f.viewer);
+  const { id } = await f.create('uncertain-target');
+  const { key } = await f.command(f.ownerContext, 'run', { id }, 'uncertain-run');
+  await f.flush();
+  const before = await f.command(f.ownerContext, 'show', { id });
+  assert.equal(before.reviewRunKey, key);
+  assert.ok(authorityId);
+  await assert.rejects(f.command(f.admin, 'delete', { id }, 'delete-before-privacy'), { code: 'automation_reconciliation_required' });
+  access.set(...ref, 'private', 1, f.viewer);
+  assert.deepEqual(await f.command(f.admin, 'delete', { id }, 'retire-uncertain'),
+    { id, enabled: false, revision: before.revision + 1 });
+  assert.equal((await f.service.checkDelegation(authorityId)).valid, false);
+  const inspectionsAtDelete = inspections;
+  await f.service.tick();
+  assert.equal(inspections, inspectionsAtDelete);
+  assert.deepEqual((await f.worker.automation('unknownRuns', {}, f.now())).filter(run => run.key === key)
+    .map(run => ({ state: run.state, reviewedAt: run.reviewedAt })), [{ state: 'unknown', reviewedAt: f.now() }]);
 });

@@ -189,10 +189,9 @@ export class AutomationLedger {
     const current = this.definition(task.id, command === 'delete');
     if (this.canStopWithoutReading(caller, current, command)) return this.stopReceipt(task);
     // Only this exact previously authorized change can replay after it removed
-    // its own authority. Exposure of a now-private conversation remains fenced.
+    // its own authority. The access receipt contains no conversation or run data.
     if (!caller.authorityId && (command === 'access.remove-member' || command === 'access.set-role')
-      && body.actorId === caller.context.actorId && value.effectiveRole !== undefined && value.effectiveRole !== 'owner'
-      && this.privateTargetOwner(current) === undefined) return receipt;
+      && body.actorId === caller.context.actorId && value.effectiveRole !== undefined && value.effectiveRole !== 'owner') return receipt;
     const role = command === 'create' ? 'viewer'
       : command === 'reauthorize' && !current.creatorActorId ? 'editor' : this.minimumMutationRole(command);
     this.requireRole(caller, current, role);
@@ -481,7 +480,10 @@ export class AutomationLedger {
               throw new AutomationError('automation_no_future_occurrence', 409);
             value.scheduledAfter = this.now;
           }
-          if (command === 'delete') this.revokeTaskGrant(value);
+          if (command === 'delete') {
+            if (stopOnly && value.reviewRunKey) this.acknowledgeRetiredRuns(value.id);
+            this.revokeTaskGrant(value);
+          }
         }
         value.enabled=command==='resume';
         if(command==='resume'){if (value.blockedReason) throw new AutomationError(value.blockedReason, 409);this.currentGrant(value.grantId);this.run('UPDATE project_automations SET failures=0 WHERE id=?',value.id);}
@@ -524,6 +526,13 @@ export class AutomationLedger {
     if (!value.grantId) return;
     const grant = this.grant(value.grantId);
     if (grant.taskId === value.id) this.run('UPDATE automation_grants SET revoked_at=COALESCE(revoked_at,?) WHERE id=?', this.now, grant.id);
+  }
+  private acknowledgeRetiredRuns(id: string): void {
+    // The private target can no longer be inspected by the deleting Owner.
+    // Stop reconciliation without inventing a final execution outcome.
+    const rows = this.all(`SELECT value FROM automation_runs WHERE automation_id=? AND state='unknown'
+      AND json_extract(value, '$.reviewedAt') IS NULL`, id);
+    for (const row of rows) this.storeRun({ ...JSON.parse(String(row.value)) as AutomationRun, reviewedAt: this.now });
   }
   private nextReview(value: Automation): void {
     delete value.reviewRunKey;
