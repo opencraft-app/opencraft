@@ -22,7 +22,7 @@ if (!tarVersion.startsWith("8.")) {
 }
 const sourcePath = join(dirname(packagePath), "lib", "install.js");
 const source = readFileSync(sourcePath, "utf8");
-const marker = "// OpenCraft: tar 8 extracts from an explicit input";
+const marker = "// OpenCraft: complete the checksum pipeline before tar 8 extracts";
 if (source.includes(marker)) process.exit(0);
 const before = `            await pipeline(
               res.body,
@@ -44,18 +44,21 @@ const after = `            const checksum = new ShaSum((_, checksum) => {
               contentShasums[filename] = checksum
               log.verbose('content checksum', filename, checksum)
             })
-            ${marker} instead of
-            // being a Node stream destination.
-            const extraction = tar.extract({
-              input: checksum,
-              strip: 1,
-              cwd: tarExtractDir,
-              filter: isValid,
-              onwarn
-            })
-            res.body.on('error', error => checksum.destroy(error))
-            res.body.pipe(checksum)
-            await extraction`;
+            ${marker}.
+            // Tar can stop reading at the archive end, before the HTTP body ends.
+            const downloadedArchive = path.join(tarExtractDir, 'node-headers.tar.gz')
+            try {
+              await pipeline(res.body, checksum, createWriteStream(downloadedArchive, { flags: 'wx' }))
+              await tar.extract({
+                file: downloadedArchive,
+                strip: 1,
+                cwd: tarExtractDir,
+                filter: isValid,
+                onwarn
+              })
+            } finally {
+              await fs.rm(downloadedArchive, { force: true })
+            }`;
 if (source.split(before).length !== 2) {
   throw new Error("Review the node-gyp tar 8 extraction patch for this source.");
 }
