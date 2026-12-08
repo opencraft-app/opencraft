@@ -88,6 +88,7 @@ async function fixture(t: import("node:test").TestContext, burstSize: number) {
     started: started.promise,
     received: receivedBurst.promise,
     release: drain.resolve,
+    closeRelay: () => relay.close(),
     peak: () => peak,
   };
 }
@@ -108,19 +109,33 @@ test("one gateway can load six conversation histories while four readers are bus
   assert.equal(f.peak(), 4);
 });
 
+function retryableHistoryError(error: unknown) {
+  if (!(error instanceof AppServerRpcError) || error.code !== -32073) return false;
+  const data = error.data as { retryable?: boolean; code?: string } | undefined;
+  return data?.retryable === true && data.code === "HISTORY_READ_UNAVAILABLE";
+}
+
 test("a full history queue returns a retryable error and recovers after the burst", { timeout: 6000 }, async (t) => {
   const f = await fixture(t, 37);
   const waiting = Promise.allSettled(Array.from({ length: 36 }, (_, i) => f.read(`thread-${i}`)));
-  const overflow = assert.rejects(
-    f.read("overflow"),
-    (error: unknown) =>
-      error instanceof AppServerRpcError &&
-      error.code === -32073 &&
-      (error.data as { retryable?: boolean; code?: string } | undefined)?.retryable === true &&
-      (error.data as { code?: string }).code === "HISTORY_READ_UNAVAILABLE",
-  );
+  const overflow = assert.rejects(f.read("overflow"), retryableHistoryError);
   await Promise.all([f.started, f.received, overflow]);
   f.release();
   assert.equal((await waiting).filter((reply) => reply.status === "fulfilled").length, 36);
   assert.deepEqual(await f.read("overflow"), { data: [{ id: "overflow" }], nextCursor: null });
 });
+
+test(
+  "closing the history relay settles running and queued reads on a still-open Gateway socket",
+  { timeout: 6000 },
+  async (t) => {
+    const f = await fixture(t, 6);
+    const replies = Promise.all(
+      Array.from({ length: 6 }, (_, i) => assert.rejects(f.read(`thread-${i}`), retryableHistoryError)),
+    );
+    void replies.catch(() => {});
+    await Promise.all([f.started, f.received]);
+    await f.closeRelay();
+    await replies;
+  },
+);

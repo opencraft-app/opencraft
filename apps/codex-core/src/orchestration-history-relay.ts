@@ -13,6 +13,7 @@ import type { NativeEnvironmentLaunch, NativeRequestPolicy } from "./orchestrati
 const ACTIVE_HISTORY_READS = 4;
 const WAITING_HISTORY_READS = 32;
 const HISTORY_QUEUE_WAIT_MS = 5_000;
+const HISTORY_READ_TIMEOUT_MS = 30_000;
 
 const object = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -44,7 +45,7 @@ export function createOrchestrationHistoryRelay(
     maxPayload: CODEX_HISTORY_MAX_BYTES,
     concurrency: ACTIVE_HISTORY_READS,
     queue: 0,
-    timeoutMs: 30_000,
+    timeoutMs: HISTORY_READ_TIMEOUT_MS,
     direct: true,
   });
   const transcript = options.history
@@ -100,14 +101,24 @@ export function createOrchestrationHistoryRelay(
   }
 
   async function serve(m: Record<string, unknown>, life: AbortSignal, deliver: (value: unknown) => Promise<void>) {
-    const signal = AbortSignal.any([life, shutdown.signal]);
+    // Admission and the native/cache read share a deadline. Delivery has its own
+    // existing socket credit timeout once a reply is ready.
+    const deadline = performance.now() + HISTORY_READ_TIMEOUT_MS;
+    const signal = AbortSignal.any([life, shutdown.signal, AbortSignal.timeout(HISTORY_READ_TIMEOUT_MS)]);
+    const interrupted = () => signal.aborted || performance.now() >= deadline;
+    const refuse = async () => {
+      if (!life.aborted) await deliver(failure(m.id));
+    };
     const admission = admit(m, signal);
     if (!(typeof admission === "boolean" ? admission : await admission)) {
-      if (!signal.aborted) await deliver(failure(m.id));
+      await refuse();
       return;
     }
     try {
-      if (signal.aborted) return;
+      if (interrupted()) {
+        await refuse();
+        return;
+      }
       const params = object(m.params),
         refs = publication.references(params);
       const unavailable = { id: m.id, error: { code: -32004, message: "Conversation not found or unavailable" } };
@@ -122,13 +133,20 @@ export function createOrchestrationHistoryRelay(
         prepared = (await options.environment?.apply(m.method, prepared)) ?? prepared;
         prepared = (await options.requestPolicy?.(m.method, prepared)) ?? prepared;
       } catch {
+        if (interrupted()) {
+          await refuse();
+          return;
+        }
         await deliver({
           id: m.id,
           error: { code: -32084, message: "Execution environment unavailable", data: { notSubmitted: true } },
         });
         return;
       }
-      signal.throwIfAborted();
+      if (interrupted()) {
+        await refuse();
+        return;
+      }
       let reply: Record<string, unknown>;
       try {
         // A header-only request can continue a page from the cache or native.
@@ -151,6 +169,10 @@ export function createOrchestrationHistoryRelay(
             data: e.data,
           },
         };
+      }
+      if (interrupted()) {
+        await refuse();
+        return;
       }
       if (
         refs.some((id) => !publication.allowed(id)) ||
@@ -185,7 +207,7 @@ export function createOrchestrationHistoryRelay(
         forwardedLifetimes.set(socket, life);
       }
       await serve(m, life, async (value) => {
-        if (shutdown.signal.aborted || socket.readyState !== WebSocket.OPEN) return;
+        if (socket.readyState !== WebSocket.OPEN) return;
         let wire = JSON.stringify(value);
         if (Buffer.byteLength(wire) > CODEX_HISTORY_MAX_BYTES) wire = JSON.stringify(failure(m.id, true));
         await new Promise<void>((resolve, reject) =>
