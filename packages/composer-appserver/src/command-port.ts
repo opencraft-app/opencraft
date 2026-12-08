@@ -2,7 +2,7 @@ import { isWorkspacePlacement, type WorkspacePlacement } from '@opencraft/chat-c
 import { assertComposerPlacement } from '@opencraft/composer-core';
 import { parseInputDeliveryReceipt } from "@opencraft/appserver-protocol";
 import { AppServerClientError, AppServerRpcError, type AppServerClient, type AppServerClientRequestOptions } from "@opencraft/appserver-client";
-import { ContinuationCommandError, SubmissionNotDispatchedError, SubmissionOutcomeUnknownError } from "@opencraft/chat-runtime";
+import { ContinuationCommandError, SubmissionNotDispatchedError, SubmissionOutcomeUnknownError, SubmissionRejectedError } from "@opencraft/chat-runtime";
 import type {
   AppServerMethod,
   AppServerMethodResult,
@@ -443,13 +443,15 @@ export function createAppServerConversationCommandPort(
       let creationAccepted = false;
       try { return await execute(intent, options, () => { admitted = true; }, () => { creationAccepted = true; }); }
       catch (cause) {
+        const rpcData = cause instanceof AppServerRpcError
+          ? cause.data as { code?: unknown; hermesCode?: unknown; submissionOutcome?: unknown; retryable?: unknown } | null
+          : null;
         if ((intent.target.type === "existing-thread" || intent.target.type === "enqueue-follow-up")
-          && cause instanceof AppServerRpcError) {
-          const data = cause.data as { code?: unknown; submissionOutcome?: unknown; retryable?: unknown } | null;
+          && rpcData !== null) {
           // A structured rejection proves the original input never reached the
           // engine. Only the existing outbox may transfer it to the Host queue.
-          if (data?.submissionOutcome === "rejected" && data.retryable === true
-            && ["SESSION_TOOLS_UNAVAILABLE", "SESSION_TOOLS_RECOVERING", "QUEUE_NOT_READY"].includes(String(data.code)))
+          if (rpcData.submissionOutcome === "rejected" && rpcData.retryable === true
+            && ["SESSION_TOOLS_UNAVAILABLE", "SESSION_TOOLS_RECOVERING", "QUEUE_NOT_READY"].includes(String(rpcData.code)))
             throw new SubmissionNotDispatchedError(1_000, { cause });
         }
         if (cause instanceof AppServerClientError && cause.code === "NOT_DISPATCHED") {
@@ -461,14 +463,18 @@ export function createAppServerConversationCommandPort(
           if (admitted) throw new SubmissionOutcomeUnknownError({ cause });
           if (options) throw new SubmissionNotDispatchedError(undefined, { cause });
         }
-        const hermesCode = cause instanceof AppServerRpcError
-          ? (cause.data as { hermesCode?: unknown } | undefined)?.hermesCode : undefined;
         if ((cause instanceof AppServerClientError && ["TIMEOUT", "TRANSPORT_ERROR", "ABORTED"].includes(cause.code))
-          || ["timeout", "disconnected", "disposed"].includes(String(hermesCode))
-          || (cause instanceof AppServerRpcError && typeof cause.data === "object" && cause.data !== null
-            && "submissionOutcome" in cause.data && cause.data.submissionOutcome === "unknown")) {
+          || ["timeout", "disconnected", "disposed"].includes(String(rpcData?.hermesCode))
+          || rpcData?.submissionOutcome === "unknown") {
           throw new SubmissionOutcomeUnknownError({ cause });
         }
+        // A definite pre-start rejection of a direct send proves the message
+        // never reached the engine. Keep the technical reason for diagnosis
+        // while letting presentation offer a safe resend; queued targets keep
+        // their own outbox/queue recovery path above.
+        if (intent.target.type === "existing-thread" && cause instanceof AppServerRpcError
+          && rpcData?.submissionOutcome === "rejected")
+          throw new SubmissionRejectedError(cause.message, { cause });
         throw cause;
       }
     },

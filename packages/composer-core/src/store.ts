@@ -47,6 +47,8 @@ export type ComposerAction =
       readonly type: "set-lifecycle";
       readonly phase: ComposerDraft["lifecycle"]["phase"];
       readonly error?: string | null;
+      /** Presentation chooses a "not sent" headline for a definite pre-start rejection. */
+      readonly failure?: ComposerDraft["lifecycle"]["failure"];
     }
   | { readonly type: "switch-target"; readonly target: ComposerTarget; readonly preserveDraft?: boolean }
   | { readonly type: "clear" }
@@ -92,7 +94,9 @@ export interface ComposerSubmissionAcceptance {
 export type ComposerSubmissionSettlement =
   | ComposerSubmissionAcceptance
   | { readonly status: "rejected" }
-  | { readonly status: "failed"; readonly error: string };
+  | { readonly status: "failed"; readonly error: string }
+  /** The server rejected the message before it started; nothing was delivered. */
+  | { readonly status: "not-sent"; readonly reason: string };
 
 export interface ComposerViewHandle {
   focus(): void;
@@ -194,7 +198,7 @@ function createDraft(
     context: [],
     selections: {},
     options: { autoContext: true },
-    lifecycle: { phase: "editing", error: null },
+    lifecycle: { phase: "editing", error: null, failure: null },
     createdAt: now,
     updatedAt: now,
   };
@@ -244,7 +248,7 @@ function reduce(
         document: action.document,
         attachments: action.attachments,
         context: action.context,
-        lifecycle: { phase: "editing", error: null },
+        lifecycle: { phase: "editing", error: null, failure: null },
       });
     case "add-attachment": {
       const attachments = [
@@ -294,7 +298,11 @@ function reduce(
       });
     case "set-lifecycle":
       return updateDraft(draft, services, {
-        lifecycle: { phase: action.phase, error: action.error ?? null },
+        lifecycle: {
+          phase: action.phase,
+          error: action.error ?? null,
+          failure: action.failure ?? null,
+        },
       });
     case "clear":
       return {
@@ -654,14 +662,16 @@ export function createComposerController(
           ...(result.documentAccepted && sameSubmissionContent(owner.document,intent.document) ? { document:createEmptyComposerDocument(), context:owner.context.filter(reference=>!intent.context.some(sent=>sameSubmissionContent(sent,reference))) } : {}),
           attachments: owner.attachments.filter(attachment => !acceptedIds!.has(attachment.id)
             || !intent.attachments.some(sent => sent.id === attachment.id && sameSubmissionContent(sent, attachment))),
-          lifecycle: { phase: "editing", error: null },
+          lifecycle: { phase: "editing", error: null, failure: null },
         })
         : result.status === "accepted" && sameContent
         ? reduce(owner, { type: "clear" }, services)
         : reduce(owner, {
           type: "set-lifecycle",
-          phase: result.status === "failed" ? "failed" : "editing",
-          error: result.status === "failed" ? result.error : null,
+          phase: result.status === "failed" || result.status === "not-sent" ? "failed" : "editing",
+          error: result.status === "failed" ? result.error
+            : result.status === "not-sent" ? result.reason : null,
+          failure: result.status === "not-sent" ? "not-sent" : null,
         }, services);
       if (active) {
         if (result.status === "accepted" && (sameContent || partial)) {

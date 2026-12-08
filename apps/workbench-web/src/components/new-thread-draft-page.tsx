@@ -6,7 +6,7 @@ import { useIntl } from "@opencraft/i18n/react";
 import { ThreadComposerPresentation } from "./thread-composer-presentation";
 import { ComposerEngineProvider, SwitchableOpenCraftComposer, type OpenCraftComposerHandle, type ComposerEffectiveSelections, type ComposerSelectionCatalog, type ComposerShortcutCommand } from "@opencraft/composer-editor";
 import { useComposerEngine } from "../runtime/use-composer-engine";
-import type { ComposerAttachment, ComposerCatalog, ComposerController, ComposerFollowUpAction, SubmitIntent } from "@opencraft/composer-core";
+import type { ComposerAttachment, ComposerCatalog, ComposerController, ComposerFollowUpAction, ComposerSubmissionSettlement, SubmitIntent } from "@opencraft/composer-core";
 import { draftSubmissionOwnsNavigation, type MachineResourceLifecycle, type NewThreadDraftSnapshot, type ThreadGoalResource } from "@opencraft/workbench-runtime";
 import { type ReactNode, lazy, Suspense, useEffect, useRef } from "react";
 import { type DraftWorkspaceOption } from "../runtime/draft-workspace-model";
@@ -71,7 +71,7 @@ export interface NewThreadDraftPageProps {
   readonly onSubmit: (
     intent: SubmitIntent,
     context: { readonly followUpAction: ComposerFollowUpAction | null },
-  ) => boolean | void | Promise<boolean | void>;
+  ) => boolean | void | ComposerSubmissionSettlement | Promise<boolean | void | ComposerSubmissionSettlement>;
 }
 
 export function NewThreadDraftPage({

@@ -23,6 +23,7 @@
   "tests/browser/remote-browser-runtime-target.test.mjs",
   "tests/browser/sidechat-concurrency.test.ts",
   "tests/chat/composer-submission-custody.test.ts",
+  "tests/chat/composer-undelivered-presentation.test.tsx",
   "tests/chat/conversation-failure-diagnostics.test.mjs",
   "tests/chat/conversation-ownership.test.ts",
   "tests/chat/conversation-preview.test.ts",

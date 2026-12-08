@@ -95,6 +95,7 @@ import {
   type ComposerAttachment,
   type ComposerFollowUpAction,
   type ComposerMentionInline,
+  type ComposerSubmissionSettlement,
   type SubmitIntent,
 } from "@opencraft/composer-core";
 import {
@@ -1176,7 +1177,7 @@ export function App({
     (
       intent: SubmitIntent,
       context: { readonly followUpAction: ComposerFollowUpAction | null },
-    ): boolean | Promise<boolean> => {
+    ): boolean | Promise<boolean | ComposerSubmissionSettlement> => {
       if (intent.handoff) return hostCatalog.submit(intent).then(() => true, () => {
         notices.error({ key: `agent-handoff:${intent.commandId}`, message: intl.formatMessage({ id: "chat.agentHandoff.failed", defaultMessage: "Could not continue with this Agent. Your draft is preserved. Try again." }) });
         throw new Error(intl.formatMessage({ id: "chat.agentHandoff.failed", defaultMessage: "Could not continue with this Agent. Your draft is preserved. Try again." }));
@@ -1341,7 +1342,7 @@ export function App({
           document: { version: 1, blocks: [{ type: "paragraph", children: [{ type: "text", text }] }] },
           attachments: [], context: [], selections: draft.selections, options: { autoContext: false }, createdAt: Date.now() };
         const accepted = await appSendMessageRef.current(intent, { followUpAction: activeThreadLease.getSnapshot().activeTurn ? "steer" : null });
-        if (!accepted) throw new Error("App message was not admitted");
+        if (accepted !== true) throw new Error("App message was not admitted");
       },
     });
     return owner;

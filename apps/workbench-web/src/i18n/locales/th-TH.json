@@ -1183,6 +1183,7 @@
   "composer.permissions.refreshError": "Could not refresh permission profiles. Try again when connected. Current permissions remain unchanged.",
   "composer.permissions.unconfirmed": "ยังไม่ยืนยันสิทธิ์",
   "composer.resetEffort": "รีเซ็ตการใช้เหตุผลเป็นค่าเริ่มต้นของโมเดล",
+  "composer.send.notSent": "ยังไม่ได้ส่ง ส่งซ้ำได้",
   "composer.skills.empty": "ไม่พบทักษะ",
   "composer.skills.loading": "กำลังโหลดทักษะ…",
   "composer.skills.retry": "ลองใหม่",

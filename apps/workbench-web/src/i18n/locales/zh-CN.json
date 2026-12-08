@@ -1198,6 +1198,7 @@
   "composer.permissions.unavailable": "此执行端不可用权限配置。当前权限保持不变。",
   "composer.permissions.unconfirmed": "权限未确认",
   "composer.resetEffort": "恢复模型默认思考深度",
+  "composer.send.notSent": "消息未发送，可以重新发送。",
   "composer.skills.empty": "未找到技能",
   "composer.skills.loading": "正在加载技能…",
   "composer.skills.retry": "重试",

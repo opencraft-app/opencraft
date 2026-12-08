@@ -47,6 +47,7 @@ import {
   type ComposerCatalog,
   type ComposerController,
   type ComposerFollowUpAction,
+  type ComposerSubmissionSettlement,
   type SubmitIntent,
 } from "@opencraft/composer-core";
 import {
@@ -723,7 +724,7 @@ export interface NativeValdiChatSyncProps {
   readonly onSubmit: (
     intent: SubmitIntent,
     context: { readonly followUpAction: ComposerFollowUpAction | null },
-  ) => boolean | Promise<boolean>;
+  ) => boolean | ComposerSubmissionSettlement | Promise<boolean | ComposerSubmissionSettlement>;
   readonly onCancelStream?: () => void;
   readonly onWithdrawQueuedSubmission?: (id: string) => void;
   readonly onRetryLocalQueuedSubmission?: (id: string) => void;
@@ -1932,12 +1933,10 @@ export function NativeValdiChatSync(props: NativeValdiChatSyncProps): ReactEleme
     try {
       const followUpAction = props.isStreaming && !intent.handoff ? admittedFollowUp : null;
       const accepted = await props.onSubmit(intent, { followUpAction });
-      controller.settleSubmission(
-        submittedDraftId,
-        intent,
-        { status: accepted === false ? "rejected" : "accepted" },
-      );
-      if (accepted !== false) {
+      const settlement = typeof accepted === "object"
+        ? accepted : { status: accepted === false ? "rejected" : "accepted" } as const;
+      controller.settleSubmission(submittedDraftId, intent, settlement);
+      if (settlement.status === "accepted") {
         setScrollSeq((v) => v + 1);
       }
     } catch {

@@ -1181,6 +1181,7 @@
   "composer.permissions.refreshError": "Could not refresh permission profiles. Try again when connected. Current permissions remain unchanged.",
   "composer.permissions.unconfirmed": "Permission not confirmed",
   "composer.resetEffort": "Reset reasoning to model default",
+  "composer.send.notSent": "Message not sent. You can resend it.",
   "composer.skills.empty": "No skills found",
   "composer.skills.loading": "Loading skills…",
   "composer.skills.retry": "Retry",
