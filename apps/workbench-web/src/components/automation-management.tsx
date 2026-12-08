@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { nextAutomationCronRun } from "@opencraft/appserver-protocol";
 import { createClientId } from "@opencraft/composer-core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { AddIcon, CalendarClockIcon, ChevronRightIcon, LockIcon, RefreshIcon, ShareIcon } from "@opencraft/design-system-web/action-icons";
+import { AddIcon, ChevronLeftIcon, ChevronRightIcon, LockIcon, RefreshIcon, ShareIcon } from "@opencraft/design-system-web/action-icons";
 import { Button } from "@opencraft/design-system-web/button";
 import { NavigationItem, NavigationList } from "@opencraft/design-system-web/navigation";
 import {
@@ -54,6 +54,15 @@ function taskTitle(task: ManagedAutomation, scriptLabel: string) {
   return task.name?.trim() || (task.target.kind === "script" ? scriptLabel : task.target.prompt.trim().split(/\r?\n/u, 1)[0]!);
 }
 
+function taskDefinition(task: ManagedAutomation) {
+  if (task.target.kind === "script") return task.target.argv.join("\n");
+  const prompt = task.target.prompt;
+  if (task.name?.trim()) return prompt;
+  // The detail title already carries the first non-empty line.
+  const rest = prompt.trimStart().replace(/^[^\n]*(?:\n|$)/u, "");
+  return rest.trim() ? rest : undefined;
+}
+
 type ManagementAction = "pause" | "resume" | "run" | "access.take-over" | "delete" | "reconcile" | "review";
 const confirmHelp = {
   delete: "deleteHelp",
@@ -76,20 +85,19 @@ export function AutomationManagement({ port, conversations, current, onClose, re
   const notices = useAsyncNotices(),
     cache = useQueryClient();
   const prefix = automationQueryKey(port);
-  const [mode, setMode] = useState<"list" | "create" | "detail" | "edit" | "share">("list");
+  const [mode, setMode] = useState<"list" | "create" | "detail" | "edit">("list");
+  const [sharing, setSharing] = useState(false);
+  const shareRegionId = useId();
   const [mine, setMine] = useState(false);
   const [selected, select] = useState<string>();
   const [confirmation, confirm] = useState<{ action: Confirmation; task: ManagedAutomation }>();
-  const backControl = useRef<HTMLButtonElement>(null);
-  const shareControl = useRef<HTMLButtonElement>(null);
+  const detailFocus = useRef<HTMLSpanElement>(null);
   const lastMode = useRef(mode);
   useLayoutEffect(() => {
     if (lastMode.current === mode) return;
-    const comingFromShare = lastMode.current === "share";
     lastMode.current = mode;
     if (mode === "list" && onClose) listFocus.current?.focus();
-    else if (mode === "detail" && comingFromShare && shareControl.current) shareControl.current.focus();
-    else if (mode !== "list") backControl.current?.focus();
+    else if (mode !== "list") detailFocus.current?.focus();
   }, [mode, onClose]);
   const listFocus = useRef<HTMLElement | null>(null);
   const keys = useRef(new Map<string, string>());
@@ -120,9 +128,9 @@ export function AutomationManagement({ port, conversations, current, onClose, re
   });
   const access = useQuery({
     queryKey: [...prefix, "access", selected],
-    enabled: mode === "share" && details.data?.effectiveRole === "owner" && !details.isError,
+    enabled: sharing && mode === "detail" && details.data?.effectiveRole === "owner" && !details.isError,
     queryFn: () => port.command({ command: "access.read", arguments: { id: selected! } }) as unknown as Promise<AutomationAccessResult>,
-    refetchInterval: mode === "share" ? 4000 : false,
+    refetchInterval: sharing && mode === "detail" ? 4000 : false,
     retry: false,
   });
   const history = useInfiniteQuery({
@@ -160,7 +168,10 @@ export function AutomationManagement({ port, conversations, current, onClose, re
         cache.removeQueries({ queryKey: [...prefix, "access", id] });
         cache.removeQueries({ queryKey: [...prefix, "runs", id] });
       }
-      if (mode === "share" && (result.effectiveRole === "editor" || result.effectiveRole === "viewer")) detailBack();
+      if (sharing && (result.effectiveRole === "editor" || result.effectiveRole === "viewer")) {
+        setSharing(false);
+        detailFocus.current?.focus({ preventScroll: true });
+      }
       await cache.invalidateQueries({ queryKey: prefix });
     },
   });
@@ -171,6 +182,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
   const detailBack = () => { setMode("detail"); confirm(undefined); };
   const back = () => {
     setMode("list");
+    setSharing(false);
     select(undefined);
     confirm(undefined);
   };
@@ -197,12 +209,13 @@ export function AutomationManagement({ port, conversations, current, onClose, re
         setMode("detail");
       },
     });
-  const title = mode === "detail" && task ? taskTitle(task, text("script")) : text(mode === "create" ? "create" : mode === "edit" ? "edit" : mode === "share" ? "share" : mode === "detail" ? "manage" : "title");
+  const title = mode === "detail" && task ? taskTitle(task, text("script")) : text(mode === "create" ? "create" : mode === "edit" ? "edit" : mode === "detail" ? "manage" : "title");
   const status = (item: ManagedAutomation) => {
     if (item.reviewRunKey || item.reviewRequired) return text("reviewNeeded");
-    if (item.schedule.kind === "imported" && item.legacy?.status === "completed") return text("completed");
     if (item.blockedReason) return text(item.blockedReason === "executor_unavailable" ? "executorUnavailable" : "targetUnavailable");
-    return text(item.enabled ? "upcoming" : "paused");
+    if (!item.enabled && item.legacy?.status !== "completed" &&
+      !(item.schedule.kind === "once" && item.schedule.at <= Date.now())) return text("paused");
+    return undefined;
   };
   const schedule = task?.schedule;
   const noFuture = schedule?.kind === "imported"
@@ -242,20 +255,23 @@ export function AutomationManagement({ port, conversations, current, onClose, re
   const nextAt = (item: ManagedAutomation) => item.nextRunAt !== undefined ? item.nextRunAt :
     (item.schedule.kind === "once" ? item.schedule.at : item.schedule.kind === "imported" ? item.schedule.nextRunAt :
       item.enabled ? nextAutomationCronRun(item.schedule.expression, item.schedule.timezone, Date.now()) : null);
-  const rows = (catalog.isError ? [] : catalog.data?.pages.flatMap(page => page.items) ?? []).filter(item =>
+  const items = catalog.isError ? [] : catalog.data?.pages.flatMap(page => page.items) ?? [];
+  const rows = items.filter(item =>
     !mine || Boolean(directory.data && item.access?.members.some(member => member.actorId === directory.data?.actorId && member.role === "owner")),
   );
+  const isEmpty = catalog.isSuccess && items.length === 0 && !catalog.hasNextPage;
+  const createAction = <SettingsButton variant="primary" disabled={!port.targetServers && !current && conversations.length === 0}
+    aria-label={text("create")}
+    onClick={event => { listFocus.current = event.currentTarget; setMode("create"); }}>
+    <AddIcon size={16} aria-hidden="true" /> {text("new")}
+  </SettingsButton>;
   const list = (
-    <section className="automation-management" aria-label={text("title")}>
+    <section className="automation-management automation-management__collection" aria-label={text("title")}>
       <header className="automation-management__header">
         {!onClose ? <h2>{text("title")}</h2> : null}
-        <SettingsButton variant="primary" disabled={!port.targetServers && !current && conversations.length === 0}
-          aria-label={text("create")}
-          onClick={event => { listFocus.current = event.currentTarget; setMode("create"); }}>
-          <AddIcon size={16} aria-hidden="true" /> {text("new")}
-        </SettingsButton>
+        {!isEmpty ? createAction : null}
       </header>
-      {directory.data ? <SegmentedControl className="automation-management__filters" appearance="underline"
+      {directory.data && !isEmpty ? <SegmentedControl className="automation-management__filters" appearance="underline"
         label={text("title")} value={mine ? "mine" : "all"} onValueChange={value => setMine(value === "mine")}
         options={[{ value: "all", label: text("all") }, { value: "mine", label: text("mine") }]} /> : null}
       {catalog.isError ? <SettingsNotice>{text("loadError")}
@@ -264,8 +280,11 @@ export function AutomationManagement({ port, conversations, current, onClose, re
         </SettingsIconButton>
       </SettingsNotice> : null}
       {catalog.isPending ? <p role="status" className="automation-management__empty">{text("loading")}</p> : null}
-      {catalog.isSuccess && rows.length === 0 && !catalog.hasNextPage ? (
-        <p role="status" className="automation-management__empty">{text(mine ? "mineEmpty" : "empty")}</p>
+      {isEmpty ? <div className="automation-management__blank">
+        <p role="status" className="automation-management__empty">{text("empty")}</p>
+        {createAction}
+      </div> : catalog.isSuccess && rows.length === 0 && !catalog.hasNextPage ? (
+        <p role="status" className="automation-management__empty">{text("mineEmpty")}</p>
       ) : null}
       {rows.length > 0 ? <NavigationList label={text("title")}>
         <ul className="automation-management__list" role="list" aria-busy={catalog.isFetching}>
@@ -275,25 +294,27 @@ export function AutomationManagement({ port, conversations, current, onClose, re
             const isPrivate = general?.mode === "added-members" && members?.length === 1 && members[0]?.role === "owner";
             const ownerId = members?.find(member => member.actorId === item.creatorActorId && member.role === "owner")?.actorId
               ?? members?.find(member => member.role === "owner")?.actorId ?? (members ? undefined : item.creatorActorId);
-            const name = person(ownerId)?.displayName;
-            const abnormal = item.reviewRunKey || item.reviewRequired || item.blockedReason || (!item.enabled && item.legacy?.status !== "completed" &&
-              !(item.schedule.kind === "once" && item.schedule.at < Date.now()));
+            const ownerPerson = person(ownerId);
+            const name = ownerPerson?.displayName;
+            const nameOfTask = taskTitle(item, text("script"));
+            const abnormal = status(item);
             const next = nextAt(item);
             return <li key={item.id}>
               <NavigationItem onClick={event => { listFocus.current = event.currentTarget; select(item.id); setMode("detail"); }}>
                 <span className="automation-management__row" data-navigation-label="">
                   <span className="automation-management__identity">
-                    <span className="automation-management__name">{taskTitle(item, text("script"))}</span>
+                    <span className="automation-management__name" title={nameOfTask}>{nameOfTask}</span>
                     {isPrivate ? <span className="automation-management__private" role="img" aria-label={text("private")} title={text("private")}><LockIcon size={14} aria-hidden="true" /></span> : null}
-                    {abnormal ? <span className="automation-management__state">{status(item)}</span> : null}
+                    {abnormal ? <span className="automation-management__state">{abnormal}</span> : null}
                   </span>
-                  <span className="automation-management__timing">
-                    <span>{cadence(item)}</span>
-                    {item.enabled && next !== null && next > Date.now() ? <time dateTime={new Date(next).toISOString()}>{formattedDate(next)}</time> : null}
+                  <span className="automation-management__cadence">{cadence(item)}</span>
+                  <span className="automation-management__next">
+                    {item.enabled && next !== null && next > Date.now() ? <time dateTime={new Date(next).toISOString()}>{formattedDate(next)}</time> :
+                      <span className="automation-management__no-date" role="img" aria-label={text("noNextRun")}>—</span>}
                   </span>
                 </span>
                 <span className="automation-management__trailing" data-navigation-trailing="">
-                  <AutomationAvatar name={name} label={name ? intl.formatMessage(messages.ownedBy, { name }) : text("unknownOwner")} />
+                  <AutomationAvatar person={ownerPerson} label={name ? intl.formatMessage(messages.ownedBy, { name }) : text("unknownOwner")} />
                   <ChevronRightIcon size={14} aria-hidden="true" />
                 </span>
               </NavigationItem>
@@ -305,23 +326,33 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     </section>
   );
 
+  const definition = task && taskDefinition(task);
+  const detailStatus = task && status(task);
+  const next = task && nextAt(task);
   const detail = task ? (
     <div className="automation-management automation-management__detail">
       <div className="automation-management__overview">
-        <div className="automation-management__facts">
-          <CalendarClockIcon size={18} aria-hidden="true" />
-          <span>{cadence(task)}{task.schedule.kind === "cron" ? ` · ${task.schedule.expression} · ${task.schedule.timezone}` :
-            nextAt(task) !== null ? ` · ${formattedDate(nextAt(task)!, task.schedule.kind === "imported" ? task.schedule.timeZone : undefined)}` : ""}</span>
+        <p className="automation-management__facts">
+          <span>{cadence(task)}{task.schedule.kind === "cron" ? ` · ${task.schedule.expression} · ${task.schedule.timezone}` : ""}</span>
+          {next != null && task.schedule.kind !== "cron" ?
+            <time dateTime={new Date(next).toISOString()}>{formattedDate(next, task.schedule.kind === "imported" ? task.schedule.timeZone : undefined)}</time> : null}
           {task.schedule.kind === "imported" ? <span>{task.schedule.timeZone}</span> : null}
-        </div>
-        {task.executorActorId !== undefined ? <p>{intl.formatMessage(messages.runsAs, {
-          name: person(task.executorActorId)?.displayName || text("unavailableMember"),
-        })}</p> : null}
-        <p className={!task.enabled || task.reviewRunKey || task.reviewRequired || task.blockedReason ? "automation-management__state" : undefined} role="status">{status(task)}</p>
+          {task.executorActorId !== undefined ? <span>{intl.formatMessage(messages.runsAs, {
+            name: person(task.executorActorId)?.displayName || text("unavailableMember"),
+          })}</span> : null}
+        </p>
+        {detailStatus ? <p className="automation-management__state" role="status">{detailStatus}</p> : null}
       </div>
-      <p className="automation-management__prompt" aria-label={text(task.target.kind === "script" ? "script" : "prompt")}>
-        {task.target.kind === "script" ? task.target.argv.join("\n") : task.target.prompt}
-      </p>
+      {port.access && owner ? <div id={shareRegionId} className="automation-management__share" hidden={!sharing}>
+        {access.data?.effectiveRole === "owner" && !access.isError ? <AutomationSharing key={selected}
+          access={access.data} people={directory.data} privateTarget={task.privateTarget} pending={mutation.isPending}
+          change={(command, done) => mutation.mutate(() => command, { onSuccess: () => done?.() })}
+          peopleError={directory.isError} retryPeople={() => void directory.refetch()} /> :
+          sharing ? <p role="status">{text(access.isError ? "loadError" : "loading")}</p> : null}
+      </div> : null}
+      {definition ? <p className="automation-management__prompt" aria-label={text(task.target.kind === "script" ? "script" : "prompt")}>
+        {definition}
+      </p> : null}
       {confirmation && editor && (confirmation.action !== "delete" || owner) ? (
         <SettingsNotice>
           {text(confirmHelp[confirmation.action])}
@@ -339,7 +370,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
         </SettingsNotice>
       ) : editor ? (
         <div className="automation-management__actions">
-          {canEdit ? <SettingsButton disabled={needsExecutor} onClick={() => setMode("edit")}>
+          {canEdit ? <SettingsButton disabled={needsExecutor} onClick={() => { setSharing(false); setMode("edit"); }}>
             {text("edit")}
           </SettingsButton> : null}
           <SettingsButton
@@ -376,50 +407,42 @@ export function AutomationManagement({ port, conversations, current, onClose, re
       {editor && !task.enabled && noFuture ? (
         <SettingsNotice>{text("noFuture")}</SettingsNotice>
       ) : null}
-      <h3 className="automation-management__section-title">{text("runs")}</h3>
-      {history.isError ? <SettingsNotice>{text("loadError")}</SettingsNotice> : null}
-      {history.isSuccess && !history.data.pages.some((page) => page.items.length) ? <p>{text("noRuns")}</p> : null}
-      <ul className="automation-management__runs" aria-busy={history.isPending}>
-        {!history.isError ? history.data?.pages
-          .flatMap((page) => page.items)
-          .map((run) => (
-            <li key={run.key}>
-              {intl.formatDate(run.at, { dateStyle: "medium", timeStyle: "short" })} ·{" "}
-              {text(run.state === "unknown" && run.reviewedAt !== undefined ? "reviewed" : runStateLabels[run.state])}
-            </li>
-          )) : null}
-      </ul>
-      {history.hasNextPage ? (
-        <SettingsButton disabled={history.isFetching} onClick={() => void history.fetchNextPage()}>
-          {text("more")}
-        </SettingsButton>
-      ) : null}
+      <section className="automation-management__history">
+        <h3>{text("runs")}</h3>
+        {history.isError ? <SettingsNotice>{text("loadError")}</SettingsNotice> : null}
+        {history.isSuccess && !history.data.pages.some((page) => page.items.length) ? <p>{text("noRuns")}</p> : null}
+        <ul className="automation-management__runs" aria-busy={history.isPending}>
+          {!history.isError ? history.data?.pages
+            .flatMap((page) => page.items)
+            .map((run) => (
+              <li key={run.key}>
+                {intl.formatDate(run.at, { dateStyle: "medium", timeStyle: "short" })} ·{" "}
+                {text(run.state === "unknown" && run.reviewedAt !== undefined ? "reviewed" : runStateLabels[run.state])}
+              </li>
+            )) : null}
+        </ul>
+        {history.hasNextPage ? (
+          <SettingsButton disabled={history.isFetching} onClick={() => void history.fetchNextPage()}>
+            {text("more")}
+          </SettingsButton>
+        ) : null}
+      </section>
     </div>
   ) : details.isError ? (
     <SettingsNotice>{text("loadError")}</SettingsNotice>
   ) : <p role="status">{text("loading")}</p>;
 
-  const shareAction = mode === "detail" && task && port.access && owner ? <Button ref={shareControl}
-    size="sm" variant="secondary" disabled={mutation.isPending} onClick={() => setMode("share")}>
+  const shareAction = mode === "detail" && task && port.access && owner ? <Button
+    size="sm" variant="secondary" disabled={mutation.isPending} aria-expanded={sharing} aria-controls={shareRegionId}
+    onClick={() => setSharing(open => !open)}>
     <ShareIcon size={16} aria-hidden="true" /> {text("share")}
   </Button> : null;
   const content = (
     <>
-      {mode !== "list" && (
-        <Button ref={backControl} size="sm" variant="ghost" disabled={mutation.isPending} onClick={mode === "share" || mode === "edit" ? detailBack : back}>
-          {text(mode === "share" || mode === "edit" ? "backDetail" : "back")}
-        </Button>
-      )}
       {mode === "list" ? (
         list
       ) : mode === "detail" ? (
         detail
-      ) : mode === "share" ? (
-        task && owner && access.data?.effectiveRole === "owner" && !access.isError ? <AutomationSharing key={selected}
-          access={access.data} people={directory.data} privateTarget={task?.privateTarget} pending={mutation.isPending}
-          change={(command, done) => mutation.mutate(() => command, { onSuccess: () => done?.() })}
-          peopleError={directory.isError} retryPeople={() => void directory.refetch()} /> :
-          <p role="status">{text(access.isError || details.isError || !owner ? "loadError" : "loading")}</p>
       ) : mode === "edit" && (!task || !canEdit) ? (
         <SettingsNotice>{text("loadError")}</SettingsNotice>
       ) : (
@@ -435,6 +458,15 @@ export function AutomationManagement({ port, conversations, current, onClose, re
       )}
     </>
   );
+  const panelTitle = mode === "list" ? title : <span ref={detailFocus} tabIndex={-1}>{title}</span>;
+  const actions = <>
+    {onClose && mode !== "list" ? <SettingsIconButton label={text(mode === "edit" ? "backDetail" : "back")}
+      disabled={mutation.isPending} onClick={mode === "edit" ? detailBack : back}>
+      <ChevronLeftIcon size={18} />
+    </SettingsIconButton> : null}
+    {shareAction}
+  </>;
+  const closeLabel = intl.formatMessage({ id: "common.close", defaultMessage: "Close" });
   const dismiss = () => {
     if (!mutation.isPending) onClose?.();
   };
@@ -442,13 +474,14 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     return (
       <ModalSurface
         label={title}
+        closeLabel={closeLabel}
         size="wide"
         appearance="utility"
         onDismiss={dismiss}
         showCloseButton={!mutation.isPending}
         returnFocus={returnFocus}
       >
-        <SettingsPanel title={title} actions={shareAction}>{content}</SettingsPanel>
+        <SettingsPanel title={panelTitle} actions={actions}>{content}</SettingsPanel>
       </ModalSurface>
     );
   return mode === "list" ? (
@@ -458,15 +491,16 @@ export function AutomationManagement({ port, conversations, current, onClose, re
       {list}
       <ModalSurface
         label={title}
+        closeLabel={closeLabel}
         size="wide"
         appearance="utility"
         onDismiss={() => {
-          if (!mutation.isPending) { if (mode === "share" || mode === "edit") detailBack(); else back(); }
+          if (!mutation.isPending) { if (mode === "edit") detailBack(); else back(); }
         }}
         showCloseButton={!mutation.isPending}
         returnFocus={() => listFocus.current}
       >
-        <SettingsPanel title={title} actions={shareAction}>{content}</SettingsPanel>
+        <SettingsPanel title={panelTitle} actions={actions}>{content}</SettingsPanel>
       </ModalSurface>
     </>
   );

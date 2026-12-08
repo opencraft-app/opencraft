@@ -1,4 +1,4 @@
-import { PersonIcon } from "@opencraft/design-system-web/action-icons";
+import { AvatarImage, useIdentityAvatarUrl } from "@opencraft/extension-react";
 import type { ChannelPerson } from "@opencraft/appserver-protocol/channels";
 import type { AutomationManagementPort } from "../runtime/automation-management";
 
@@ -31,20 +31,19 @@ export async function readAutomationPeople(
   } while (true);
 }
 
-export function AutomationAvatar({ name, label }: { name?: string; label?: string }) {
-  const initial = name
-    ?.trim()
-    .match(/^\p{L}|^\p{N}/u)?.[0]
-    ?.toLocaleUpperCase();
+export function AutomationAvatar({ person, label }: { person?: ChannelPerson; label?: string }) {
+  const photo = useIdentityAvatarUrl(person?.avatar?.kind ?? "", person?.avatar?.name);
+  const initial = person?.displayName.trim().match(/[\p{L}\p{N}]/u)?.[0]?.toLocaleUpperCase();
   return (
     <span
       className="automation-management__avatar"
+      data-unavailable={!person || undefined}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
       title={label}
     >
-      {initial || <PersonIcon size={15} aria-hidden="true" />}
+      <AvatarImage src={photo} fallback={initial} />
     </span>
   );
 }
