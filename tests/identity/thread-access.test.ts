@@ -10,12 +10,12 @@ import { Collaboration } from '../../packages/access-control/src/collaboration';
 import { parsePrincipal } from '../../packages/identity-core/src/index';
 import { LEGACY_THREAD_PARTICIPANTS_CHANGED, LEGACY_THREAD_PARTICIPANTS_LIST, THREAD_PARTICIPANTS_CHANGED, THREAD_PARTICIPANTS_LIST } from '../../plugins/thread-participants/src/contract';
 
-async function fixture(t: any) {
+async function fixture(t: any, spaces?: { allows(actorId: string | undefined, serverId: string, threadId: string): boolean }) {
   const dir = await mkdtemp(join(tmpdir(),'thread-access-'));
   const actors = new ActorStore(join(dir,'actors.sqlite'));
   const human = (subject: string) => actors.resolveHuman(parsePrincipal({provider:'local',subject,displayName:subject,expiresAt:Date.now()+60_000}));
   const alice = human('alice'), bob = human('bob');
-  let store = new ThreadAccessStore(join(dir,'policy.sqlite'),actors);
+  let store = new ThreadAccessStore(join(dir,'policy.sqlite'),actors,{spaces});
   const sessions: ThreadAccessSession[] = [];
   const lane = (context: typeof alice | undefined, server = 'server') => {
     const out: any[] = [];
@@ -64,7 +64,7 @@ test('private metadata is absent from list, search, pinned discovery and loaded 
     const secret=method==='thread/loaded/list'?'secret':method==='thread/search'?{thread:{id:'secret',name:'SECRET'},snippet:'SECRET'}:{id:'secret',name:'SECRET'};
     assert.deepEqual(bob.result(1,{data:[secret],nextCursor:null,totalCount:1}).result,{data:[],nextCursor:null});
   }
-  await bob.request('thread/list');assert.deepEqual(bob.result(1,{data:[{id:'visible',name:'Visible'},{id:'secret',name:'SECRET'}],nextCursor:'opaque'}).result.data,[{id:'visible',name:'Visible',accessMode:'shared'}]);
+  await bob.request('thread/list');assert.deepEqual(bob.result(1,{data:[{id:'visible',name:'Visible'},{id:'secret',name:'SECRET'}],nextCursor:'opaque'}).result.data,[{id:'visible',name:'Visible',accessMode:'shared',engineServerId:'server'}]);
   await bob.request('thread/searchOccurrences',{threadId:'visible'});
   assert.equal(bob.result(1,{data:[{turnId:'turn',snippet:'match'}]}).result.data.length,1);
 });
@@ -200,4 +200,20 @@ test('handoff rechecks the source at receipt delivery and never copies source co
   assert.equal(bob.result(1,{thread:{id:'new-thread',preview:'secret'}}).error.code,-32004);
   assert.equal(JSON.stringify(bob.out).includes('secret'),false);
   assert.equal((await alice.request('thread/start',{handoffSource:{threadId:'source',serverId:'foreign'}},3)).consumed,true);
+});
+
+test('automation definition keeps its shared target without granting thread access', async t => {
+  const f = await fixture(t, { allows: actorId => actorId !== f.bob.actorId });
+  const bob = f.lane(f.bob);
+  f.store.created('server', 'shared-target', f.alice);
+  const args = { action: 'automation', command: 'show', arguments: { id: 'automation' } };
+  const definition = { id: 'automation', effectiveRole: 'viewer', serverId: 'server',
+    target: { kind: 'existing-conversation', threadId: 'shared-target', prompt: 'Prepare a digest' } };
+  assert.equal((await bob.request('thread/read', { threadId: 'shared-target' }, 1)).response.error.code, -32004);
+  assert.equal((await bob.request('opencraft/collaboration', args, 2)).consumed, false);
+  assert.deepEqual(bob.result(2, definition).result, definition);
+
+  assert.equal((await bob.request('opencraft/collaboration', args, 3)).consumed, false);
+  f.store.set('server', 'shared-target', 'private', 1, f.alice);
+  assert.equal(bob.result(3, definition).error.code, -32004);
 });

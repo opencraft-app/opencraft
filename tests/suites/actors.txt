@@ -12,6 +12,7 @@ tests/identity/permission-read-cache.test.ts
 tests/identity/platform-conversation-admin.test.ts
 tests/identity/receipt-reconciliation.test.ts
 tests/identity/server-spaces.test.ts
+tests/identity/thread-access.test.ts
 tests/identity/thread-cli.test.ts
 tests/identity/thread-orchestration-broker.test.ts
 tests/identity/thread-orchestration-ledger.test.ts

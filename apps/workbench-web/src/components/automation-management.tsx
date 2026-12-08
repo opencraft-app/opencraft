@@ -111,7 +111,10 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     queryKey: [...prefix, "show", selected],
     enabled: selected !== undefined && mode !== "list" && mode !== "create",
     queryFn: () =>
-      port.command({ command: "show", arguments: { id: selected! } }) as unknown as Promise<ManagedAutomation>,
+      port.command({ command: "show", arguments: { id: selected! } }).then(result => {
+        if (!result.target || !result.schedule) throw new Error("Incomplete automation definition");
+        return result as unknown as ManagedAutomation;
+      }),
     refetchInterval: mode !== "list" && mode !== "create" ? 4000 : false,
     retry: false,
   });
@@ -162,7 +165,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     },
   });
   const task = details.isError ? undefined : details.data;
-  const owner = task?.effectiveRole === "owner" || !port.access;
+  const owner = task?.effectiveRole === undefined ? !port.access : task.effectiveRole === "owner";
   const editor = owner || task?.effectiveRole === "editor";
   const canEdit = editor && (task?.target.kind === "existing-conversation" || task?.target.kind === "new-conversation");
   const detailBack = () => { setMode("detail"); confirm(undefined); };
