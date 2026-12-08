@@ -1,77 +1,91 @@
 import { createHash } from 'node:crypto';
 import { stat, readFile, mkdir, open, rename } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
+import { dirname } from 'node:path';
 import { Parser } from 'tar';
 import { createReadStream } from 'node:fs';
 import { createGunzip } from 'node:zlib';
 import { Transform } from 'node:stream';
 import { HARD_LIMITS, safePath, isSignatureFile, parseStrictJson, parseReplayState, acceptManifest, verifyPreflight, preflightFor } from './contract.mjs';
 
-// Read entries as streams; never buffer executable/native payloads. This pass
+// Read entries without buffering executable/native payloads. This pass
 // happens before extraction, and rejects aliases, duplicate paths and links.
 export async function scanArchive(archive, limits = HARD_LIMITS) {
   const compressedBytes = (await stat(archive)).size;
   if (compressedBytes > limits.archiveBytes) throw new Error('Full release archive budget exceeded');
   const files = [], captured = new Map(), names = new Set();
-  let bytes = 0, entries = 0;
-  await new Promise((resolve, reject) => {
-    const input = createReadStream(archive);
-    const gunzip = createGunzip(); let streamBytes = 0; let prefix = Buffer.alloc(0);
-    const counter = new Transform({ transform(chunk, encoding, done) {
-      if (prefix.length < 2) prefix = Buffer.concat([prefix, chunk.subarray(0, 2 - prefix.length)]);
-      // tar's Parser still auto-detects gzip after our bounded decompressor.
-      // Permit exactly one gzip envelope, so every tar byte is counted here.
-      if (prefix.length === 2 && prefix[0] === 0x1f && prefix[1] === 0x8b) return done(new Error('Nested gzip full release archive is unsupported'));
-      streamBytes += chunk.length;
-      // Include headers, padding, PAX and trailing data, not only file bodies.
-      done(streamBytes > limits.unpackedBytes + limits.entries * 4096 + 1024 ? new Error('Full release expanded stream budget exceeded') : null, chunk);
-    } });
-    const parser = new Parser({ strict: true, gzip: false, brotli: false, zstd: false, maxMetaEntrySize: 16 * 1024, onReadEntry(entry) {
-      if (failure) { entry.resume(); return; }
-      try { inspect(entry); entry.resume(); } catch (error) { failed(error); }
-    } });
-    let failure = null;
-    const failed = error => {
-      if (failure) return;
-      failure = error;
-      input.unpipe(gunzip); gunzip.unpipe(counter); counter.unpipe(parser);
-      input.destroy(); gunzip.destroy(); counter.destroy();
-      // Let the current stream write unwind before destroying tar internals.
-      queueMicrotask(() => parser.abort(failure));
-      if (input.closed) reject(failure);
-    };
-    parser.on('error', failed); gunzip.on('error', failed); counter.on('error', failed);
-    input.on('close', () => { if (failure) reject(failure); });
-    parser.on('end', () => { if (!failure) resolve(); }); input.on('error', failed);
-    function inspect(entry) {
-      const path = entry.path;
-      if (!path.startsWith('package/')) throw new Error('Unsafe full release archive');
-      const name = path.slice(8).replace(/\/$/, '');
-      if (entry.type === 'Directory' && (entry.mode & 0o7777) !== 0o755) throw new Error('Full release directory mode rejected');
-      if (!name && entry.type !== 'Directory') throw new Error('Unsafe full release archive');
-      if (name) safePath(name);
-      if (names.has(name) || !['File', 'Directory'].includes(entry.type) || ++entries > limits.entries) throw new Error('Unsafe full release archive');
-      names.add(name);
-      if (entry.type === 'Directory') return;
-      bytes += entry.size;
-      if (!Number.isSafeInteger(bytes) || bytes > limits.unpackedBytes || ![0o644, 0o755].includes(entry.mode & 0o7777)) throw new Error('Full release content budget or mode rejected');
-      const capture = isSignatureFile(name) || name === 'package.json' || name === 'web/version.json';
-      const max = name === 'release/full-release.json' ? HARD_LIMITS.manifestBytes : HARD_LIMITS.metadataBytes;
-      if (capture && entry.size > max) throw new Error('Full release metadata budget exceeded');
-      const chunks = []; const hash = createHash('sha256'); let size = 0;
-      entry.on('data', chunk => { if (failure) return; size += chunk.length; hash.update(chunk); if (capture) chunks.push(chunk); });
-      entry.on('error', failed);
-      entry.on('end', () => {
-        if (failure) return;
-        if (size !== entry.size) { failed(new Error('Full release file size mismatch')); return; }
-        files.push([name, hash.digest('hex'), size, (entry.mode & 0o777) === 0o755 ? '0755' : '0644']);
-        if (capture) captured.set(name, Buffer.concat(chunks));
-      });
+  let bytes = 0, entryCount = 0, streamBytes = 0, prefix = Buffer.alloc(0), failure = null, current = null;
+  const input = createReadStream(archive);
+  const gunzip = createGunzip();
+  const counter = new Transform({ transform(chunk, encoding, done) {
+    if (prefix.length < 2) prefix = Buffer.concat([prefix, chunk.subarray(0, 2 - prefix.length)]);
+    // The parser below gets an already gunzipped stream. Reject a second
+    // envelope so compressed padding cannot hide bytes from this budget.
+    if (prefix.length === 2 && prefix[0] === 0x1f && prefix[1] === 0x8b) return done(new Error('Nested gzip full release archive is unsupported'));
+    streamBytes += chunk.length;
+    // Include headers, padding, PAX and trailing data, not only file bodies.
+    done(streamBytes > limits.unpackedBytes + limits.entries * 4096 + 1024 ? new Error('Full release expanded stream budget exceeded') : null, chunk);
+  } });
+  const fail = error => {
+    if (!failure) failure = error;
+    input.unpipe(gunzip); gunzip.unpipe(counter);
+    input.destroy(); gunzip.destroy(); counter.destroy();
+  };
+  input.on('error', fail); gunzip.on('error', fail); counter.on('error', fail);
+  input.pipe(gunzip).pipe(counter);
+  function inspect(entry) {
+    const path = entry.path;
+    if (!path.startsWith('package/')) throw new Error('Unsafe full release archive');
+    const name = path.slice(8).replace(/\/$/, '');
+    if (entry.type === 'Directory' && (entry.mode & 0o7777) !== 0o755) throw new Error('Full release directory mode rejected');
+    if (!name && entry.type !== 'Directory') throw new Error('Unsafe full release archive');
+    if (name) safePath(name);
+    if (names.has(name) || !['File', 'Directory'].includes(entry.type) || entry.ignore || ++entryCount > limits.entries) throw new Error('Unsafe full release archive');
+    names.add(name);
+    if (entry.type === 'Directory') return null;
+    bytes += entry.size;
+    if (!Number.isSafeInteger(bytes) || bytes > limits.unpackedBytes || ![0o644, 0o755].includes(entry.mode & 0o7777)) throw new Error('Full release content budget or mode rejected');
+    const capture = isSignatureFile(name) || name === 'package.json' || name === 'web/version.json';
+    const max = name === 'release/full-release.json' ? HARD_LIMITS.manifestBytes : HARD_LIMITS.metadataBytes;
+    if (capture && entry.size > max) throw new Error('Full release metadata budget exceeded');
+    return { entry, name, capture, hash: createHash('sha256'), size: 0, chunks: [] };
+  }
+  function finishEntry() {
+    if (!current) return;
+    if (current.size !== current.entry.size) throw new Error('Full release file size mismatch');
+    files.push([current.name, current.hash.digest('hex'), current.size, (current.entry.mode & 0o777) === 0o755 ? '0755' : '0644']);
+    if (current.capture) captured.set(current.name, Buffer.concat(current.chunks));
+    current = null;
+  }
+  function handle(event) {
+    if (event.type === 'entry') {
+      finishEntry();
+      current = inspect(event.entry);
+    } else if (event.type === 'body') {
+      if (!current) return;
+      current.size += event.data.length;
+      current.hash.update(event.data);
+      if (current.capture) current.chunks.push(Buffer.from(event.data));
+    } else if (event.type === 'entryEnd') {
+      finishEntry();
     }
-    input.pipe(gunzip).pipe(counter).pipe(parser);
-  });
+  }
+  try {
+    const parser = new Parser({ strict: true, maxMetaEntrySize: 16 * 1024 });
+    for await (const chunk of counter) {
+      parser.push(chunk);
+      for (let event; (event = parser.next()); ) handle(event);
+    }
+    parser.end();
+    for (let event; (event = parser.next()); ) handle(event);
+    finishEntry();
+  } catch (error) {
+    if (!failure) failure = error;
+    input.unpipe(gunzip); gunzip.unpipe(counter);
+    input.destroy(); gunzip.destroy(); counter.destroy();
+  }
+  if (failure) throw failure;
   files.sort((a, b) => Buffer.compare(Buffer.from(a[0]), Buffer.from(b[0])));
-  return { files, captured, compressedBytes, unpackedBytes: bytes, entries };
+  return { files, captured, compressedBytes, unpackedBytes: bytes, entries: entryCount };
 }
 export async function readReplayState(path) {
   if (!path) return {};

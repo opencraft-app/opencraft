@@ -67,8 +67,8 @@ test("workspace install scripts are explicitly version-pinned and enforced", asy
     "esbuild@0.25.12": true,
     "esbuild@0.28.2": true,
     "fsevents@2.3.3": true,
-    "node-pty@1.1.0": true,
   });
+  assert.equal(manifest.allowScripts["node-pty@1.1.0"], false);
   assert.match(await readFile(new URL("../../.npmrc", import.meta.url), "utf8"), /^strict-allow-scripts=true\n$/u);
 });
 
