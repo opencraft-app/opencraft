@@ -71,7 +71,7 @@ async function exerciseAutomationSharing({ chromiumBrowser, origin, owner, viewe
     await generalAccess.selectOption("added-members");
     await manager.getByRole("combobox", { name: "General access role", exact: true }).waitFor({ state: "detached" });
 
-    assert.equal(await manager.getByRole("heading", { name, exact: true }).count(), 1, "Sharing keeps the detail heading");
+    await manager.locator(".settings-panel").getByRole("heading", { name, exact: true }).waitFor();
     const share = manager.getByRole("button", { name: "Share", exact: true });
     assert.equal(await share.getAttribute("aria-expanded"), "true");
     await share.click();
