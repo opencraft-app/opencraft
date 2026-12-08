@@ -1663,3 +1663,62 @@ test('automation API: a disabled or no longer admitted executor pauses and an Ed
     assert.deepEqual(f.seenExecutors, [f.editor.actorId]);
   });
 });
+
+test('automation API: taking over fences an upgrade-era queued input, even if the original executor takes it back', async t => {
+  const f = await sharingFixture(t);
+  const id = 'previous-version-allocation', grantId = 'previous-version-grant', authorityId = 'pending-input-authority';
+  const target = { kind: 'new-conversation' as const, environment: 'host', cwd: '/work', prompt: 'Old queued input' };
+  const previous: Automation = {
+    id, serverId: 'server', projectId: null, creatorActorId: f.ownerContext.actorId, grantId, revision: 1,
+    enabled: true, schedule: { kind: 'once', at: f.now() + 60_000 }, target, permissionProfile: ':read-only',
+    concurrencyPolicy: 'skip', failurePolicy: { consecutiveFailures: 3 }, createdAt: f.now(),
+  };
+  const key = automationRunKey(id, 1, 'previously-queued');
+  // Seed the durable form written by the old release: the queued occurrence
+  // references its grant, and has no per-occurrence executor binding.
+  writeImportedAutomations(f.owner.database, [previous], [{
+    key, automationId: id, revision: 1, occurrenceId: 'previously-queued', state: 'running', grantId, at: f.now(),
+  }]);
+  f.owner.database.prepare('INSERT INTO automation_grants VALUES(?,?,?,?,?,?,NULL,?)').run(
+    grantId, 'server', '', f.ownerContext.actorId, f.ownerContext.generation,
+    JSON.stringify({ taskId: id, target, permissionProfile: ':read-only', permissionSnapshot: 'old' }), f.now(),
+  );
+  f.owner.database.prepare('INSERT INTO automation_delegations VALUES(?,?,?)').run(authorityId, key, grantId);
+
+  assert.equal((await f.service.checkDelegation(authorityId)).valid, true);
+  assert.equal((await f.command(f.editor, 'access.take-over', { id }, 'replace-legacy-executor')).executorActorId, f.editor.actorId);
+  assert.equal((await f.service.checkDelegation(authorityId)).valid, false);
+  assert.equal((await f.command(f.ownerContext, 'access.take-over', { id }, 'restore-legacy-executor')).executorActorId, f.ownerContext.actorId);
+  assert.equal((await f.service.checkDelegation(authorityId)).valid, false);
+});
+
+test('automation API: sharing a retargeted automation cannot expose or acknowledge its private review', async t => {
+  const { ThreadAccessStore } = await import('@opencraft/access-control/thread-access');
+  const f = await sharingFixture(t, {
+    async dispatch() { return { state: 'unknown' }; },
+    async inspect() { return { state: 'unknown' }; },
+  });
+  const access = new ThreadAccessStore(f.owner, f.actors);
+  t.after(() => access.close());
+  access.created('server', 'thread', f.ownerContext, 'private');
+  const { id } = await f.create('private-review');
+  const { key } = await f.command(f.ownerContext, 'run', { id }, 'private-unknown');
+  await f.flush();
+  const paused = await f.command(f.ownerContext, 'show', { id });
+  assert.equal(paused.reviewRunKey, key);
+  await f.command(f.ownerContext, 'update', {
+    id, revision: paused.revision, reference: { serverId: 'server', threadId: 'shared' },
+  }, 'share-new-target');
+  await f.command(f.ownerContext, 'access.set-general', { id, generalAccess: { mode: 'all-members', role: 'editor' } }, 'allow-editors');
+  const shown = await f.command(f.editor, 'show', { id });
+  const { items } = await f.command(f.editor, 'list');
+  assert.equal(shown.reviewRunKey, undefined);
+  assert.equal(shown.reviewRequired, true);
+  assert.deepEqual(items[0], shown);
+  assert.deepEqual((await f.command(f.editor, 'runs', { id })).items, []);
+  assert.deepEqual((await f.command(f.editor, 'reconcile', { id })).items, []);
+  await assert.rejects(f.command(f.editor, 'review', { id, runKey: key }, 'review-hidden'), { code: 'automation_review_conflict' });
+  await assert.rejects(f.command(f.editor, 'resume', { id }, 'resume-unreviewed'), { code: 'automation_reconciliation_required' });
+  await f.command(f.ownerContext, 'review', { id, runKey: key }, 'review-own');
+  assert.equal((await f.command(f.editor, 'resume', { id }, 'resume-reviewed')).enabled, true);
+});

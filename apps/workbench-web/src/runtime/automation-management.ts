@@ -29,6 +29,7 @@ export interface ExistingAutomation {
   legacy?: { status: "active" | "paused" | "completed" };
   blockedReason?: "authorization_required" | "grant_revoked" | "permissions_changed" | "target_access_revoked" | "executor_unavailable";
   reviewRunKey?: string;
+  reviewRequired?: true;
 }
 
 export interface AutomationRunSummary {

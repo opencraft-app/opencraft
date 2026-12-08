@@ -146,7 +146,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     });
   const title = text(mode === "create" ? "create" : mode === "edit" ? "edit" : mode === "detail" ? "manage" : "title");
   const status = (item: ExistingAutomation) => {
-    if (item.reviewRunKey) return text("reviewNeeded");
+    if (item.reviewRunKey || item.reviewRequired) return text("reviewNeeded");
     if (item.schedule.kind === "imported" && item.legacy?.status === "completed") return text("completed");
     if (item.blockedReason === "executor_unavailable") return text("executorUnavailable");
     if (item.blockedReason) return text("targetUnavailable");
@@ -261,7 +261,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
           <SettingsButton
             disabled={
               mutation.isPending ||
-              Boolean(task.blockedReason || task.reviewRunKey) ||
+              Boolean(task.blockedReason || task.reviewRunKey || task.reviewRequired) ||
               (!task.enabled && noFuture)
             }
             onClick={() => execute(task.enabled ? "pause" : "resume")}
@@ -277,7 +277,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
             </SettingsButton>
           ) : null}
           <SettingsButton
-            disabled={mutation.isPending || Boolean(task.reviewRunKey)}
+            disabled={mutation.isPending || Boolean(task.reviewRunKey || task.reviewRequired)}
             onClick={() => confirm({ action: "delete", task })}
           >
             {text("remove")}

@@ -16,7 +16,7 @@ export interface AutomationGrant {
   target: AutomationTarget; permissionOverrides?: Record<string, unknown>; permissionSnapshot: string; permissionProfile: string; revokedAt: number | null; createdAt: number;
 }
 /** An immutable occurrence binding, independent of the old grant catalog. */
-export type AutomationRunExecution = Omit<AutomationGrant, 'createdAt' | 'revokedAt'>;
+export type AutomationRunExecution = Omit<AutomationGrant, 'createdAt' | 'revokedAt'> & { executorRevision?: number };
 export type AutomationTargetScope = Pick<AutomationGrant, 'serverId' | 'projectId' | 'target' | 'spaceId' | 'permissionProfile' | 'permissionSnapshot' | 'permissionOverrides'>;
 export interface AutomationAuthorityProjection {
   authorityId: string;
@@ -109,6 +109,7 @@ export class AutomationLedger {
   private runExecution(value: Automation, context: ActorContext): AutomationRunExecution {
     if (!value.serverId) throw new AutomationError('automation_unavailable', 404);
     return { id: value.id, taskId: value.id, actorId: context.actorId, generation: context.generation,
+      executorRevision: value.executorRevision ?? 0,
       serverId: value.serverId, projectId: value.projectId, spaceId: value.spaceId, target: value.target,
       permissionProfile: value.permissionProfile, permissionSnapshot: '' };
   }
@@ -244,6 +245,17 @@ export class AutomationLedger {
     }
     return ['automation', command, body];
   }
+  private definitionView(caller: AutomationCaller, value: Automation): Automation {
+    const { executorRevision: _executorRevision, ...view } = value;
+    if (view.reviewRunKey) {
+      const row = this.row("SELECT json_extract(value,'$.privateTargetActorId') AS owner FROM automation_runs WHERE key=?", view.reviewRunKey);
+      if (typeof row?.owner === 'string' && row.owner !== caller.context.actorId) {
+        delete view.reviewRunKey;
+        view.reviewRequired = true;
+      }
+    }
+    return view;
+  }
   private replayReceipt(caller: AutomationCaller, command: string, body: Record<string, unknown>, receipt: unknown): unknown {
     const value = receipt as Automation & Partial<AutomationAccessResult> & { automation?: Automation };
     const task = value.automation ?? value;
@@ -259,7 +271,8 @@ export class AutomationLedger {
       throw new AutomationError('automation_resource_denied', 403);
     if (task.target && (this.privateTargetOwner(task) !== undefined || caller.authorityId))
       this.requireRole(caller, task, 'viewer');
-    return receipt;
+    if (value.automation) return { ...value, automation: this.definitionView(caller, value.automation) };
+    return task.target ? this.definitionView(caller, task) : receipt;
   }
   private write(value: Automation): void {
     this.run('UPDATE project_automations SET grant_id=?,project_id=?,actor_id=?,revision=?,enabled=?,value=? WHERE id=?',
@@ -329,7 +342,7 @@ export class AutomationLedger {
         const effectiveRole = this.effectiveRole(caller, value);
         if (effectiveRole) {
           const access = this.accessView(value);
-          const item = { ...value, access, effectiveRole };
+          const item = { ...this.definitionView(caller, value), access, effectiveRole };
           const size = utf8ByteLength(JSON.stringify(item));
           if (items.length >= limit || items.length && bytes + size > 24 * 1024)
             return { items, nextCursor: this.cursor(caller, 'list', projectId, reference, items.at(-1)!.id) };
@@ -383,7 +396,7 @@ export class AutomationLedger {
       automationFields(body, ['id']);
       const value = this.definition(automationText(body.id));
       const effectiveRole = this.requireRole(caller, value, 'viewer');
-      return command === 'show' ? { ...value, access: this.accessView(value), effectiveRole }
+      return command === 'show' ? { ...this.definitionView(caller, value), access: this.accessView(value), effectiveRole }
         : this.accessResult(value, effectiveRole);
     }
     if(this.derived(caller.authorityId))throw new AutomationError(command==='create'?'automation_recursive_creation_denied':'automation_recursive_mutation_denied',403);
@@ -449,6 +462,7 @@ export class AutomationLedger {
           value.grantId = grant.id;
         }
         value.executorActorId = actorId;
+        value.executorRevision = (value.executorRevision ?? 0) + 1;
         if (value.schedule.kind === 'imported') this.resumeImported(value);
         value.scheduledAfter = this.now;
         value.enabled = true;
@@ -478,13 +492,15 @@ export class AutomationLedger {
         const row = this.row("SELECT value FROM automation_runs WHERE key=? AND automation_id=? AND state='unknown'", key, value.id);
         if (!row || value.reviewRunKey !== key) throw new AutomationError('automation_review_conflict', 409);
         const run = JSON.parse(String(row.value)) as AutomationRun;
+        if (run.privateTargetActorId !== undefined && run.privateTargetActorId !== caller.context.actorId)
+          throw new AutomationError('automation_review_conflict', 409);
         this.storeRun({ ...run, reviewedAt: this.now });
         this.nextReview(value);
         value.enabled = false;
         if (value.legacy?.status === 'active') value.legacy.status = 'paused';
         value.revision++;
         this.write(value);
-        return value;
+        return this.definitionView(caller, value);
       }
       if(command==='run') {
         if (body.runKey === undefined && (body.occurrenceId === undefined
@@ -556,7 +572,7 @@ export class AutomationLedger {
         if (value.target.kind === 'existing-conversation' || value.target.kind === 'new-conversation') {
           if (value.reviewRunKey && command !== 'pause' && !stopOnly) throw new AutomationError('automation_reconciliation_required', 409);
           if (command === 'resume') {
-            if (value.enabled) return value;
+            if (value.enabled) return this.definitionView(caller, value);
             if (value.schedule.kind === 'once' && value.schedule.at <= this.now)
               throw new AutomationError('automation_no_future_occurrence', 409);
             value.scheduledAfter = this.now;
@@ -580,7 +596,7 @@ export class AutomationLedger {
       }
       value.revision++;
       this.write(value);
-      return stopOnly ? this.stopReceipt(value) : value;
+      return stopOnly ? this.stopReceipt(value) : this.definitionView(caller, value);
     // A replayed manual-run receipt may still reach claim() after a lost reply.
     }, receipt => this.replayReceipt(caller, command, body, receipt));
   }
@@ -909,15 +925,18 @@ export class AutomationLedger {
     return value.enabled && value.revision === run.revision && this.currentExecution(run, value);
   }
   private currentExecution(run: AutomationRun, value: Automation): boolean {
-    if (run.execution) {
-      const executor = this.executor(value);
-      const privateOwner = this.privateTargetOwner(value);
-      return !!executor && executor.actorId === run.execution.actorId && executor.generation === run.execution.generation
-        && (privateOwner === undefined || privateOwner === executor.actorId);
-    }
+    if (run.execution) return this.executorBindingMatches(value, run.execution);
     if (value.grantId !== run.grantId) return false;
     const grant = this.currentGrant(value.grantId);
-    return !grant.taskId || grant.taskId === value.id;
+    return (!grant.taskId || grant.taskId === value.id)
+      && (!this.withoutGrant(value) || this.executorBindingMatches(value, grant));
+  }
+  private executorBindingMatches(value: Automation, binding: AutomationRunExecution): boolean {
+    const executor = this.executor(value);
+    const privateOwner = this.privateTargetOwner(value);
+    return !!executor && executor.actorId === binding.actorId && executor.generation === binding.generation
+      && (binding.executorRevision ?? 0) === (value.executorRevision ?? 0)
+      && (privateOwner === undefined || privateOwner === executor.actorId);
   }
   checkDelegation(id: string): {derived:boolean; valid:boolean; grant?:AutomationRunExecution; runKey?:string} {
     const root=String(this.row('SELECT root_authority_id FROM opencraft_delegation_roots WHERE authority_id=?',id)?.root_authority_id??id);
@@ -929,7 +948,11 @@ export class AutomationLedger {
     try {
       const run = derived.run_value ? JSON.parse(String(derived.run_value)) as AutomationRun : undefined;
       if (run?.execution) return { derived: true, valid: this.currentExecution(run, this.definition(run.automationId)), grant: run.execution, runKey };
-      return { derived: true, valid: true, grant: this.currentGrant(String(derived.grant_id)), runKey }; }
+      const grant = this.currentGrant(String(derived.grant_id));
+      const conversation = grant.target.kind === 'existing-conversation' || grant.target.kind === 'new-conversation';
+      const valid = !conversation || !!run && this.executorBindingMatches(this.definition(run.automationId), grant);
+      return { derived: true, valid, grant, runKey };
+    }
     catch { return { derived: true, valid: false, runKey }; }
   }
 }

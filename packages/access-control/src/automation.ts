@@ -12,6 +12,7 @@ export interface Automation {
   id: string; projectId: string | null; serverId?: string; creatorActorId: string; revision: number; enabled: boolean;
   spaceId?: string;
   executorActorId?: string | null;
+  executorRevision?: number;
   privateTarget?: boolean;
   access?: AutomationAccess;
   effectiveRole?: AutomationRole;
@@ -19,6 +20,7 @@ export interface Automation {
   legacy?: { scheduleId: string; status: 'active' | 'paused' | 'completed'; createdBy: string | null; permissions: string | null; skills: string[] };
   scheduledAfter?: number;
   reviewRunKey?: string;
+  reviewRequired?: true;
   blockedReason?: 'authorization_required' | 'grant_revoked' | 'target_access_revoked' | 'permissions_changed' | 'executor_unavailable';
   concurrencyPolicy: 'skip'; failurePolicy: { consecutiveFailures: 3 }; createdAt: number;
 }
