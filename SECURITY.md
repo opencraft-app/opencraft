@@ -405,3 +405,16 @@ findings at either root; an OSV query over 1,254 root and 448 DSH installed
 package versions reports only the documented client-connection entry. The
 focused tooling tests pass 17, and the rimraf/temp smoke passes. No audit rule
 or finding is suppressed.
+
+### Remaining dependency overrides (2026-12-08)
+
+The root workspace pins `ws` 7.x to 7.5.14
+([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)),
+pins `terser` to 5.51.3
+([GHSA-6jpm-p5cq-9q44](https://github.com/advisories/GHSA-6jpm-p5cq-9q44)),
+and moves the `node-forge` pin from 1.4.3 to 1.4.4
+([GHSA-w73w-hhm4-q25p](https://github.com/advisories/GHSA-w73w-hhm4-q25p)).
+These overrides are preventive: the root lockfile contains no `ws` 7.x,
+`terser`, or `node-forge` entries. Miniflare already resolves `ws` 8.23.0
+through the earlier remediation, and this change leaves that override and
+its lockfile resolution unchanged.
