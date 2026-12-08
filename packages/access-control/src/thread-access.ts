@@ -5,6 +5,7 @@ import type { SqlDatabase } from '@opencraft/sql';
 import { openServerRepository, type ServerDatabaseSource } from "@opencraft/storage-node/server-repository";
 import type { ActorContext } from '@opencraft/identity-core/actors';
 import type { ActorStore } from './actors.js';
+import { ConversationServerUnavailable } from './conversation-server-unavailable.js';
 
 import { THREAD_NOTE_EXCHANGE, THREAD_ACCESS_READ, THREAD_ACCESS_SET, THREAD_ACCESS_CHANGED, THREAD_ACCESS_REVOKED } from '@opencraft/appserver-protocol';
 export { THREAD_ACCESS_READ, THREAD_ACCESS_SET, THREAD_ACCESS_CHANGED, THREAD_ACCESS_REVOKED };
@@ -340,7 +341,14 @@ export class ThreadAccessSession {
         projectViewer(row,row.id,serverId);
       }
       const own = [row.threadId,row.thread_id,object(row.thread).id].filter(validId);
-      if (own.some(id => !allowed(id,serverId))) return undefined;
+      try {
+        if (own.some(id => !allowed(id,serverId))) return undefined;
+      } catch (error) {
+        // Stored links can outlive their execution Host. Omit the unresolved
+        // reference just like an unreadable one, keeping the enclosing result.
+        if (error instanceof ConversationServerUnavailable) return undefined;
+        throw error;
+      }
       for (const id of own) track(id,serverId);
       return Object.fromEntries(Object.entries(row).map(([key,v]) => [key, ['turns','items','input','content'].includes(key) ? v : prune(v,serverId)]).filter(([,v]) => v !== undefined));
     };
