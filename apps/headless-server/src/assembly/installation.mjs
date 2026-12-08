@@ -354,6 +354,7 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
       );
       threadOrchestration.enableAssistantThreads(threadAccess);
       await threadOrchestration.initializeAssistantThreads();
+      threadOrchestration.automationThreadPolicy = ({ serverId, threadId }) => threadAccess.read(serverId, threadId);
       threadOrchestration.existingAutomationSupported = execution.existingAutomationSupported;
       threadOrchestration.assistantRootScope = execution.assistantRootScope;
       threadOrchestration.childScope = async (parent, child) => {

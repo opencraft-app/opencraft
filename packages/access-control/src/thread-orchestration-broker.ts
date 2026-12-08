@@ -2,11 +2,11 @@ import { parseHumanThreadCreator, parseInputCompletion } from "@opencraft/appser
 import type { ActorContext } from "@opencraft/identity-core/actors";
 import type { ThreadAccessStore } from "./thread-access.js";
 import { AssistantThreadAuthority } from "./assistant-thread-authority.js";
-import { codexPermissionMode, parsePermissionModeProfileId } from "@opencraft/appserver-protocol";
+import { codexPermissionMode } from "@opencraft/appserver-protocol";
 import { parseThreadCommand, threadDeliveryIntent } from "@opencraft/appserver-protocol/thread-command";
 import type { AutomationInspection, AutomationStorage, ProjectAutomations } from './automation-runtime.js';
 import { AutomationError, type Automation, type AutomationRun } from './automation.js';
-import type { AutomationDelivery, AutomationDeliveryIntent, AutomationGrant, AutomationGrantScope } from './automation-ledger.js';
+import type { AutomationDelivery, AutomationDeliveryIntent, AutomationRunExecution, AutomationTargetScope } from './automation-ledger.js';
 import type { OrchestrationRuntimeStorage } from './orchestration-runtime-store.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -64,6 +64,7 @@ export class ThreadOrchestrationBroker {
   assistantRootScope?: (owner: ActorContext, ref: ConversationRef, cwd: unknown) => Promise<void>;
   legacySchedulesRetired = false;
   legacySchedule?: (threadId:string, serverId?:string)=>Promise<{status:string}|null>;
+  automationThreadPolicy?: (ref: ConversationRef) => { accessMode: 'shared' | 'private'; creatorActorId: string | null };
   existingAutomationSupported?: (ref: ConversationRef) => boolean;
   private readonly calls=new Map<string,{fingerprint:string;promise:Promise<unknown>}>();
   private readonly operationCalls=new Map<string,Promise<unknown>>();
@@ -259,6 +260,28 @@ export class ThreadOrchestrationBroker {
     return automations.command({ context, authorityId, sourcePermissionMode, execution: { source, scheduledServerId, spaceId } },
       request.command, { ...args }, 'idempotencyKey' in request ? request.idempotencyKey : undefined, assertCurrent);
   }
+  private assertAutomationTargetOwner(context: ActorContext, ref: ConversationRef): void {
+    const policy = this.automationThreadPolicy?.(ref);
+    if (policy?.accessMode === 'private' && policy.creatorActorId !== context.actorId)
+      throw new CollaborationError(403, 'automation_resource_denied');
+  }
+  async automationTargets(context: ActorContext, caller: ActorContext, serverId: string, cursor?: string, limit?: number) {
+    const page = await this.collaboration.discoverMetadata(context, { serverId, cursor, limit, includeTitle: true });
+    return { ...page, conversations: page.conversations.filter(item => {
+      if (item.archived || item.ref.serverId !== serverId) return false;
+      try {
+        this.assertExistingAutomationSupport(item.ref);
+        this.assertAutomationTargetOwner(caller, item.ref);
+        this.assertAutomationAccess(caller, item.ref, true);
+        this.assertAutomationTargetOwner(context, item.ref);
+        this.assertAutomationAccess(context, item.ref, true);
+        return true;
+      } catch (error) {
+        if (!(error instanceof CollaborationError)) throw error;
+        return false;
+      }
+    }) };
+  }
   private assertAutomationAccess(context: ActorContext, ref: ConversationRef, existing: boolean): void {
     const actions = ['conversation.read', 'execution.delegate', 'message.send', 'execution.queue'];
     if (existing) actions.push('execution.steer');
@@ -280,13 +303,12 @@ export class ThreadOrchestrationBroker {
       throw new CollaborationError(409, 'unsupported_capability');
     return engine;
   }
-  private async existingAutomationPolicy(ref: ConversationRef, engine: 'codex' | 'pi' | 'dsh', id: string, context: ActorContext,
-    legacyPermission?: string) {
+  private async existingAutomationPolicy(ref: ConversationRef, engine: 'codex' | 'pi' | 'dsh', id: string, context: ActorContext) {
     if (engine !== 'codex') {
-      const policy = await this.collaboration.execution.nativeAutomationPolicy?.(ref, legacyPermission);
+      const policy = await this.collaboration.execution.nativeAutomationPolicy?.(ref);
       if (!policy) throw new CollaborationError(503, 'automation_permission_inspection_unavailable');
       return { permissionProfile: policy.profile, permissionSnapshot: policy.snapshot,
-        permissionOverrides: { nativeInputPolicy: policy.snapshot }, legacyPermissionAlias: policy.legacyPermissionAlias };
+        permissionOverrides: { nativeInputPolicy: policy.snapshot } };
     }
     if (!this.execution.prepare) throw new CollaborationError(409, 'unsupported_capability');
     const settings = await this.execution.prepare(id, ref.threadId, {}, () =>
@@ -296,37 +318,27 @@ export class ThreadOrchestrationBroker {
     return { permissionProfile: profile, permissionSnapshot: permissionSnapshot(settings),
       permissionOverrides: scheduledCodexPermissions(settings) };
   }
-  async authorizeExistingAutomation(serverId: string, target: ExistingConversationAutomationTarget, context: ActorContext,
-    assertCurrent: () => void, legacyPermission?: string): Promise<AutomationGrantScope> {
+  async resolveExistingAutomation(serverId: string, target: ExistingConversationAutomationTarget, context: ActorContext,
+    assertCurrent: () => void): Promise<AutomationTargetScope> {
     let ref: ConversationRef;
     try { ref = conversationRef({ serverId, threadId: target.threadId }); }
     catch { throw new AutomationError('invalid_reference'); }
+    this.assertAutomationTargetOwner(context, ref);
     this.assertAutomationAccess(context, ref, true);
     const execution = this.collaboration.execution;
     const engine = this.assertExistingAutomationSupport(ref);
     const metadata = await execution.metadata?.(ref);
     if (!metadata || metadata.archived) throw new CollaborationError(403, 'automation_resource_denied');
     await this.assertNoLegacySchedule(target.threadId, serverId);
-    const mode = legacyPermission ? parsePermissionModeProfileId(legacyPermission) : null;
-    const { legacyPermissionAlias, ...policy } = await this.existingAutomationPolicy(ref, engine, 'automation-validate:' + randomUUID(), context,
-      mode ? legacyPermission : undefined);
-    let verifiedLegacyPermission: string | undefined;
-    if (legacyPermission && legacyPermission !== policy.permissionProfile) {
-      if (mode && engine === 'codex') {
-        const options = await this.collaboration.executionOptions(context, { reference: ref }, {
-          sender: null, resourceOwner: { id: 'automation-permissions:' + context.actorId, assertCurrent },
-        });
-        if (options.optionCatalog.permissionModes?.some(profile => profile.mode === mode
-          && profile.allowed === true && profile.nativeProfileId === policy.permissionProfile)) verifiedLegacyPermission = legacyPermission;
-      } else if (mode && legacyPermissionAlias === legacyPermission) verifiedLegacyPermission = legacyPermission;
-    }
+    const policy = await this.existingAutomationPolicy(ref, engine, 'automation-prepare:' + randomUUID(), context);
     assertCurrent();
+    this.assertAutomationTargetOwner(context, ref);
     this.assertAutomationAccess(context, ref, true);
     return { serverId, projectId: metadata.projectId, target: { ...target, environment: execution.hostForServer?.(serverId) ?? execution.hostId },
-      ...policy, ...(verifiedLegacyPermission ? { verifiedLegacyPermission } : {}) };
+      ...policy };
   }
-  async authorizeNewAutomation(serverId: string, target: NewConversationAutomationTarget, context: ActorContext,
-    assertCurrent: () => void, spaceId?: string): Promise<AutomationGrantScope> {
+  async resolveNewAutomation(serverId: string, target: NewConversationAutomationTarget, context: ActorContext,
+    assertCurrent: () => void, spaceId?: string): Promise<AutomationTargetScope> {
     // A fresh cwd cannot select a space. Only an authenticated source
     // conversation supplies the durable space used when the schedule fires.
     if (target.workspace === 'empty' && spaceId === undefined)
@@ -365,24 +377,23 @@ export class ThreadOrchestrationBroker {
     if (spaceId !== undefined && !this.scheduledSpaces?.allows(context, spaceId))
       throw new CollaborationError(403, 'automation_resource_denied');
   }
-  private async validateNewAutomation(grant: AutomationGrant, target: NewConversationAutomationTarget & { environment: string },
-    context: ActorContext) {
-    const scope = await this.authorizeNewAutomation(grant.serverId, target, context, () => {}, grant.spaceId);
-    if (scope.target.environment !== target.environment || scope.projectId !== grant.projectId)
-      throw new CollaborationError(403, 'automation_project_environment_mismatch');
-    if (scope.permissionProfile !== grant.permissionProfile || scope.permissionSnapshot !== grant.permissionSnapshot)
-      throw new CollaborationError(403, 'automation_permissions_changed');
-    return scope;
+  async prepareConversationAutomation(execution: AutomationRunExecution, context: ActorContext): Promise<AutomationTargetScope> {
+    const { serverId, target, spaceId } = execution;
+    if (target.kind === 'new-conversation')
+      return this.resolveNewAutomation(serverId, target, context, () => {}, spaceId);
+    if (target.kind !== 'existing-conversation') throw new AutomationError('invalid_target_kind');
+    const { environment: _environment, ...input } = target;
+    return this.resolveExistingAutomation(serverId, input, context, () => {});
   }
-  private async dispatchNewAutomation(run: AutomationRun, grant: AutomationGrant): Promise<{ state: 'running' | 'failed' | 'unknown'; result: unknown }> {
+  private async dispatchNewAutomation(run: AutomationRun, grant: AutomationRunExecution): Promise<{ state: 'running' | 'failed' | 'unknown'; result: unknown }> {
     const storage = this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
     const context = { actorId: grant.actorId, generation: grant.generation, credentialId: null, expiresAt: this.now() + 3_600_000 };
     if (!this.automations || !grant.permissionOverrides) throw new AutomationError('unsupported_capability', 409);
     const { effort, ...settings } = grant.permissionOverrides;
     const authorize = async () => {
       this.assertScheduledSpace(context, grant.spaceId);
-      if (!await storage.automation('checkRunGrant', { key: run.key }, this.now()))
-        throw new AutomationError('automation_grant_revoked', 403);
+      if (!await storage.automation('checkRunExecution', { key: run.key }, this.now()))
+        throw new AutomationError('automation_run_unavailable', 403);
     };
     const ref = await this.collaboration.allocateScheduledConversation(context, grant.serverId, run.key, {
       ...settings, ...(grant.projectId ? { projectId: grant.projectId } : {}),
@@ -420,11 +431,11 @@ export class ThreadOrchestrationBroker {
   }
   async resumeNewConversation(run: AutomationRun, ref: ConversationRef): Promise<AutomationInspection | null> {
     const storage = this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
-    const grant = await storage.automation('runGrant', { key: run.key }, this.now());
+    const grant = await storage.automation('runExecutionBinding', { key: run.key }, this.now());
     if (grant.target.kind !== 'new-conversation') return null;
     const context = { actorId: grant.actorId, generation: grant.generation, credentialId: null, expiresAt: this.now() + 3_600_000 };
     try {
-      await this.validateNewAutomation(grant, grant.target, context);
+      this.collaboration.scheduledCreationContext(context, grant.serverId, () => this.assertScheduledSpace(context, grant.spaceId));
       if (!await storage.automation('resumeNewConversationDelivery', { key: run.key, threadId: ref.threadId }, this.now()))
         return null;
     } catch (error) {
@@ -433,24 +444,17 @@ export class ThreadOrchestrationBroker {
     }
     return this.deliverNewConversation(run, context, ref, grant.spaceId);
   }
-  async prepareAutomation(grant:AutomationGrant,context:BoundedThreadDelegation['context']):Promise<string> {
+  async prepareAutomation(grant:AutomationRunExecution,context:BoundedThreadDelegation['context']):Promise<string> {
     const target=grant.target;
     if(target.kind==='script')throw new CollaborationError(503,'script_requires_host_authority');
-    if (target.kind === 'new-conversation') return (await this.validateNewAutomation(grant, target, context)).permissionSnapshot;
+    if (target.kind === 'new-conversation' || target.kind === 'existing-conversation')
+      return (await this.prepareConversationAutomation(grant, context)).permissionSnapshot;
     const threadId=target.kind==='once'?target.sourceThreadId:target.threadId;
     const ref={serverId:grant.serverId,threadId};
-    this.assertAutomationAccess(context, ref, target.kind === 'existing-conversation');
-    const engine = target.kind === 'existing-conversation' ? this.assertExistingAutomationSupport(ref) : undefined;
+    this.assertAutomationAccess(context, ref, false);
     const metadata=await this.collaboration.execution.metadata?.(ref);
-    if(!metadata || (target.kind === 'existing-conversation' && metadata.archived) || metadata.projectId!==grant.projectId || target.environment!==(this.collaboration.execution.hostForServer?.(grant.serverId)??this.collaboration.execution.hostId))
+    if(!metadata || metadata.projectId!==grant.projectId || target.environment!==(this.collaboration.execution.hostForServer?.(grant.serverId)??this.collaboration.execution.hostId))
       throw new CollaborationError(403,'automation_project_environment_mismatch');
-    if (engine) {
-      await this.assertNoLegacySchedule(threadId, grant.serverId);
-      const policy = await this.existingAutomationPolicy(ref, engine, 'automation-validate:' + grant.id, context);
-      if (grant.permissionProfile !== policy.permissionProfile || grant.permissionSnapshot !== policy.permissionSnapshot)
-        throw new CollaborationError(403, 'automation_permissions_changed');
-      return policy.permissionSnapshot;
-    }
     if (target.kind === 'cron') await this.assertNoLegacySchedule(threadId);
     if(!this.execution.prepare)throw new CollaborationError(503,'automation_permission_inspection_unavailable');
     const settings=await this.execution.prepare('automation-validate:'+grant.id,threadId,target.kind==='once'?{driver:target.driver,model:target.model,reasoningEffort:target.reasoning}: {},()=>this.collaboration.conversationAllowed(context,ref,'execution.delegate'));
@@ -460,7 +464,7 @@ export class ThreadOrchestrationBroker {
     if(grant.permissionSnapshot && snapshot!==grant.permissionSnapshot)throw new CollaborationError(403,'automation_permissions_changed');
     return snapshot;
   }
-  async dispatchAutomation(value:Automation,run:AutomationRun,grant:AutomationGrant,delegation:BoundedThreadDelegation):Promise<{state:'running'|'failed'|'unknown';result:unknown}> {
+  async dispatchAutomation(value:Automation,run:AutomationRun,grant:AutomationRunExecution,delegation:BoundedThreadDelegation):Promise<{state:'running'|'failed'|'unknown';result:unknown}> {
     const target=value.target;
     if (grant.target.kind === 'new-conversation') return this.dispatchNewAutomation(run, grant);
     if (target.kind === 'new-conversation') throw new AutomationError('automation_target_changed', 403);
@@ -500,7 +504,7 @@ export class ThreadOrchestrationBroker {
   }
   async inspectAutomation(run:AutomationRun):Promise<AutomationInspection> {
     const storage=this.runtimeStorage as OrchestrationRuntimeStorage & AutomationStorage;
-    const grant=await storage.automation('runGrant',{key:run.key},this.now());
+    const grant=await storage.automation('runExecutionBinding',{key:run.key},this.now());
     const context={actorId:grant.actorId,generation:grant.generation,credentialId:null,expiresAt:this.now()+60_000};
     let binding = run.result as Pick<AutomationDelivery, 'serverId' | 'threadId' | 'inputId'> & { expectedTurnId?: string };
     if(!binding?.inputId){

@@ -32,7 +32,7 @@ export const automationHelp = `  automation create <ref-or-link> <prompt> --key 
   automation reconcile <id>
   automation review <id> <run-key> --key <key>
   automation revoke <id> --key <key>
-  automation reauthorize <id> --revision <revision> --key <key>
+  automation take-over <id> --key <key>
   automation delete <id> --key <key>`;
 
 interface Options {
@@ -78,7 +78,7 @@ export const automationCommands: Record<string, { count: number; flags: (keyof O
   reconcile: { count: 3, flags: [] },
   review: { count: 4, flags: ["key"] },
   revoke: { count: 3, flags: ["key"] },
-  reauthorize: { count: 3, flags: ["revision", "key"] },
+  "take-over": { count: 3, flags: ["key"] },
   delete: { count: 3, flags: ["key"] },
 };
 
@@ -215,8 +215,8 @@ export function automationRequest(
   } else if (command === "remove-member") request = { command: "access.remove-member",
     arguments: { id, actorId: args[3]! }, idempotencyKey: idempotencyKey(options.key) };
   else if (command === "runs") request = { command, arguments: { id, ...page } };
-  else if (command === "reauthorize") request = {
-    command, arguments: { id, revision: revision(options.revision) }, idempotencyKey: idempotencyKey(options.key),
+  else if (command === "take-over") request = {
+    command: "access.take-over", arguments: { id }, idempotencyKey: idempotencyKey(options.key),
   };
   else if (command === "review") request = { command, arguments: { id, runKey: args[3]! }, idempotencyKey: idempotencyKey(options.key) };
   else if (command === "run-now") request = { command: "run", arguments: { id }, idempotencyKey: idempotencyKey(options.key) };

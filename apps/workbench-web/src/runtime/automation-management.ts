@@ -1,5 +1,6 @@
 import type {
   AutomationCommand,
+  AutomationRole,
   AutomationSchedule,
   ConversationRef,
   ExistingConversationAutomationTarget,
@@ -22,11 +23,13 @@ export interface ExistingAutomation {
   serverId: string;
   revision: number;
   enabled: boolean;
+  effectiveRole?: AutomationRole;
   target: ExistingConversationAutomationTarget;
   schedule: AutomationSchedule | ImportedAutomationSchedule;
   legacy?: { status: "active" | "paused" | "completed" };
-  blockedReason?: "authorization_required" | "grant_revoked" | "permissions_changed" | "target_access_revoked";
+  blockedReason?: "authorization_required" | "grant_revoked" | "permissions_changed" | "target_access_revoked" | "executor_unavailable";
   reviewRunKey?: string;
+  reviewRequired?: true;
 }
 
 export interface AutomationRunSummary {

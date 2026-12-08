@@ -20,7 +20,7 @@ export type ConversationCreationLookup =
   | { found: false; serverId: string; operationKey: string };
 export type ConversationArchiveAction = 'archive' | 'unarchive';
 export interface ConversationArchiveResult { ref: ConversationRef; archived: boolean }
-export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; createModel?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true; automationNewConversation?: true; automationLifecycle?: true; automationAccess?: true; automationScript?: true };
+export type CollaborationCapabilities = typeof COLLABORATION_CAPABILITIES & { createLookup?: true; createModel?: true; projectDiscovery?: true; modelDiscovery?: true; executionOptions?: true; archive?: true; unarchive?: true; activeThreadList?: true; automation?: true; automationNewConversation?: true; automationLifecycle?: true; automationAccess?: true; automationExecutor?: true; automationScript?: true };
 export type AutomationSchedule =
   | { kind: 'once'; at: number }
   | { kind: 'cron'; expression: string; timezone: string };
@@ -53,6 +53,7 @@ export interface AutomationEdit {
   reference?: ConversationRef;
   prompt?: string;
   initialPermissionMode?: ConversationInitialPermissionMode;
+  target?: ScriptAutomationTarget;
 }
 export type AutomationRole = 'viewer' | 'editor' | 'owner';
 export type AutomationGeneralAccess =
@@ -67,6 +68,10 @@ export interface AutomationAccessResult extends AutomationAccess {
   /** Null if the caller removed their own access in this mutation. */
   effectiveRole: AutomationRole | null;
 }
+export interface AutomationTakeOverResult extends AutomationAccessResult {
+  executorActorId: string;
+  enabled: boolean;
+}
 export const AUTOMATION_ACCESS_COMMANDS = [
   'access.read', 'access.set-general', 'access.add-member', 'access.set-role', 'access.remove-member',
 ] as const;
@@ -77,10 +82,11 @@ export type AutomationAccessCommand =
   | { command: 'access.remove-member'; arguments: { id: string; actorId: string }; idempotencyKey: string };
 export type AutomationCommand =
   | AutomationAccessCommand
+  | { command: 'access.take-over'; arguments: { id: string }; idempotencyKey: string }
+  | { command: 'targets'; arguments: { serverId: string; id?: string; cursor?: string; limit?: number } }
   | { command: 'create'; arguments: { serverId: string; target: ExistingConversationAutomationTarget | NewConversationAutomationTarget; schedule: AutomationSchedule }; idempotencyKey: string }
   | { command: 'create'; arguments: { target: ScriptAutomationTarget; schedule: AutomationSchedule }; idempotencyKey: string }
   | { command: 'update'; arguments: AutomationEdit; idempotencyKey: string }
-  | { command: 'reauthorize'; arguments: { id: string; revision: number }; idempotencyKey: string }
   | { command: 'pause' | 'resume' | 'run' | 'revoke' | 'delete'; arguments: { id: string }; idempotencyKey: string }
   | { command: 'review'; arguments: { id: string; runKey: string }; idempotencyKey: string }
   | { command: 'show' | 'reconcile'; arguments: { id: string } }
@@ -142,7 +148,7 @@ export interface ActiveThreadPage {
   conversations: ActiveThread[]; nextCursor: string | null;
 }
 export interface ConversationDiscovery {
-  serverId: string; cursor?: string | null; includeTitle?: boolean; projectId?: string; cwd?: string;
+  serverId: string; cursor?: string | null; includeTitle?: boolean; projectId?: string; cwd?: string; limit?: number;
 }
 export interface ConversationHistory {
   entries: { turnId: string | null; itemId: string; role: 'user' | 'assistant'; offset: number; text: string; partial?: boolean }[];

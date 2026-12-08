@@ -83,9 +83,11 @@ export class CollaborationClient {
   }
   automation(command: AutomationCommand) {
     if (command.command === 'create' && command.arguments.target.kind === 'new-conversation') this.require('automationNewConversation');
+    if (command.command === 'access.take-over' || command.command === 'targets')
+      return this.command<Record<string, unknown>>('automationExecutor', { action: 'automation', ...command });
     if (command.command.startsWith('access.'))
       return this.command<Record<string, unknown>>('automationAccess', { action: 'automation', ...command });
-    const lifecycle = ['update', 'reauthorize', 'pause', 'resume', 'run', 'delete', 'review'].includes(command.command)
+    const lifecycle = ['update', 'pause', 'resume', 'run', 'delete', 'review'].includes(command.command)
       || command.command === 'list' && command.arguments.reference !== undefined;
     return this.command<Record<string, unknown>>(lifecycle ? 'automationLifecycle' : 'automation', { action: 'automation', ...command });
   }

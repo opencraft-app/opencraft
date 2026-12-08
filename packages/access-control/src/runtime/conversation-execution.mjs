@@ -405,7 +405,7 @@ export function createConversationExecution(getAppHost, {serverId, hostId, engin
     },
     async discoverMetadata(options) {
       const result = await invoke(binding(''), 'catalog-metadata', 'thread/list', {
-        limit:30, archived:false, useStateDbOnly:true, cursor:options.cursor ?? null,
+        limit:options.limit ?? 30, archived:false, useStateDbOnly:true, cursor:options.cursor ?? null,
         ...(options.projectId === undefined ? {} : { projectId: options.projectId }), ...(options.cwd === undefined ? {} : { cwd: normalize(options.cwd) }),
       });
       return { conversations: result.data.map(thread => projectConversationMetadata(serverId, thread, options.includeTitle)), nextCursor:result.nextCursor ?? null };
