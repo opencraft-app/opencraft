@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { parseConversationRef } from "@opencraft/appserver-protocol/collaboration";
 
 function observeAutomationCommands(page) {
   const commands = [];
@@ -71,8 +72,13 @@ async function exerciseAutomationSharing({ chromiumBrowser, origin, owner, viewe
     await generalAccess.selectOption("added-members");
     await manager.getByRole("combobox", { name: "General access role", exact: true }).waitFor({ state: "detached" });
 
-    await manager.getByRole("button", { name: "Back to details", exact: true }).click();
-    await manager.getByRole("button", { name: "Back to automations", exact: true }).click();
+    await manager.locator(".settings-panel").getByRole("heading", { name, exact: true }).waitFor();
+    const share = manager.getByRole("button", { name: "Share", exact: true });
+    assert.equal(await share.getAttribute("aria-expanded"), "true");
+    await share.click();
+    await generalAccess.waitFor({ state: "hidden" });
+    assert.equal(await share.evaluate(button => document.activeElement === button), true);
+    await manager.getByRole("button", { name: "Close", exact: true }).click();
     const locked = automationRow(ownerPage, name);
     await locked.getByRole("img", { name: "Private", exact: true }).waitFor();
     if (screenshots) await ownerPage.screenshot({ path: join(screenshots, "list-light.png") });
@@ -128,8 +134,10 @@ export async function exerciseStaleReviewConfirmation({ origin, browser, id, nam
     const commands = observeAutomationCommands(page);
     const manager = await openTaskManager(page, origin, name, id);
     await manager.getByRole("button", { name: "Confirm review", exact: true }).click();
+    const reviewStatus = manager.getByText("Run needs review", { exact: true });
+    assert.equal(await reviewStatus.isVisible(), true);
     await reviewAndResume();
-    await manager.getByText("Scheduled", { exact: true }).waitFor();
+    await reviewStatus.waitFor({ state: "hidden" });
     await expectStaleConfirmation(page, manager);
     assert.deepEqual(commands.find((item) => item.command === "review")?.arguments, { id, runKey });
   } finally {
@@ -248,9 +256,42 @@ export async function exerciseAutomationLifecycle({
     const context = await chromiumBrowser.newContext({ locale: "en-US", viewport: { width: 1060, height: 860 }, timezoneId: "America/Los_Angeles" });
     await context.addCookies(cookies);
     const page = await context.newPage();
+    const secondConversation = parseConversationRef(secondRef);
+    assert.ok(secondConversation);
+    await page.goto(origin + "/local/" + encodeURIComponent(secondConversation.threadId) + "?hostId=local-codex");
+    await page.getByRole("button", { name: "Conversation actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Automations", exact: true }).click();
+    const emptyManager = page.getByRole("dialog");
+    await emptyManager.getByText("No automations here yet.", { exact: true }).waitFor();
+    const newAutomation = emptyManager.getByRole("button", { name: "New automation", exact: true });
+    assert.equal(await newAutomation.count(), 1);
+    await newAutomation.press("Enter");
+    const firstName = "First automation in the second conversation";
+    await emptyManager.getByRole("textbox", { name: "Prompt", exact: true }).fill(firstName);
+    await emptyManager.getByRole("button", { name: "Save automation", exact: true })
+      .and(emptyManager.locator("button:enabled")).press("Enter");
+    await emptyManager.locator(".settings-panel").getByRole("heading", { name: firstName, exact: true }).waitFor();
+    await emptyManager.getByRole("button", { name: "Back to automations", exact: true }).press("Enter");
+    await automationRow(emptyManager, firstName).waitFor();
+    await newAutomation.and(emptyManager.locator("button:focus")).waitFor();
+    const first = (await cli("automation", "list", "--conversation", secondRef)).items.find(item => item.target.prompt === firstName);
+    assert.ok(first, "The first automation was saved");
+    await cli("automation", "delete", first.id, "--key", "first-empty-browser-cleanup");
     await exerciseAutomationSharing({ chromiumBrowser, origin, owner: { browser }, ...shareIdentities, name, id: shared.id });
+    if (importedPausedPlan) {
+      await openAutomationList(page, origin);
+      const scheduledTime = automationRow(page, name).locator("time");
+      const missingTime = automationRow(page, importedPausedPlan.target.prompt.split("\n")[0])
+        .getByRole("img", { name: "No upcoming run", exact: true });
+      await Promise.all([scheduledTime.waitFor(), missingTime.waitFor()]);
+      const [scheduledBox, missingBox] = await Promise.all([scheduledTime.boundingBox(), missingTime.boundingBox()]);
+      assert.ok(scheduledBox && missingBox && Math.abs(scheduledBox.x - missingBox.x) < 1,
+        "Next run dates and missing dates share a column across cadences");
+    }
     const manager = await openTaskManager(page, origin, name, shared.id);
     await manager.getByText("Runs as Example Person", { exact: true }).waitFor();
+    assert.equal(await manager.getByText("Scheduled", { exact: true }).count(), 0);
+    assert.equal(await manager.locator(".settings-panel").getByText(name, { exact: true }).count(), 1, "A prompt used as the title is not repeated");
     assert.equal(await manager.getByRole("button", { name: "Re-authorize", exact: true }).count(), 0);
     const rename = async value => {
       await manager.getByRole("button", { name: "Edit automation", exact: true }).click();
@@ -261,7 +302,8 @@ export async function exerciseAutomationLifecycle({
     await rename("  " + named + "  ");
     await manager.locator(".settings-panel").getByRole("heading", { name: named, exact: true }).waitFor();
     assert.equal((await cli("automation", "show", shared.id)).name, named);
-    await manager.getByRole("button", { name: "Back to automations", exact: true }).click();
+    await manager.getByText(name, { exact: true }).waitFor();
+    await manager.getByRole("button", { name: "Close", exact: true }).click();
     await automationRow(page, named).click();
     await rename("");
     await manager.locator(".settings-panel").getByRole("heading", { name, exact: true }).waitFor();
@@ -289,10 +331,11 @@ export async function exerciseAutomationLifecycle({
       const access = imported.getByRole("combobox", { name: "General access", exact: true });
       assert.equal(await access.locator('option[value="added-members"]').isDisabled(), true);
       assert.equal(await imported.getByRole("combobox", { name: "New member role", exact: true }).inputValue(), "owner");
-      await imported.getByRole("button", { name: "Back to details", exact: true }).click();
+      await imported.getByRole("button", { name: "Share", exact: true }).click();
       assert.equal(await imported.getByRole("button", { name: "Resume", exact: true }).isDisabled(), true);
       await imported.getByRole("button", { name: "Take over", exact: true }).click();
-      await imported.getByText("Scheduled", { exact: true }).waitFor();
+      await imported.getByRole("button", { name: "Pause", exact: true }).and(imported.locator("button:enabled")).waitFor();
+      assert.equal(await imported.getByText("Executor unavailable", { exact: true }).count(), 0);
       const takenOver = await cli("automation", "show", importedPausedPlan.id);
       assert.equal(takenOver.id, importedPausedPlan.id);
       assert.equal(takenOver.enabled, true);

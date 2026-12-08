@@ -108,7 +108,7 @@ export function AutomationSharing({
             const lastOwner = member.role === "owner" && owners === 1;
             return (
               <li className="automation-sharing__row" key={member.actorId}>
-                <AutomationAvatar name={people?.people.get(member.actorId)?.displayName} />
+                <AutomationAvatar person={people?.people.get(member.actorId)} />
                 <span className="automation-sharing__name">{name}</span>
                 {lastOwner || privateTarget ? (
                   <span className="automation-sharing__role">{t(member.role)}</span>
