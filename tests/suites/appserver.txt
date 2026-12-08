@@ -29,6 +29,7 @@ tests/execution/model-readiness.test.ts
 tests/execution/model-services.test.ts
 tests/execution/opencraft-daemon.test.ts
 tests/execution/opencraft-host-queue.test.ts
+tests/execution/orchestration-history-relay.test.ts
 tests/execution/personal-environment-owner.test.ts
 tests/execution/reasoning-capability.test.ts
 tests/execution/runtime-provider-service.test.ts
