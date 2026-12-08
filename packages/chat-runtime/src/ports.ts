@@ -18,6 +18,10 @@ export class SubmissionNotDispatchedError extends Error {
   }
 }
 
+/** The server explicitly rejected this input before a Turn started; its
+ * message is the technical reason. The Composer may safely offer a resend. */
+export class SubmissionRejectedError extends Error {}
+
 /** Transport adapters distinguish rejection from a lost acknowledgement. */
 export class SubmissionOutcomeUnknownError extends Error {
   constructor(options?: ErrorOptions) {

@@ -1183,6 +1183,7 @@
   "composer.permissions.refreshError": "Could not refresh permission profiles. Try again when connected. Current permissions remain unchanged.",
   "composer.permissions.unconfirmed": "Kebenaran belum disahkan",
   "composer.resetEffort": "Tetapkan semula penaakulan kepada lalai model",
+  "composer.send.notSent": "Mesej tidak dihantar. Boleh hantar semula.",
   "composer.skills.empty": "Tiada kemahiran dijumpai",
   "composer.skills.loading": "Memuat kemahiran…",
   "composer.skills.retry": "Cuba semula",

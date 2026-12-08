@@ -81,6 +81,7 @@ import {
   type ComposerContextReference,
   type ComposerController,
   type ComposerSubmissionAcceptance,
+  type ComposerSubmissionSettlement,
   type ComposerDocument,
   type ComposerFollowUpAction,
   type SubmitIntent,
@@ -928,7 +929,7 @@ export interface OpenCraftComposerProps {
   onSubmit(
     intent: SubmitIntent,
     context: { readonly followUpAction: ComposerFollowUpAction | null },
-  ): boolean | void | ComposerSubmissionAcceptance | Promise<boolean | void | ComposerSubmissionAcceptance>;
+  ): boolean | void | ComposerSubmissionSettlement | Promise<boolean | void | ComposerSubmissionSettlement>;
   onCancel(context: {
     readonly trigger: "pointer" | "keyboard";
     readonly isTrusted: boolean;
@@ -1683,14 +1684,17 @@ export const OpenCraftComposer = forwardRef<
           // Settle the original input owner, including a cached target. A
           // later View/draft must never be cleared by this old completion.
           const ownsVisibleDraft = controller.getSnapshot().draft.id === submittedDraftId;
-          controller.settleSubmission(submittedDraftId, intent, typeof accepted === "object" ? accepted : {
+          const settlement = typeof accepted === "object" ? accepted : {
             status: accepted === false ? "rejected" : "accepted",
-          });
-          if (accepted !== false && ownsVisibleDraft) finishQueueEdit();
+          } as const;
+          controller.settleSubmission(submittedDraftId, intent, settlement);
+          if (settlement.status === "accepted" && ownsVisibleDraft) finishQueueEdit();
           return;
         }
+        const acceptedSubmission = typeof accepted === "object"
+          ? accepted.status === "accepted" : accepted !== false;
         if (
-          accepted !== false &&
+          acceptedSubmission &&
           (!consumeSelectedCommand || (controller.getSnapshot().draft.id === submittedDraftId
             && controller.getSnapshot().draft.document === consumedDocument)) &&
           encodeComposerTarget(controller.getSnapshot().draft.target) ===
@@ -2609,8 +2613,23 @@ export const OpenCraftComposer = forwardRef<
         {composerSnapshot.draft.lifecycle.phase === "failed" && (
           <div className="opencraft-composer-error" role="alert">
             <span>
-              {composerSnapshot.draft.lifecycle.error ??
-                "Message could not be sent"}
+              {composerSnapshot.draft.lifecycle.failure === "not-sent" ? (
+                <>
+                  {intl.formatMessage({
+                    id: "composer.send.notSent",
+                    defaultMessage: "Message not sent. You can resend it.",
+                  })}
+                  {composerSnapshot.draft.lifecycle.error ? (
+                    <>
+                      <br />
+                      <small>{composerSnapshot.draft.lifecycle.error}</small>
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                composerSnapshot.draft.lifecycle.error ??
+                "Message could not be sent"
+              )}
             </span>
             <button
               type="button"

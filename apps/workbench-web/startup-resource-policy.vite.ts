@@ -97,7 +97,11 @@
 // pure-ES2022 four-platform session/protocol runtime primitives (`portable-runtime`,
 // +3,034 B gzip enabling JSCore/QuickJS parity without DOM/Node coupling) keep
 // all Valdi Web packs and lazy Valdi bridges strictly demand-only.
-export const startupResourceBudget = Object.freeze({ javascript: 3_700_000, css: 734_000, gzip: 1_250_500 });
+// A readable "not sent" Composer prompt for a definite pre-start rejection
+// measures 1,250,516 B gzip (+16 B over the prior cap) in `build:web`.
+// Reserve 284 B for content-hash variance; JS/CSS/chunk limits and all
+// demand-only boundaries are unchanged.
+export const startupResourceBudget = Object.freeze({ javascript: 3_700_000, css: 734_000, gzip: 1_250_800 });
 export const startupJavaScriptChunkBudget = 126;
 export const requiredStartupModule = /\/(?:apps\/workbench-web\/src\/(?:workbench-entry|main)\.tsx?|plugins\/(?:builtin-agents|headless-model-services)\/src\/runtime-entry\.tsx?|plugins\/builtin-agents\/src\/index\.tsx?)$/;
 /** Trusted build owners may add roots and exclusions without relaxing core limits. */

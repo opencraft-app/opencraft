@@ -1598,17 +1598,17 @@ export const ValdiOpenCraftComposer = /* @__PURE__ */ forwardRef<
           const accepted = await submission;
           if (!consumeSelectedCommand) {
             const ownsVisibleDraft = controller.getSnapshot().draft.id === submittedDraftId;
-            controller.settleSubmission(
-              submittedDraftId,
-              intent,
-              typeof accepted === "object" ? accepted : { status: accepted === false ? "rejected" : "accepted" },
-            );
-            if (accepted !== false && ownsVisibleDraft) finishQueueEdit();
+            const settlement = typeof accepted === "object"
+              ? accepted : { status: accepted === false ? "rejected" : "accepted" } as const;
+            controller.settleSubmission(submittedDraftId, intent, settlement);
+            if (settlement.status === "accepted" && ownsVisibleDraft) finishQueueEdit();
             return;
           }
 
+          const acceptedSubmission = typeof accepted === "object"
+            ? accepted.status === "accepted" : accepted !== false;
           if (
-            accepted !== false &&
+            acceptedSubmission &&
             (!consumeSelectedCommand ||
               (controller.getSnapshot().draft.id === submittedDraftId &&
                 controller.getSnapshot().draft.document === consumedDocument)) &&

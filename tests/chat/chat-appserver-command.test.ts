@@ -33,7 +33,7 @@ import {
 } from "@opencraft/appserver-protocol";
 import { asHostId, asTurnId, createConversationKey } from "@opencraft/chat-core";
 import type { PendingInteraction, TurnInterruptProvenance } from "@opencraft/chat-runtime";
-import { SubmissionNotDispatchedError, SubmissionOutcomeUnknownError } from "@opencraft/chat-runtime";
+import { SubmissionNotDispatchedError, SubmissionOutcomeUnknownError, SubmissionRejectedError } from "@opencraft/chat-runtime";
 import type { ComposerDocument, SubmitIntent } from "@opencraft/composer-core";
 
 const hostId = asHostId("ssh:9988");
@@ -1613,7 +1613,8 @@ test("routed mutation uncertainty survives RPC wrapping while preflight rejectio
     h.client.request = (async () => { throw cause; }) as typeof h.client.request;
     try {
       await assert.rejects(commandPort(h).submit(intent({ type: "existing-thread", key: existingKey })),
-        error => outcome === "unknown" ? error instanceof SubmissionOutcomeUnknownError : error === cause);
+        error => outcome === "unknown" ? error instanceof SubmissionOutcomeUnknownError
+          : error instanceof SubmissionRejectedError && error.message === cause.message && error.cause === cause);
       assert.equal(h.requests.length, 0);
     } finally { await h.close(); }
   }
@@ -1645,7 +1646,33 @@ for (const data of [
   h.client.request = (async () => { throw cause; }) as typeof h.client.request;
   try {
     await assert.rejects(commandPort(h).submit(intent({ type: "existing-thread", key: existingKey })),
-      error => data.submissionOutcome === "unknown" ? error instanceof SubmissionOutcomeUnknownError : error === cause);
+      error => data.submissionOutcome === "unknown" ? error instanceof SubmissionOutcomeUnknownError
+        : error instanceof SubmissionRejectedError && error.message === cause.message && error.cause === cause);
+  } finally { await h.close(); }
+});
+
+test("a direct send rejected before start carries the raw reason for the composer", async () => {
+  const h = await harness();
+  const cause = new AppServerRpcError({ code: -32001, message: "cliUnavailable",
+    data: { submissionOutcome: "rejected", notSubmitted: true, cliStage: "native-configuration" } });
+  h.client.request = (async () => { throw cause; }) as typeof h.client.request;
+  try {
+    await assert.rejects(commandPort(h).submit(intent({ type: "existing-thread", key: existingKey })),
+      error => error instanceof SubmissionRejectedError
+        && error.message === "cliUnavailable" && error.cause === cause);
+    assert.equal(h.requests.length, 0);
+  } finally { await h.close(); }
+});
+
+test("a rejected queued follow-up keeps its queue recovery path", async () => {
+  const h = await harness();
+  const cause = new AppServerRpcError({ code: -32006, message: "Execution environment unavailable",
+    data: { submissionOutcome: "rejected", retryable: false } });
+  h.client.request = (async () => { throw cause; }) as typeof h.client.request;
+  try {
+    await assert.rejects(commandPort(h).submit(intent({ type: "enqueue-follow-up", key: existingKey })),
+      error => error === cause, "queued inputs keep their own admission presentation");
+    assert.equal(h.requests.length, 0);
   } finally { await h.close(); }
 });
 

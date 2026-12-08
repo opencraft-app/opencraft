@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { completeConversationComposerSubmission } from "../../apps/workbench-web/src/runtime/composer-submission-admission";
 import type { SubmitIntent, SubmissionReceipt } from "@opencraft/composer-core";
-import { SubmissionOutcomeUnknownError } from '@opencraft/chat-runtime';
+import { SubmissionOutcomeUnknownError, SubmissionRejectedError } from '@opencraft/chat-runtime';
 const intent = { commandId: "command", clientMessageId: "message", target: { type: "existing-thread", key: { hostId: "host", threadId: "thread" } } } as SubmitIntent;
 const receipt = { commandId: "command", clientMessageId: "message", hostId: "host", threadId: "thread", turnId: null, acceptedAt: 1, replayed: false } as SubmissionReceipt;
 for (const succeeds of [true, false]) test(`draft custody waits for acknowledgement (${succeeds})`, async () => {
@@ -30,4 +30,13 @@ test('unconfirmed delivery retains draft custody without surfacing a duplicate c
   await assert.rejects(completeConversationComposerSubmission(intent,
     Promise.reject(new Error('Could not confirm whether the host accepted this message.')), () => {}),
     /Could not confirm/, 'never suppress errors by text matching');
+});
+
+test('a definite pre-start rejection keeps the draft and reports it as not sent', async () => {
+  let failures = 0;
+  const result = await completeConversationComposerSubmission(intent,
+    Promise.reject(new SubmissionRejectedError('cliUnavailable')), () => failures++);
+  assert.deepEqual(result, { status: 'not-sent', reason: 'cliUnavailable' },
+    'the editor can lead with a local "not sent" message and keep the reason secondary');
+  assert.equal(failures, 1, 'a rejected send still clears its latest-turn placement');
 });

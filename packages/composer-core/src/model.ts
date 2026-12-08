@@ -100,6 +100,8 @@ export interface ComposerDraft {
   readonly lifecycle: {
     readonly phase: "editing" | "processing-assets" | "submitting" | "failed";
     readonly error: string | null;
+    /** A definite pre-start rejection keeps the draft and offers a resend. */
+    readonly failure: "not-sent" | null;
   };
   readonly createdAt: number;
   readonly updatedAt: number;

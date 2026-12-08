@@ -186,7 +186,7 @@ test("a rejected or edited in-flight Draft remains editable on its own target", 
 
   controller.dispatch({ type: "set-lifecycle", phase: "submitting" });
   assert.equal(controller.settleSubmission(originId, intent, { status: "failed", error: "Try again" }), true);
-  assert.deepEqual(controller.getSnapshot().draft.lifecycle, { phase: "failed", error: "Try again" });
+  assert.deepEqual(controller.getSnapshot().draft.lifecycle, { phase: "failed", error: "Try again", failure: null });
 
   controller.dispatch({ type: "set-lifecycle", phase: "submitting" });
   controller.dispatch({ type: "set-document", document: { version: 1, blocks: [
@@ -330,6 +330,7 @@ test("replacing queued content is one atomic Composer-owned draft transaction", 
   assert.deepEqual(snapshot.draft.lifecycle, {
     phase: "editing",
     error: null,
+    failure: null,
   });
 });
 
@@ -940,4 +941,44 @@ test("withdrawal requires persisted draft custody and rolls back a rejected queu
   await assert.rejects(controller.restoreQueuedContent(content, async () => { throw new Error("already sending"); }), /already sending/);
   assert.equal(controller.getSnapshot().hasContent, false);
   assert.equal(controller.getSnapshot().draft.lifecycle.phase, "editing");
+});
+
+test("a definite pre-start rejection keeps the draft and marks it not sent", () => {
+  const controller = createComposerController(existing("rejected"), services());
+  controller.dispatch({ type: "set-document", document: richDocument });
+  const intent = controller.createSubmitIntent();
+  controller.dispatch({ type: "set-lifecycle", phase: "submitting" });
+  assert.equal(controller.settleSubmission(controller.getSnapshot().draft.id, intent,
+    { status: "not-sent", reason: "cliUnavailable" }), true);
+  const draft = controller.getSnapshot().draft;
+  assert.equal(draft.lifecycle.phase, "failed");
+  assert.equal(draft.lifecycle.failure, "not-sent");
+  assert.equal(draft.lifecycle.error, "cliUnavailable");
+  assert.equal(composerDocumentToPlainText(draft.document), "Review @runtime.ts with review skill");
+});
+
+test("an uncertain send failure keeps the existing generic failure presentation", () => {
+  const controller = createComposerController(existing("uncertain"), services());
+  controller.dispatch({ type: "set-document", document: richDocument });
+  const intent = controller.createSubmitIntent();
+  controller.dispatch({ type: "set-lifecycle", phase: "submitting" });
+  assert.equal(controller.settleSubmission(controller.getSnapshot().draft.id, intent,
+    { status: "failed", error: "Delivery unconfirmed" }), true);
+  const draft = controller.getSnapshot().draft;
+  assert.equal(draft.lifecycle.phase, "failed");
+  assert.equal(draft.lifecycle.failure, null);
+  assert.equal(draft.lifecycle.error, "Delivery unconfirmed");
+  assert.equal(composerDocumentToPlainText(draft.document), "Review @runtime.ts with review skill");
+});
+
+test("sending the kept draft again creates a new delivery identity", () => {
+  const controller = createComposerController(existing("rejected-retry"), services());
+  controller.dispatch({ type: "set-document", document: richDocument });
+  const rejected = controller.createSubmitIntent();
+  controller.dispatch({ type: "set-lifecycle", phase: "submitting" });
+  assert.equal(controller.settleSubmission(controller.getSnapshot().draft.id, rejected,
+    { status: "not-sent", reason: "cliUnavailable" }), true);
+  const retry = controller.createSubmitIntent();
+  assert.notEqual(retry.commandId, rejected.commandId);
+  assert.notEqual(retry.clientMessageId, rejected.clientMessageId);
 });
