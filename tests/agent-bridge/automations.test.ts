@@ -1400,8 +1400,16 @@ test('automation API: narrowing hides definitions and runs, enforces roles, and 
     { code: 'automation_owner_required' });
   assert.equal((await command(admin, 'list')).items[0].effectiveRole, 'owner');
   await command(admin, 'access.set-role', { ...addition, role: 'owner' }, 'admin-promote');
-  const removed = await command(owner, 'access.remove-member', { id, actorId: owner.actorId }, 'self-remove');
+  const self = { id, actorId: owner.actorId };
+  const ownDemotion = { ...self, role: 'viewer' };
+  const demoted = await command(owner, 'access.set-role', ownDemotion, 'demote-self');
+  assert.equal(demoted.effectiveRole, 'viewer');
+  assert.deepEqual(await command(owner, 'access.set-role', ownDemotion, 'demote-self'), demoted);
+  await command(admin, 'access.set-role', { ...self, role: 'owner' }, 'restore-owner');
+  const removed = await command(owner, 'access.remove-member', self, 'self-remove');
   assert.equal(removed.effectiveRole, null);
+  assert.deepEqual(await command(owner, 'access.remove-member', self, 'self-remove'), removed);
+  await assert.rejects(command(owner, 'access.read', { id }), missing);
   const updated = await command(admin, 'access.read', { id });
   assert.deepEqual(updated.members, [{ actorId: viewer.actorId, role: 'owner' }]);
   await command(admin, 'delete', { id }, 'admin-delete');
@@ -1444,4 +1452,34 @@ test('automation API: a conversation made private stops sharing its attached aut
     await assert.rejects(f.command(f.editor, command, { id }), { code: 'automation_unavailable', status: 404 });
   await assert.rejects(f.command(owner, 'access.add-member', { id, actorId: f.editor.actorId, role: 'viewer' }, 'share-private'),
     { code: 'automation_private_target' });
+});
+
+test('automation API: Owners and admins can stop a fenced automation without reading the private target', async t => {
+  const { ThreadAccessStore } = await import('@opencraft/access-control/thread-access');
+  const f = await sharingFixture(t);
+  const access = new ThreadAccessStore(f.owner, f.actors);
+  t.after(() => access.close());
+  const ref = ['server', 'thread'] as const;
+  access.created(...ref, f.viewer);
+  const { id } = await f.create('subsequently-private-target');
+  const { command, ownerContext: owner, admin, editor } = f;
+  await command(owner, 'pause', { id }, 'public-pause');
+  const before = await command(owner, 'resume', { id }, 'public-resume');
+  access.set(...ref, 'private', 1, f.viewer);
+  for (const actor of [owner, admin, editor]) {
+    assert.deepEqual((await command(actor, 'list')).items, []);
+    await assert.rejects(command(actor, 'show', { id }), { code: 'automation_unavailable' });
+    await assert.rejects(command(actor, 'runs', { id }), { code: 'automation_unavailable' });
+  }
+  const paused = await command(owner, 'pause', { id }, 'private-pause');
+  assert.deepEqual(paused, { id, enabled: false, revision: before.revision + 1 });
+  assert.deepEqual(await command(owner, 'pause', { id }, 'private-pause'), paused);
+  const prior = await command(owner, 'pause', { id }, 'public-pause');
+  assert.deepEqual(Object.keys(prior).sort(), ['enabled', 'id', 'revision']);
+  await assert.rejects(command(editor, 'delete', { id }, 'editor-delete'), { code: 'automation_unavailable' });
+  const deleted = await command(admin, 'delete', { id }, 'admin-delete-fenced');
+  assert.deepEqual(deleted, { id, enabled: false, revision: paused.revision + 1 });
+  assert.deepEqual(await command(admin, 'delete', { id }, 'admin-delete-fenced'), deleted);
+  access.set(...ref, 'shared', 2, f.viewer);
+  assert.deepEqual((await command(owner, 'list')).items, []);
 });

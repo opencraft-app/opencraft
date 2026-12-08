@@ -75,7 +75,7 @@ export class AutomationLedger {
       throw new AutomationError('automation_grant_revoked',403);
     return grant;
   }
-  private mutation<T>(caller: AutomationCaller, key: unknown, input: unknown, change:()=>T, checkReplay?: (receipt: T) => void): T {
+  private mutation<T>(caller: AutomationCaller, key: unknown, input: unknown, change:()=>T, checkReplay?: (receipt: T) => T): T {
     this.actor(caller.context);
     const id=automationText(key,128),digest=sha256Hex(JSON.stringify(canonical(input)));
     return this.db.transaction(()=>{
@@ -83,8 +83,7 @@ export class AutomationLedger {
       if(old) {
         if(old.digest!==digest)throw new AutomationError('automation_idempotency_conflict',409);
         const receipt = JSON.parse(String(old.result)) as T;
-        checkReplay?.(receipt);
-        return receipt;
+        return checkReplay ? checkReplay(receipt) : receipt;
       }
       const result=change();
       this.run('INSERT INTO automation_mutations VALUES(?,?,?,?)',caller.context.actorId,id,digest,JSON.stringify(result));
@@ -120,9 +119,21 @@ export class AutomationLedger {
     // adopts the Human's automation permissions.
     if (caller.authorityId && (value.creatorActorId !== actorId || !this.scopedTargetAllowed(caller, value))) return undefined;
     if (privateOwner !== undefined) return automationRole(this.accessView(value), actorId);
-    if (this.row("SELECT 1 FROM actor_members WHERE actor_id=? AND role='admin' AND enabled=1", actorId))
-      return 'owner';
+    if (this.isAdministrator(actorId)) return 'owner';
     return automationRole(automationAccess(value), actorId);
+  }
+  private isAdministrator(actorId: string): boolean {
+    return !!this.row("SELECT 1 FROM actor_members WHERE actor_id=? AND role='admin' AND enabled=1", actorId);
+  }
+  private canStopWithoutReading(caller: AutomationCaller, value: Automation, command: string): boolean {
+    if (caller.authorityId || command !== 'pause' && command !== 'delete'
+      || this.privateTargetOwner(value) === undefined || this.effectiveRole(caller, value)) return false;
+    // A conversation owner can revoke read access without making the automation
+    // impossible for its own Owners or an administrator to stop or remove.
+    return this.isAdministrator(caller.context.actorId) || automationRole(automationAccess(value), caller.context.actorId) === 'owner';
+  }
+  private stopReceipt(value: Pick<Automation, 'id' | 'revision' | 'enabled'>) {
+    return { id: value.id, revision: value.revision, enabled: value.enabled };
   }
   private requireRole(caller: AutomationCaller, value: Automation, minimum: AutomationRole): AutomationRole {
     const role = this.effectiveRole(caller, value);
@@ -172,10 +183,16 @@ export class AutomationLedger {
     }
     return ['automation', command, body];
   }
-  private assertReplayScope(caller: AutomationCaller, command: string, receipt: unknown): void {
-    const value = receipt as Automation & { automation?: Automation };
+  private replayReceipt(caller: AutomationCaller, command: string, body: Record<string, unknown>, receipt: unknown): unknown {
+    const value = receipt as Automation & Partial<AutomationAccessResult> & { automation?: Automation };
     const task = value.automation ?? value;
     const current = this.definition(task.id, command === 'delete');
+    if (this.canStopWithoutReading(caller, current, command)) return this.stopReceipt(task);
+    // Only this exact previously authorized change can replay after it removed
+    // its own authority. Exposure of a now-private conversation remains fenced.
+    if (!caller.authorityId && (command === 'access.remove-member' || command === 'access.set-role')
+      && body.actorId === caller.context.actorId && value.effectiveRole !== undefined && value.effectiveRole !== 'owner'
+      && this.privateTargetOwner(current) === undefined) return receipt;
     const role = command === 'create' ? 'viewer'
       : command === 'reauthorize' && !current.creatorActorId ? 'editor' : this.minimumMutationRole(command);
     this.requireRole(caller, current, role);
@@ -183,6 +200,7 @@ export class AutomationLedger {
       throw new AutomationError('automation_resource_denied', 403);
     if (task.target && (this.privateTargetOwner(task) !== undefined || caller.authorityId))
       this.requireRole(caller, task, 'viewer');
+    return receipt;
   }
   private write(value: Automation): void {
     this.run('UPDATE project_automations SET grant_id=?,project_id=?,actor_id=?,revision=?,enabled=?,value=? WHERE id=?',
@@ -203,8 +221,7 @@ export class AutomationLedger {
       ? this.commandIdentity(caller, command, body) : [scope, command, body])));
     if(old.digest!==digest)throw new AutomationError('automation_idempotency_conflict',409);
     const receipt = JSON.parse(String(old.result));
-    if (scope === 'automation') this.assertReplayScope(caller, command, receipt);
-    return receipt;
+    return scope === 'automation' ? this.replayReceipt(caller, command, body, receipt) : receipt;
   }
   grantCommand(caller: AutomationCaller, command: string, body: Record<string,unknown>, key: unknown): unknown {
     // Only the authenticated human HTTP surface can invoke this method.
@@ -309,7 +326,7 @@ export class AutomationLedger {
         : this.accessResult(value, effectiveRole);
     }
     if(this.derived(caller.authorityId))throw new AutomationError(command==='create'?'automation_recursive_creation_denied':'automation_recursive_mutation_denied',403);
-    return this.mutation(caller,key,this.commandIdentity(caller,command,body),()=>{
+    return this.mutation<unknown>(caller,key,this.commandIdentity(caller,command,body),()=>{
       if(command==='create') {
         const id = randomUUID(), schedule = parseAutomationSchedule(body.schedule);
         let grant: AutomationGrant;
@@ -337,7 +354,8 @@ export class AutomationLedger {
       }
       const value = this.definition(automationText(body.id));
       const minimum = command === 'reauthorize' && !value.creatorActorId ? 'editor' : this.minimumMutationRole(command);
-      this.requireRole(caller, value, minimum);
+      const stopOnly = this.canStopWithoutReading(caller, value, command);
+      if (!stopOnly) this.requireRole(caller, value, minimum);
       if (command === 'update' && value.target.kind === 'script' && caller.scriptEditAllowed !== true)
         throw new AutomationError('automation_resource_denied', 403);
       if (AUTOMATION_ACCESS_COMMANDS.some(accessCommand => accessCommand === command)) {
@@ -456,7 +474,7 @@ export class AutomationLedger {
         automationFields(body,['id']);
         if(!['pause','resume','delete'].includes(command))throw new AutomationError('unknown_automation_command');
         if (value.target.kind === 'existing-conversation' || value.target.kind === 'new-conversation') {
-          if (value.reviewRunKey && command !== 'pause') throw new AutomationError('automation_reconciliation_required', 409);
+          if (value.reviewRunKey && command !== 'pause' && !stopOnly) throw new AutomationError('automation_reconciliation_required', 409);
           if (command === 'resume') {
             if (value.enabled) return value;
             if (value.schedule.kind === 'once' && value.schedule.at <= this.now)
@@ -484,9 +502,11 @@ export class AutomationLedger {
         }
         if(command==='delete')this.run('UPDATE project_automations SET deleted=1 WHERE id=?',value.id);
       }
-      value.revision++;this.write(value);return value;
+      value.revision++;
+      this.write(value);
+      return stopOnly ? this.stopReceipt(value) : value;
     // A replayed manual-run receipt may still reach claim() after a lost reply.
-    }, receipt => this.assertReplayScope(caller, command, receipt));
+    }, receipt => this.replayReceipt(caller, command, body, receipt));
   }
   prepareEdit(caller: AutomationCaller, id: string, revision: unknown, command: string) {
     this.actor(caller.context);
