@@ -182,10 +182,11 @@ delete the task. Use `automation_access_take_over` when a task paused because
 its executor is unavailable: an Editor or Owner becomes the executor and the
 task resumes. `automation_targets` lists the conversations a task or the
 caller may target. An automation targeting a private conversation stays
-private: only that conversation's owner can read or run it, and its share
-controls are unavailable. If the target becomes private later, the
-automation Owner and server administrators can still pause or delete it by
-ID; those responses contain only `id`, `revision` and `enabled`.
+private: only a Human who both owns that conversation and executes the
+automation can read or run it, and its share controls are unavailable. If
+the target becomes private later, the automation Owner and server
+administrators can still pause or delete it by ID; those responses contain
+only `id`, `revision` and `enabled`.
 
 If the tools are missing, check **OpenCraft Automations** in Workbench's
 connector directory. Start a Human-initiated turn on the supported server
