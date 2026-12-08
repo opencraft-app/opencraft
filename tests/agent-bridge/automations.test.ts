@@ -1560,16 +1560,20 @@ test('automation API: the private conversation creator can take over a creator-l
   const { command, ownerContext: owner, editor, admin } = f;
   access.created('server', 'thread', owner, 'private');
   const id = 'private-import-without-creator';
+  const runKey = importedRunKey(id, 'legacy-occurrence');
   const nextRunAt = f.now() + 60_000;
   writeImportedAutomations(f.owner.database, [{
     id, serverId: 'server', projectId: null, creatorActorId: '', grantId: '', revision: 1, enabled: false,
-    blockedReason: 'executor_unavailable', permissionProfile: 'read-only', concurrencyPolicy: 'skip',
+    reviewRunKey: runKey, blockedReason: 'executor_unavailable', permissionProfile: 'read-only', concurrencyPolicy: 'skip',
     failurePolicy: { consecutiveFailures: 3 }, createdAt: f.now(),
     target: { kind: 'existing-conversation', threadId: 'thread', environment: 'host', prompt: 'Private imported prompt' },
     schedule: { kind: 'imported', nextRunAt, anchorAt: nextRunAt, intervalMinutes: 1,
       timeZone: 'UTC', calendar: null, window: null },
     legacy: { scheduleId: id, status: 'active', createdBy: null, permissions: null, skills: [] },
-  }], []);
+  }], [{
+    key: runKey, occurrenceId: 'legacy-occurrence', automationId: id, revision: 1,
+    state: 'unknown', at: f.now() - 1, result: { legacy: { state: 'unknown' } },
+  }]);
 
   assert.deepEqual((await command(editor, 'list')).items, []);
   for (const name of ['show', 'access.take-over'])
@@ -1582,10 +1586,18 @@ test('automation API: the private conversation creator can take over a creator-l
   assert.deepEqual(await command(owner, 'access.read', { id }), {
     id, generalAccess: { mode: 'added-members' }, members: [{ actorId: owner.actorId, role: 'owner' }], effectiveRole: 'owner',
   });
-  assert.equal((await command(admin, 'show', { id })).effectiveRole, 'owner');
+  const adminView = await command(admin, 'show', { id });
+  assert.equal(adminView.effectiveRole, 'owner');
+  assert.equal(adminView.reviewRunKey, undefined);
+  assert.equal(adminView.reviewRequired, true);
+  for (const name of ['runs', 'reconcile'])
+    await assert.rejects(command(admin, name, { id }), { code: 'automation_unavailable', status: 404 });
+  await assert.rejects(command(admin, 'review', { id, runKey }, 'admin-review'), { code: 'automation_review_conflict' });
   assert.deepEqual((await command(admin, 'list')).items.map((task: Automation) => task.id), [id]);
   await assert.rejects(command(admin, 'access.take-over', { id }, 'admin-takeover'), { code: 'automation_private_target' });
 
+  assert.equal((await command(owner, 'runs', { id })).items[0].key, runKey);
+  await command(owner, 'review', { id, runKey }, 'owner-review');
   const takenOver = await command(owner, 'access.take-over', { id }, 'owner-takeover');
   assert.equal(takenOver.executorActorId, owner.actorId);
   assert.equal(takenOver.enabled, true);

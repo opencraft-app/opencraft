@@ -259,11 +259,15 @@ export class AutomationLedger {
     }
     return ['automation', command, body];
   }
+  private canReadTargetRuns(caller: AutomationCaller, value: Automation): boolean {
+    const privateOwner = this.privateTargetOwner(value);
+    return privateOwner === undefined || privateOwner === caller.context.actorId;
+  }
   private definitionView(caller: AutomationCaller, value: Automation): Automation {
     const { executorRevision: _executorRevision, ...view } = value;
     if (view.reviewRunKey) {
       const row = this.row("SELECT json_extract(value,'$.privateTargetActorId') AS owner FROM automation_runs WHERE key=?", view.reviewRunKey);
-      if (typeof row?.owner === 'string' && row.owner !== caller.context.actorId) {
+      if (!this.canReadTargetRuns(caller, value) || typeof row?.owner === 'string' && row.owner !== caller.context.actorId) {
         delete view.reviewRunKey;
         view.reviewRequired = true;
       }
@@ -378,7 +382,10 @@ export class AutomationLedger {
         try { reference = conversationRef(body.reference); }
         catch { throw new AutomationError('invalid_reference'); }
       }
-      const runsRole = command === 'runs' ? this.requireRole(caller, this.definition(filter!), 'viewer') : undefined;
+      const task = command === 'runs' ? this.definition(filter!) : undefined;
+      const runsRole = task ? this.requireRole(caller, task, 'viewer') : undefined;
+      // Pre-upgrade history may not have a per-run private owner marker.
+      if (task && !this.canReadTargetRuns(caller, task)) throw new AutomationError('automation_unavailable', 404);
       const limit=body.limit??20;
       if(!Number.isSafeInteger(limit)||Number(limit)<1||Number(limit)>100)throw new AutomationError('invalid_automation_limit');
       let after='';
@@ -509,7 +516,8 @@ export class AutomationLedger {
         const row = this.row("SELECT value FROM automation_runs WHERE key=? AND automation_id=? AND state='unknown'", key, value.id);
         if (!row || value.reviewRunKey !== key) throw new AutomationError('automation_review_conflict', 409);
         const run = JSON.parse(String(row.value)) as AutomationRun;
-        if (run.privateTargetActorId !== undefined && run.privateTargetActorId !== caller.context.actorId)
+        if (!this.canReadTargetRuns(caller, value)
+          || run.privateTargetActorId !== undefined && run.privateTargetActorId !== caller.context.actorId)
           throw new AutomationError('automation_review_conflict', 409);
         this.storeRun({ ...run, reviewedAt: this.now });
         this.nextReview(value);
