@@ -8,14 +8,18 @@ import type { CursorRun } from "../../../apps/cursor-bridge/src/types.js";
 import type { RunResult } from "@cursor/sdk";
 const outcome = process.env.CURSOR_FIXTURE_OUTCOME;
 const nativeLog = process.env.CURSOR_FIXTURE_LOG;
-async function waitForStartRelease() {
-  while (!await access(nativeLog + ".start-release").then(() => true, () => false)) await delay(5);
+async function waitForSignal(suffix: string, stopped = () => false) {
+  while (!stopped() && !await access(nativeLog + suffix).then(() => true, () => false)) await delay(5);
 }
 let unblockPreparation: (() => void) | undefined;
 let preparations = 0;
 const prepare = InputFiles.prototype.prepare;
 InputFiles.prototype.prepare = async function () {
-  if (process.env.CURSOR_FIXTURE_OUTCOME === "preparing-cleanup" && ++preparations > 1) await new Promise<void>((resolve) => { unblockPreparation = resolve; });
+  if (outcome === "preparing-cleanup" && ++preparations > 1) {
+    const blocked = new Promise<void>((resolve) => { unblockPreparation = resolve; });
+    await appendFile(nativeLog!, "steer-preparing\n");
+    await blocked;
+  }
   if (process.env.CURSOR_FIXTURE_OUTCOME === "start-preparation-retry" && ++preparations === 1) {
     await prepare.call(this);
     throw Error("fixture attachment staging failed");
@@ -23,7 +27,7 @@ InputFiles.prototype.prepare = async function () {
   if (outcome === "start-stop-before-send") {
     const prepared = await prepare.call(this);
     await appendFile(nativeLog!, "preparing\n");
-    await waitForStartRelease();
+    await waitForSignal(".start-release");
     return prepared;
   }
   return prepare.call(this);
@@ -49,10 +53,17 @@ runCursorStdio({ hasCredentials: async () => process.env.CURSOR_FIXTURE_AUTH !==
   }, send: async () => {
     const id = `fixture-run-${++count}`;
     if (nativeLog) await appendFile(nativeLog, "send\n");
-    if (outcome === "start-stop-during-send") await waitForStartRelease();
+    if (outcome === "start-stop-during-send") await waitForSignal(".start-release");
     let resolve!: (r: RunResult) => void;
     const terminal = new Promise<RunResult>((r) => { resolve = r; });
-    const timer = shutdownLog || outcome === "start-stop-during-send" ? undefined : setTimeout(() => resolve({ id, status: "finished" }), 200);
+    let cancelled = false;
+    // Host tests release completion after exercising the active turn.
+    // Shutdown and stop scenarios only complete through native cancellation.
+    if (!shutdownLog && outcome !== "start-stop-during-send" && outcome !== "preparing-cleanup") {
+      void waitForSignal(".finish", () => cancelled).then(() => {
+        if (!cancelled) resolve({ id, status: "finished" });
+      });
+    }
     const run: CursorRun = {
       id, steer: async () => {
         if (process.env.CURSOR_FIXTURE_LOG) await appendFile(process.env.CURSOR_FIXTURE_LOG, "steer\n");
@@ -65,11 +76,11 @@ runCursorStdio({ hasCredentials: async () => process.env.CURSOR_FIXTURE_AUTH !==
         yield { type: "tool_call", agent_id: "fixture-agent", run_id: id, call_id: `tool-${count}`, name: "shell", status: "completed" };
       },
       wait: () => terminal, cancel: async () => {
-        clearTimeout(timer);
+        cancelled = true;
         unblockPreparation?.();
         if (shutdownLog) {
           await appendFile(shutdownLog, "cancel\n");
-          while (!await access(shutdownLog + ".release").then(() => true, () => false)) await delay(5);
+          await waitForSignal(".release");
         }
         resolve({ id, status: "cancelled" });
       },

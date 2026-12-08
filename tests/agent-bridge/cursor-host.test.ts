@@ -175,7 +175,7 @@ for (const outcome of ["delivered", "followup", "unknown", "missing-key", "creat
   if (outcome === "preparing-cleanup") {
     params.input = { text: "file", attachments: [{ data: "YQ==" }] } as any;
     await host.accept({ commandId: "preparing", method: "turn/steer", params, serverId: "server", threadId: "thread" });
-    await until(() => host.events(0), (rows) => rows.some((e: any) => e.payload.event?.kind === "input.state"));
+    await until(() => readFile(join(root, "native.log"), "utf8"), text => text.includes("steer-preparing\n"));
     assert.equal((await send("stop", "turn/stop"))?.state, "rejected");
     await until(() => host.query("preparing"), (r) => r?.state === "accepted");
     const states = (await host.events(0)).map((e: any) => e.payload.event).filter((e: any) => e?.kind === "input.state");
@@ -184,12 +184,15 @@ for (const outcome of ["delivered", "followup", "unknown", "missing-key", "creat
     assert.equal((await send("close", "session/close"))?.state, "accepted");
     const all = await host.events(0); await host.ack(all.at(-1)!.seq);
     await host.releaseThread("server", "thread");
-    assert.equal((await readFile(join(root, "native.log"), "utf8")).includes("steer"), false);
+    assert.equal((await readFile(join(root, "native.log"), "utf8")).split("\n").includes("steer"), false);
     return;
   }
-  assert.equal((await send("steer", "turn/steer", params))?.state, outcome === "unknown" ? "unknown" : "accepted");
+  const steered = await send("steer", "turn/steer", params);
+  assert.equal(steered?.state, outcome === "unknown" ? "unknown" : "accepted", JSON.stringify(steered?.response));
   // The same Host command is a receipt query, never a second native mutation.
   assert.equal((await host.accept({ commandId: "steer", method: "turn/steer", params, serverId: "server", threadId: "thread" })).state, outcome === "unknown" ? "unknown" : "accepted");
+  assert.equal((await host.events(0)).some((e: any) => e.payload.event?.kind === "turn.completed"), false);
+  await writeFile(join(root, "native.log.finish"), "");
   const events = await until(() => host.events(0), (events) => events.filter((e: any) => e.payload.event?.kind === "turn.completed").length === 1);
   const states = events.map((e: any) => e.payload.event).filter((e: any) => e?.kind === "input.state");
   assert.equal(states.at(-1).status.delivery.value, !["followup", "unknown"].includes(outcome) ? "native-inject" : "none");
