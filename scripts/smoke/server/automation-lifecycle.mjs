@@ -133,8 +133,10 @@ export async function exerciseStaleReviewConfirmation({ origin, browser, id, nam
     const commands = observeAutomationCommands(page);
     const manager = await openTaskManager(page, origin, name, id);
     await manager.getByRole("button", { name: "Confirm review", exact: true }).click();
+    const reviewStatus = manager.getByText("Run needs review", { exact: true });
+    assert.equal(await reviewStatus.isVisible(), true);
     await reviewAndResume();
-    await manager.getByRole("button", { name: "Run now", exact: true }).and(manager.locator("button:enabled")).waitFor();
+    await reviewStatus.waitFor({ state: "hidden" });
     await expectStaleConfirmation(page, manager);
     assert.deepEqual(commands.find((item) => item.command === "review")?.arguments, { id, runKey });
   } finally {
