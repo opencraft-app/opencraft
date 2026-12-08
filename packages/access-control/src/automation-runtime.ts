@@ -120,10 +120,16 @@ export class ProjectAutomations {
         scope = await this.execution.authorizeScript(parseScriptAutomationTarget(body.target), caller.context);
       } else if (value.serverId && value.target.kind === 'new-conversation' && this.execution.resolveNew) {
         const { environment: _environment, ...target } = value.target;
-        scope = await this.execution.resolveNew(value.serverId, parseNewConversationTarget({ ...target,
+        const nextTarget = parseNewConversationTarget({ ...target,
           ...(body.prompt !== undefined ? { prompt: body.prompt } : {}),
           ...(body.initialPermissionMode !== undefined ? { initialPermissionMode: body.initialPermissionMode } : {}),
-        }), executor, assertCurrent, value.spaceId);
+        });
+        // A direct Human session cannot raise the new conversation's permission
+        // beyond the mode of the conversation that originated the edit.
+        if (caller.authorityId && body.initialPermissionMode !== undefined
+          && !scheduledModesWithin(caller.sourcePermissionMode).includes(nextTarget.initialPermissionMode ?? 'read-only'))
+          throw new AutomationError('automation_permission_exceeds_source', 403);
+        scope = await this.execution.resolveNew(value.serverId, nextTarget, executor, assertCurrent, value.spaceId);
       } else if (value.serverId && value.target.kind === 'existing-conversation' && this.execution.resolveExisting) {
         let ref = { serverId: value.serverId, threadId: value.target.threadId };
         if (body.reference !== undefined) {

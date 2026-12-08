@@ -160,8 +160,11 @@ export class ThreadOrchestrationBroker {
     const input=args as Record<string,unknown>,command=text(request.command);
     if(command.startsWith('automation.')) {
       if(!this.automations)throw new CollaborationError(503,'automation_unavailable');
-      return this.automations.command({context:delegation.context,authorityId:delegation.id},
-        command.slice('automation.'.length),input,request.idempotencyKey);
+      const caller=await this.automationCaller(session);
+      caller.assertCurrent();
+      return caller.automations.command({context:caller.context,authorityId:caller.authorityId,humanSession:true,
+        execution:{source:caller.source,scheduledServerId:caller.scheduledServerId,spaceId:caller.spaceId}},
+        command.slice('automation.'.length),input,request.idempotencyKey,caller.assertCurrent);
     }
     if(command==='context'){
       fields(input,[]);
@@ -220,44 +223,54 @@ export class ThreadOrchestrationBroker {
     if(key)mapped.idempotencyKey=key;
     return this.invoke(session.threadId,turnId,JSON.stringify(['cli',delegation.id,command,key??randomUUID()]),name,mapped,delegation.id);
   }
+  /** Resolve a direct Human turn's automation authority exactly once for MCP and CLI calls. */
+  private async automationCaller(
+    session: {serverId:string;threadId:string;execution?:{inputId?:string;turnId?:string}},
+    verifyLive?: () => void,
+  ) {
+    const automations=this.automations;
+    if(!automations)throw new CollaborationError(503,'automation_unavailable');
+    const {serverId,threadId,execution}=session;
+    if(serverId!==this.reference(threadId).serverId||!execution)throw new CollaborationError(403,'execution_delegation_required');
+    const source={serverId,threadId};
+    const {context,authorityId,directHuman,turnId}=await this.collaboration.executionContext(threadId,execution);
+    if(!directHuman||!turnId||!this.collaboration.actors.allows(context,'automation.manage')
+      ||(await automations.checkDelegation(authorityId)).derived)
+      throw new CollaborationError(403,'automation_human_authority_required');
+    const sourceSpace=this.scheduledSpaces?.source(context,source);
+    if(this.scheduledSpaces&&sourceSpace===undefined)throw new CollaborationError(403,'automation_resource_denied');
+    const spaceId=sourceSpace??undefined;
+    const scheduledServerId=this.collaboration.execution.serverId??serverId;
+    const assertCurrent=()=>{
+      verifyLive?.();
+      const next=this.collaboration.executionSource(threadId,execution);
+      if(next.delegation.id!==authorityId||next.turnId!==turnId||
+        !this.collaboration.actors.allows(context,'automation.manage')||
+        !this.collaboration.conversationAllowed(context,source,'execution.delegate')||
+        this.scheduledSpaces?.source(context,source)!==sourceSpace)
+        throw new CollaborationError(403,'automation_resource_denied');
+    };
+    return {automations,context,authorityId,turnId,source,scheduledServerId,spaceId,assertCurrent};
+  }
   /** Entry point for the host-owned automation connector, bound to a live Human turn. */
   async conversationAutomation(
     session: ConversationRef & { execution?: { inputId?: string; turnId?: string } },
     request: AutomationCommand, assertToolCurrent: () => void,
     sourcePermissionMode?: ConversationInitialPermissionMode,
   ) {
-    const automations = this.automations;
-    if (!automations) throw new CollaborationError(503, 'automation_unavailable');
-    const { serverId, threadId, execution } = session;
-    if (serverId !== this.reference(threadId).serverId || !execution)
-      throw new CollaborationError(403, 'execution_delegation_required');
-    const source = { serverId, threadId };
-    const { context, authorityId, directHuman, turnId } = await this.collaboration.executionContext(threadId, execution);
-    if (!directHuman || !turnId || (await automations.checkDelegation(authorityId)).derived)
-      throw new CollaborationError(403, 'automation_human_authority_required');
-    const sourceSpace = this.scheduledSpaces?.source(context, source);
-    if (this.scheduledSpaces && sourceSpace === undefined) throw new CollaborationError(403, 'automation_resource_denied');
-    const spaceId = sourceSpace ?? undefined;
-    const scheduledServerId = this.collaboration.execution.serverId ?? serverId;
+    const { automations, context, authorityId, source, scheduledServerId, spaceId, assertCurrent } =
+      await this.automationCaller(session, assertToolCurrent);
     const args = request.arguments;
     if (request.command === 'create') {
       const { target } = request.arguments;
       if (!('serverId' in request.arguments) ||
         (target.kind === 'new-conversation' && request.arguments.serverId !== scheduledServerId) ||
-        (target.kind === 'existing-conversation' && (request.arguments.serverId !== serverId || target.threadId !== threadId)))
+        (target.kind === 'existing-conversation' && (request.arguments.serverId !== source.serverId || target.threadId !== source.threadId)))
         throw new CollaborationError(403, 'automation_resource_denied');
     }
-    const assertCurrent = () => {
-      assertToolCurrent();
-      const next = this.collaboration.executionSource(threadId, execution);
-      if (next.delegation.id !== authorityId || next.turnId !== turnId ||
-        !this.collaboration.actors.allows(context, 'automation.manage') ||
-        !this.collaboration.conversationAllowed(context, source, 'execution.delegate') ||
-        this.scheduledSpaces?.source(context, source) !== sourceSpace)
-        throw new CollaborationError(403, 'automation_resource_denied');
-    };
     assertCurrent();
-    return automations.command({ context, authorityId, sourcePermissionMode, execution: { source, scheduledServerId, spaceId } },
+    return automations.command({ context, authorityId, humanSession: true, sourcePermissionMode,
+      execution: { source, scheduledServerId, spaceId } },
       request.command, { ...args }, 'idempotencyKey' in request ? request.idempotencyKey : undefined, assertCurrent);
   }
   private assertAutomationTargetOwner(context: ActorContext, ref: ConversationRef): void {

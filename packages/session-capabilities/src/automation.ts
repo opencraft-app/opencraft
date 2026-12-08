@@ -1,6 +1,8 @@
 import {
   isConversationInitialPermissionMode,
   type AutomationCommand,
+  type AutomationGeneralAccess,
+  type AutomationRole,
   type AutomationSchedule,
   type ConversationRef,
 } from "@opencraft/appserver-protocol/collaboration";
@@ -27,6 +29,23 @@ const scheduleSchema = {
 const page = { limit: { ...integer, minimum: 1, maximum: 100 }, cursor: string };
 const id = { id: string },
   key = { key: { type: "string", maxLength: 128 } };
+const generalAccessSchema = {
+  oneOf: [
+    {
+      type: "object",
+      properties: { mode: { ...string, enum: ["added-members"] } },
+      required: ["mode"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: { mode: { ...string, enum: ["all-members"] }, role: { ...string, enum: ["viewer", "editor"] } },
+      required: ["mode", "role"],
+      additionalProperties: false,
+    },
+  ],
+} as const;
+const roleSchema = { ...string, enum: ["viewer", "editor", "owner"] } as const;
 const tool = (
   suffix: string,
   description: string,
@@ -77,13 +96,55 @@ export const AUTOMATION_SESSION_TOOLS = [
   ),
   tool("show", "Inspect one scheduled task and get the current revision before editing.", id, ["id"]),
   tool(
+    "access_read",
+    "Read who can access a scheduled task: its general access, added members and your own role. Use this before changing access.",
+    id,
+    ["id"],
+  ),
+  tool(
+    "access_set_general",
+    "Change whether every server member or only added members can access a scheduled task. All server members default to Editor, or can be limited to Viewer. Only an Owner can change access.",
+    { ...id, generalAccess: generalAccessSchema, ...key },
+    ["id", "generalAccess", "key"],
+  ),
+  tool(
+    "access_add_member",
+    "Add one server member to a scheduled task with a Viewer, Editor or Owner role. Only an Owner can add members.",
+    { ...id, actorId: string, role: roleSchema, ...key },
+    ["id", "actorId", "role", "key"],
+  ),
+  tool(
+    "access_set_role",
+    "Change one added member’s role on a scheduled task. The last Owner cannot be demoted. Only an Owner can change roles.",
+    { ...id, actorId: string, role: roleSchema, ...key },
+    ["id", "actorId", "role", "key"],
+  ),
+  tool(
+    "access_remove_member",
+    "Remove one added member from a scheduled task. The last Owner cannot be removed. Only an Owner can remove members.",
+    { ...id, actorId: string, ...key },
+    ["id", "actorId", "key"],
+  ),
+  tool(
+    "access_take_over",
+    "Take over a scheduled task that was paused because its executor is unavailable. You become its executor and the task resumes. You need an Editor or Owner role, and a task targeting a private conversation can only be taken over by that conversation’s owner.",
+    { ...id, ...key },
+    ["id", "key"],
+  ),
+  tool(
+    "targets",
+    "List conversations that can be chosen as automation targets. Pass a task id to list targets for that task’s executor (you need an Editor or Owner role); omit it to list your own shared conversations and private conversations.",
+    { id: string, cursor: string, limit: { ...integer, minimum: 1, maximum: 100 } },
+  ),
+  tool(
     "edit",
-    "Change the prompt or trigger of a scheduled task. Get its current revision with automation_show first.",
+    "Change the prompt, trigger or initial permission mode of a scheduled task. Get its current revision with automation_show first. A permission mode applies only to tasks that open fresh conversations.",
     {
       ...id,
       revision: integer,
       prompt: string,
       schedule: scheduleSchema,
+      initialPermissionMode: { ...string, enum: ["read-only", "accept-edits", "full"] },
       ...key,
     },
     ["id", "revision", "key"],
@@ -118,6 +179,21 @@ function number(value: unknown, max = Number.MAX_SAFE_INTEGER): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > max)
     throw Error("invalid_automation_arguments");
   return value;
+}
+function role(value: unknown): AutomationRole {
+  if (value === "viewer" || value === "editor" || value === "owner") return value;
+  throw Error("invalid_automation_role");
+}
+function generalAccess(value: unknown): AutomationGeneralAccess {
+  const input = record(value);
+  if (input.mode === "added-members" && Object.keys(input).length === 1) return { mode: "added-members" };
+  if (
+    input.mode === "all-members" &&
+    Object.keys(input).length === 2 &&
+    (input.role === "viewer" || input.role === "editor")
+  )
+    return { mode: "all-members", role: input.role };
+  throw Error("invalid_automation_general_access");
 }
 function schedule(value: unknown): AutomationSchedule {
   const input = record(value);
@@ -154,6 +230,45 @@ async function requestFor(
     ...(cursor === undefined ? {} : { cursor: text(cursor, 2048) }),
   };
   switch (name) {
+    case "automation_access_read":
+      return { command: "access.read", arguments: { id: text(id) } };
+    case "automation_access_set_general":
+      return {
+        command: "access.set-general",
+        arguments: { id: text(id), generalAccess: generalAccess(input.generalAccess) },
+        idempotencyKey: text(key, 128),
+      };
+    case "automation_access_add_member":
+    case "automation_access_set_role":
+      return {
+        command: name === "automation_access_add_member" ? "access.add-member" : "access.set-role",
+        arguments: { id: text(id), actorId: text(input.actorId), role: role(input.role) },
+        idempotencyKey: text(key, 128),
+      };
+    case "automation_access_remove_member":
+      return {
+        command: "access.remove-member",
+        arguments: { id: text(id), actorId: text(input.actorId) },
+        idempotencyKey: text(key, 128),
+      };
+    case "automation_access_take_over":
+      return {
+        command: "access.take-over",
+        arguments: { id: text(id) },
+        idempotencyKey: text(key, 128),
+      };
+    case "automation_targets": {
+      const resolved = await destination();
+      return {
+        command: "targets",
+        arguments: {
+          serverId: resolved.serverId,
+          ...(id === undefined ? {} : { id: text(id) }),
+          ...(cursor === undefined ? {} : { cursor: text(cursor, 2048) }),
+          ...(limit === undefined ? {} : { limit: number(limit, 100) }),
+        },
+      };
+    }
     case "automation_create_new": {
       const { initialPermissionMode } = input;
       if (initialPermissionMode !== undefined && !isConversationInitialPermissionMode(initialPermissionMode))
@@ -200,7 +315,11 @@ async function requestFor(
     case "automation_show":
       return { command: "show", arguments: { id: text(id) } };
     case "automation_edit": {
-      if (input.prompt === undefined && input.schedule === undefined) throw Error("automation_edit_required");
+      const { initialPermissionMode } = input;
+      if (initialPermissionMode !== undefined && !isConversationInitialPermissionMode(initialPermissionMode))
+        throw Error("invalid_automation_permission_mode");
+      if (input.prompt === undefined && input.schedule === undefined && initialPermissionMode === undefined)
+        throw Error("automation_edit_required");
       return {
         command: "update",
         idempotencyKey: text(key, 128),
@@ -209,6 +328,7 @@ async function requestFor(
           revision: number(input.revision),
           ...(input.prompt === undefined ? {} : { prompt: text(input.prompt, 16384) }),
           ...(input.schedule === undefined ? {} : { schedule: schedule(input.schedule) }),
+          ...(initialPermissionMode === undefined ? {} : { initialPermissionMode }),
         },
       };
     }

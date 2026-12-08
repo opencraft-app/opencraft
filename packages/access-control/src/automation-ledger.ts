@@ -46,6 +46,12 @@ export interface AutomationCaller {
   authorityId?: string;
   /** Only the execution Broker may attach this scope after direct Human input admission. */
   execution?: { source: ConversationRef; scheduledServerId: string; spaceId?: string };
+  /**
+   * Set only by the session MCP/CLI after the Broker verified a direct Human
+   * turn. Such calls act with that Human's automation role instead of the
+   * legacy execution-bound creator scope. Automated turns cannot set it.
+   */
+  humanSession?: boolean;
   /** Verified source settings at invocation time, not part of the request identity. */
   sourcePermissionMode?: ConversationInitialPermissionMode;
   /** Admission decision for the member named in an access mutation. */
@@ -179,9 +185,11 @@ export class AutomationLedger {
     const actorId = caller.context.actorId;
     const privateOwner = this.privateTargetOwner(value);
     if (privateOwner !== undefined && privateOwner !== actorId) return undefined;
-    // Execution-bound callers keep their existing scope until the session MCP
-    // adopts the Human's automation permissions.
-    if (caller.authorityId && (value.creatorActorId !== actorId || !this.scopedTargetAllowed(caller, value))) return undefined;
+    // A direct Human session call carries the Human's automation role. Legacy
+    // execution-bound callers keep their creator scope until the session
+    // surface is explicitly admitted by its Broker.
+    if (caller.authorityId && !caller.humanSession
+      && (value.creatorActorId !== actorId || !this.scopedTargetAllowed(caller, value))) return undefined;
     if (privateOwner !== undefined) return automationRole(this.accessView(value), actorId);
     if (this.isAdministrator(actorId)) return 'owner';
     return automationRole(automationAccess(value), actorId);
@@ -190,7 +198,7 @@ export class AutomationLedger {
     return !!this.row("SELECT 1 FROM actor_members WHERE actor_id=? AND role='admin' AND enabled=1", actorId);
   }
   private canStopWithoutReading(caller: AutomationCaller, value: Automation, command: string): boolean {
-    if (caller.authorityId || command !== 'pause' && command !== 'delete'
+    if (caller.authorityId && !caller.humanSession || command !== 'pause' && command !== 'delete'
       || this.privateTargetOwner(value) === undefined || this.effectiveRole(caller, value)) return false;
     // A conversation owner can revoke read access without making the automation
     // impossible for its own Owners or an administrator to stop or remove.
@@ -265,7 +273,7 @@ export class AutomationLedger {
     if (this.canStopWithoutReading(caller, current, command)) return this.stopReceipt(task);
     // Only this exact previously authorized change can replay after it removed
     // its own authority. The access receipt contains no conversation or run data.
-    if (!caller.authorityId && (command === 'access.remove-member' || command === 'access.set-role')
+    if ((!caller.authorityId || caller.humanSession) && (command === 'access.remove-member' || command === 'access.set-role')
       && body.actorId === caller.context.actorId && value.effectiveRole !== undefined && value.effectiveRole !== 'owner') return receipt;
     const role = command === 'create' ? 'viewer' : this.minimumMutationRole(command);
     this.requireRole(caller, current, role);
@@ -407,7 +415,7 @@ export class AutomationLedger {
         const id = randomUUID(), schedule = parseAutomationSchedule(body.schedule);
         let grant: AutomationGrant;
         if (scope) {
-          if (caller.authorityId && (!caller.execution || !this.scopedTargetAllowed(caller, scope)))
+          if (caller.authorityId && !caller.humanSession && !this.scopedTargetAllowed(caller, scope))
             throw new AutomationError('automation_human_authority_required', 403);
           grant = { ...scope, id: scope.target.kind === 'script' ? randomUUID() : '', taskId: id,
             actorId: caller.context.actorId, generation: caller.context.generation, createdAt: this.now, revokedAt: null };
@@ -440,7 +448,8 @@ export class AutomationLedger {
       if (!stopOnly) this.requireRole(caller, value, minimum);
       if (command === 'update' && value.target.kind === 'script') this.requireScriptEditor(caller);
       if (AUTOMATION_ACCESS_COMMANDS.some(accessCommand => accessCommand === command)) {
-        if (caller.authorityId) throw new AutomationError('automation_human_authority_required', 403);
+        if (caller.authorityId && !caller.humanSession)
+          throw new AutomationError('automation_human_authority_required', 403);
         if (value.privateTarget) throw new AutomationError('automation_private_target', 409);
         value.access = changeAutomationAccess(automationAccess(value), command, body, actorId =>
           caller.admittedMember === actorId && !!this.row("SELECT 1 FROM actors WHERE id=? AND kind='human' AND enabled=1", actorId));
@@ -450,7 +459,8 @@ export class AutomationLedger {
       }
       if (command === 'access.take-over') {
         automationFields(body, ['id']);
-        if (caller.authorityId) throw new AutomationError('automation_human_authority_required', 403);
+        if (caller.authorityId && !caller.humanSession)
+          throw new AutomationError('automation_human_authority_required', 403);
         const actorId = caller.context.actorId;
         const privateOwner = this.privateTargetOwner(value);
         if (privateOwner !== undefined && privateOwner !== actorId) throw new AutomationError('automation_private_target', 409);
@@ -532,7 +542,8 @@ export class AutomationLedger {
         if ((value.target.kind === 'once' || value.target.kind === 'cron') && value.target.kind !== value.schedule.kind)
           throw new AutomationError('automation_schedule_target_mismatch');
         if (scope) {
-          if (scope.target.kind !== value.target.kind || caller.authorityId && !this.scopedTargetAllowed(caller, scope))
+          if (scope.target.kind !== value.target.kind
+            || caller.authorityId && !caller.humanSession && !this.scopedTargetAllowed(caller, scope))
             throw new AutomationError('automation_resource_denied', 403);
           if (scope.target.kind === 'script') {
             const context = this.executor(value);

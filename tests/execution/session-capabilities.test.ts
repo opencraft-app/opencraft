@@ -325,3 +325,290 @@ test('native Host Git Turn audience is exact and mixed/forged selectors cannot d
   }
   assert.equal(seen.length, 1);
 });
+
+test('automation session tools act with the Human role and refuse a Viewer', async t => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { randomBytes } = await import("node:crypto");
+  const { openServerDatabase } = await import("../../packages/storage-node/src/server/index");
+  const { ActorStore } = await import("../../packages/access-control/src/actors");
+  const { OrchestrationRuntimeWorker } = await import("../../packages/access-control/src/orchestration-runtime-store");
+  const { ProjectAutomations } = await import("../../packages/access-control/src/automation-runtime");
+  const { createAutomationCapability, AUTOMATION_SESSION_TOOLS } = await import("../../packages/session-capabilities/src/automation");
+  const root = await mkdtemp(join(tmpdir(), "oc-session-automation-"));
+  const owner = await openServerDatabase(root), actors = new ActorStore(owner);
+  const human = (subject: string) => actors.resolveHuman({
+    provider: "local", subject, displayName: subject, expiresAt: Date.now() + 3_600_000,
+  })!;
+  const author = human("author"), editor = human("editor"), viewer = human("viewer"), temporary = human("temporary");
+  const limited = human("limited");
+  const contexts = new Map([author, editor, viewer, temporary, limited].map(context => [context.actorId, context]));
+  const worker = new OrchestrationRuntimeWorker(join(root, "opencraft-server.sqlite"));
+  await worker.start();
+  const dispatched: string[] = [];
+  const service = new ProjectAutomations(worker, {
+    admitsMember: actorId => contexts.has(actorId),
+    executorContext: actorId => contexts.get(actorId),
+    async targets(_context, _caller, serverId) {
+      return { conversations: [{ ref: { serverId, threadId: "author-thread" }, title: "Author thread" }],
+        nextCursor: null };
+    },
+    async validate() { return "permission-snapshot"; },
+    async dispatch(_automation, run) { dispatched.push(run.key); return { state: "completed" }; },
+    async inspect() { return { state: "completed" }; },
+    async resolveExisting(serverId, target) {
+      return { serverId, target: { ...target, environment: "host" }, projectId: null,
+        permissionProfile: "read-only", permissionSnapshot: "scope" };
+    },
+    async resolveNew(serverId, target) {
+      return { serverId, target: { ...target, environment: "host" }, projectId: null,
+        permissionProfile: "read-only", permissionSnapshot: "scope" };
+    },
+  });
+  await service.start();
+  const capabilities = new SessionCapabilities();
+  const sessionFor = (threadId: string) => ({ serverId: "server", threadId,
+    execution: { inputId: "input-" + threadId, turnId: "turn-" + threadId, executionId: "execution-" + threadId } });
+  const threadActor = new Map([["author-thread", author], ["editor-thread", editor], ["viewer-thread", viewer], ["admin-thread", temporary], ["limited-thread", limited]]);
+  capabilities.resolveContext(async session => ({
+    host: { id: "host", engine: "codex" },
+    ...(session.execution && threadActor.has(session.threadId) ? {
+      actor: { id: threadActor.get(session.threadId)!.actorId,
+        generation: threadActor.get(session.threadId)!.generation, bindings: [] },
+    } : {}),
+  }));
+  const callerFor = (session: import("@opencraft/session-capabilities").CapabilitySession) => {
+    const context = contexts.get(session.context!.actor!.id)!;
+    return { context, authorityId: "delegation-" + context.actorId, humanSession: true, sourcePermissionMode: (session.threadId === "limited-thread" ? "read-only" : "full") as "read-only" | "full",
+      execution: { source: { serverId: "server", threadId: session.threadId }, scheduledServerId: "server" } };
+  };
+  capabilities.register(createAutomationCapability({
+    enabled: () => true,
+    async destination() { return { serverId: "server", cwd: root }; },
+    async execute(session, request, signal) {
+      signal.throwIfAborted();
+      return service.command(callerFor(session), request.command, request.arguments,
+        "idempotencyKey" in request ? request.idempotencyKey : undefined);
+    },
+  }));
+  const mcp = new SessionCapabilityMcp(capabilities, randomBytes(32));
+  await mcp.listen();
+  const clients: { close(): Promise<void> }[] = [];
+  t.after(async () => {
+    await Promise.all(clients.map(client => client.close()));
+    await mcp.close(); await service.close(); await worker.close(); actors.close(); await owner.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const open = async (threadId: string, actorContext: typeof author) => {
+    const session = sessionFor(threadId);
+    const reservation = mcp.prepareExecution({ memoryOnly: true });
+    reservation.bind(session);
+    const config = reservation.configuration as { url: string; http_headers: Record<string, string> };
+    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+    const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+    const client = new Client({ name: "session-automation-" + threadId, version: "1" });
+    clients.push(client);
+    await client.connect(new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { headers: config.http_headers } }));
+    const call = async (tool: string, args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name: "automation_" + tool, arguments: args });
+      const [item] = result.content as { type: string; text: string }[];
+      return { isError: result.isError === true, value: JSON.parse(item!.text) };
+    };
+    await capabilities.refresh(session);
+    const declared = mcp.config(session)?.tools as Record<string, { approval_mode?: string }>;
+    assert.equal(declared["automation_access_read"]?.approval_mode, "approve");
+    assert.equal(declared["automation_edit"]?.approval_mode, "approve");
+    assert.ok(AUTOMATION_SESSION_TOOLS.every(tool => tool.approval === "preauthorized"));
+    return { client, call, actorContext };
+  };
+  const sessionOwner = await open("author-thread", author);
+  const sessionEditor = await open("editor-thread", editor);
+  const sessionViewer = await open("viewer-thread", viewer);
+  const sessionLimited = await open("limited-thread", limited);
+  const names = (await sessionOwner.client.listTools()).tools.map(tool => tool.name);
+  for (const name of ["automation_list", "automation_show", "automation_edit", "automation_pause",
+    "automation_resume", "automation_run_now", "automation_delete", "automation_access_read",
+    "automation_access_set_general", "automation_access_add_member", "automation_access_set_role",
+    "automation_access_remove_member", "automation_access_take_over", "automation_targets"])
+    assert.ok(names.includes(name), name);
+  const task = await service.command({ context: author }, "create", {
+    serverId: "server", target: { kind: "existing-conversation", threadId: "author-thread", prompt: "Say OK" },
+    schedule: { kind: "cron", expression: "0 9 * * *", timezone: "UTC" },
+  }, "create-shared") as { id: string; revision: number };
+  const ownerAccess = await sessionOwner.call("access_read", { id: task.id });
+  assert.equal(ownerAccess.isError, false);
+  assert.equal(ownerAccess.value.effectiveRole, "owner");
+  assert.deepEqual(ownerAccess.value.generalAccess, { mode: "all-members", role: "editor" });
+  assert.deepEqual(ownerAccess.value.members, [{ actorId: author.actorId, role: "owner" }]);
+  assert.equal((await sessionOwner.call("access_add_member", {
+    id: task.id, actorId: editor.actorId, role: "viewer", key: "add-editor",
+  })).isError, false);
+  assert.equal((await sessionOwner.call("access_set_role", {
+    id: task.id, actorId: editor.actorId, role: "editor", key: "promote-editor",
+  })).isError, false);
+  assert.equal((await sessionOwner.call("access_add_member", {
+    id: task.id, actorId: viewer.actorId, role: "viewer", key: "add-viewer",
+  })).isError, false);
+  assert.equal((await sessionOwner.call("access_add_member", {
+    id: task.id, actorId: temporary.actorId, role: "viewer", key: "add-temporary",
+  })).isError, false);
+  const removed = await sessionOwner.call("access_remove_member", {
+    id: task.id, actorId: temporary.actorId, key: "remove-temporary",
+  });
+  assert.equal(removed.isError, false);
+  assert.equal(removed.value.members.some((member: { actorId: string }) => member.actorId === temporary.actorId), false);
+  assert.deepEqual((await sessionOwner.call("access_set_general", {
+    id: task.id, generalAccess: { mode: "all-members", role: "viewer" }, key: "narrow-general",
+  })).value.generalAccess, { mode: "all-members", role: "viewer" });
+  const editorShow = await sessionEditor.call("show", { id: task.id });
+  assert.equal(editorShow.isError, false);
+  assert.equal(editorShow.value.effectiveRole, "editor");
+  assert.equal((await sessionEditor.call("list")).value.items[0].effectiveRole, "editor");
+  const edited = await sessionEditor.call("edit", {
+    id: task.id, revision: editorShow.value.revision, prompt: "Say OK again", key: "edit-shared",
+  });
+  assert.equal(edited.isError, false);
+  assert.equal((await sessionEditor.call("pause", { id: task.id, key: "pause-shared" })).isError, false);
+  assert.equal((await sessionEditor.call("resume", { id: task.id, key: "resume-shared" })).isError, false);
+  const run = await sessionEditor.call("run_now", { id: task.id, key: "run-shared" });
+  assert.equal(run.isError, false);
+  for (let attempt = 0; attempt < 100 && dispatched.length === 0; attempt++)
+    await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(dispatched.length, 1);
+  assert.equal((await sessionEditor.call("delete", { id: task.id, key: "delete-editor" })).isError, true);
+  for (const [tool, args] of [
+    ["access_set_general", { id: task.id, generalAccess: { mode: "added-members" }, key: "editor-general" }],
+    ["access_add_member", { id: task.id, actorId: temporary.actorId, role: "viewer", key: "editor-add" }],
+    ["access_set_role", { id: task.id, actorId: viewer.actorId, role: "editor", key: "editor-role" }],
+    ["access_remove_member", { id: task.id, actorId: viewer.actorId, key: "editor-remove" }],
+  ] as const) assert.equal((await sessionEditor.call(tool, args)).isError, true, tool);
+
+  const viewerShow = await sessionViewer.call("show", { id: task.id });
+  assert.equal(viewerShow.isError, false);
+  assert.equal(viewerShow.value.effectiveRole, "viewer");
+  assert.equal((await sessionViewer.call("access_read", { id: task.id })).value.effectiveRole, "viewer");
+  assert.equal((await sessionViewer.call("list")).value.items[0].effectiveRole, "viewer");
+  assert.equal((await sessionViewer.call("runs", { id: task.id })).value.effectiveRole, "viewer");
+  for (const [tool, args] of [
+    ["edit", { id: task.id, revision: edited.value.revision, prompt: "Viewer edit", key: "viewer-edit" }],
+    ["pause", { id: task.id, key: "viewer-pause" }],
+    ["resume", { id: task.id, key: "viewer-resume" }],
+    ["run_now", { id: task.id, key: "viewer-run" }],
+    ["delete", { id: task.id, key: "viewer-delete" }],
+    ["access_set_general", { id: task.id, generalAccess: { mode: "added-members" }, key: "viewer-general" }],
+    ["access_add_member", { id: task.id, actorId: temporary.actorId, role: "viewer", key: "viewer-add" }],
+    ["access_set_role", { id: task.id, actorId: viewer.actorId, role: "editor", key: "viewer-role" }],
+    ["access_remove_member", { id: task.id, actorId: editor.actorId, key: "viewer-remove" }],
+  ] as const) {
+    const refused = await sessionViewer.call(tool, args);
+    assert.equal(refused.isError, true, tool);
+    assert.match(refused.value.error, /automation_(?:role_denied|unavailable)/u);
+  }
+  const opened = await sessionEditor.call("targets", {});
+  assert.equal(opened.isError, false);
+  assert.equal(opened.value.conversations[0].ref.threadId, "author-thread");
+  assert.equal((await sessionViewer.call("targets", { id: task.id })).value.error, "automation_role_denied");
+
+  const takeover = await sessionEditor.call("access_take_over", { id: task.id, key: "take-over" });
+  assert.equal(takeover.isError, false);
+  assert.equal(takeover.value.executorActorId, editor.actorId);
+  assert.equal(takeover.value.enabled, true);
+  assert.equal(takeover.value.effectiveRole, "editor");
+  assert.equal((await sessionViewer.call("access_take_over", { id: task.id, key: "viewer-take-over" })).value.error,
+    "automation_role_denied");
+
+  const created = await sessionEditor.call("create", {
+    prompt: "Editor follow-up", schedule: { cron: "0 10 * * *", timezone: "UTC" }, key: "editor-create",
+  });
+  assert.equal(created.isError, false);
+
+  const fresh = await service.command({ context: author }, "create", {
+    serverId: "server",
+    target: { kind: "new-conversation", cwd: root, prompt: "Fresh read-only", initialPermissionMode: "read-only" },
+    schedule: { kind: "cron", expression: "0 14 * * *", timezone: "UTC" },
+  }, "create-fresh") as { id: string };
+  const freshShow = await sessionLimited.call("show", { id: fresh.id });
+  assert.equal(freshShow.value.effectiveRole, "editor");
+  const raised = await sessionLimited.call("edit", {
+    id: fresh.id, revision: freshShow.value.revision, initialPermissionMode: "full", key: "raise-mode",
+  });
+  assert.equal(raised.isError, true);
+  assert.equal(raised.value.error, "automation_permission_exceeds_source");
+  const kept = await sessionLimited.call("edit", {
+    id: fresh.id, revision: freshShow.value.revision, initialPermissionMode: "read-only", key: "keep-mode",
+  });
+  assert.equal(kept.isError, false);
+  assert.equal(kept.value.target.initialPermissionMode, "read-only");
+
+  const privateTask = await service.command({ context: author }, "create", {
+    serverId: "server", target: { kind: "existing-conversation", threadId: "private-thread", prompt: "Private target" },
+    schedule: { kind: "cron", expression: "0 12 * * *", timezone: "UTC" },
+  }, "create-private") as { id: string };
+  owner.database.prepare(
+    "INSERT INTO thread_access(server_id,thread_id,creator_actor_id,access_mode,revision,updated_at) VALUES(?,?,?,?,?,?)",
+  ).run("server", "private-thread", viewer.actorId, "private", 1, Date.now());
+  owner.database.prepare("INSERT INTO actor_members(actor_id,role,enabled) VALUES(?,?,?)")
+    .run(temporary.actorId, "admin", 1);
+  const sessionAdmin = await open("admin-thread", temporary);
+  const privateShow = await sessionOwner.call("show", { id: privateTask.id });
+  assert.equal(privateShow.isError, true);
+  assert.equal(privateShow.value.error, "automation_unavailable");
+  assert.equal((await sessionEditor.call("pause", { id: privateTask.id, key: "private-editor-pause" })).value.error,
+    "automation_unavailable");
+  const privatePause = await sessionOwner.call("pause", { id: privateTask.id, key: "private-pause" });
+  assert.equal(privatePause.isError, false);
+  assert.deepEqual(privatePause.value, { id: privateTask.id, revision: 2, enabled: false });
+  assert.deepEqual(await sessionOwner.call("pause", { id: privateTask.id, key: "private-pause" }), privatePause);
+  const privateDelete = await sessionAdmin.call("delete", { id: privateTask.id, key: "private-delete" });
+  assert.equal(privateDelete.isError, false);
+  assert.deepEqual(privateDelete.value, { id: privateTask.id, revision: 3, enabled: false });
+  assert.equal((await sessionAdmin.call("show", { id: privateTask.id })).value.error, "automation_unavailable");
+
+  const transfer = await service.command({ context: author }, "create", {
+    serverId: "server", target: { kind: "existing-conversation", threadId: "author-thread", prompt: "Transfer me" },
+    schedule: { kind: "cron", expression: "0 11 * * *", timezone: "UTC" },
+  }, "create-transfer") as { id: string };
+  assert.equal((await sessionOwner.call("access_add_member", {
+    id: transfer.id, actorId: editor.actorId, role: "owner", key: "add-second-owner",
+  })).isError, false);
+  assert.equal((await sessionOwner.call("access_set_general", {
+    id: transfer.id, generalAccess: { mode: "added-members" }, key: "transfer-general",
+  })).isError, false);
+  const demotion = await service.command({ context: author }, "create", {
+    serverId: "server", target: { kind: "existing-conversation", threadId: "author-thread", prompt: "Demote me" },
+    schedule: { kind: "cron", expression: "0 13 * * *", timezone: "UTC" },
+  }, "create-demotion") as { id: string };
+  assert.equal((await sessionOwner.call("access_add_member", {
+    id: demotion.id, actorId: editor.actorId, role: "owner", key: "demotion-owner",
+  })).isError, false);
+  assert.equal((await sessionOwner.call("access_set_general", {
+    id: demotion.id, generalAccess: { mode: "added-members" }, key: "demotion-general",
+  })).isError, false);
+  const demoted = await sessionOwner.call("access_set_role", {
+    id: demotion.id, actorId: author.actorId, role: "editor", key: "demote-self",
+  });
+  assert.equal(demoted.isError, false);
+  assert.equal(demoted.value.effectiveRole, "editor");
+  assert.deepEqual(await sessionOwner.call("access_set_role", {
+    id: demotion.id, actorId: author.actorId, role: "editor", key: "demote-self",
+  }), demoted);
+  assert.equal((await sessionEditor.call("delete", { id: demotion.id, key: "delete-demotion" })).isError, false);
+  const left = await sessionOwner.call("access_remove_member", {
+    id: transfer.id, actorId: author.actorId, key: "remove-self",
+  });
+  assert.equal(left.isError, false);
+  assert.equal(left.value.effectiveRole, null);
+  assert.deepEqual(await sessionOwner.call("access_remove_member", {
+    id: transfer.id, actorId: author.actorId, key: "remove-self",
+  }), left);
+  assert.equal((await sessionOwner.call("show", { id: transfer.id })).value.error, "automation_unavailable");
+  assert.equal((await sessionEditor.call("show", { id: transfer.id })).value.effectiveRole, "owner");
+  assert.equal((await sessionEditor.call("delete", { id: transfer.id, key: "delete-transfer" })).isError, false);
+
+  assert.equal((await sessionOwner.call("show", { id: task.id })).isError, false);
+  assert.equal((await sessionOwner.call("delete", { id: task.id, key: "delete-shared" })).isError, false);
+  const gone = await sessionViewer.call("show", { id: task.id });
+  assert.equal(gone.isError, true);
+  assert.equal(gone.value.error, "automation_unavailable");
+});

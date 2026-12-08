@@ -4,7 +4,7 @@ export async function threadCli(argv: string[], parse: typeof parseThreadCommand
   const { readFile, lstat } = await import('node:fs/promises');
   const { dirname, join } = await import('node:path');
   const help = `opencraft thread <command> [options]
-opencraft automation <list|show|create|update|pause|resume|delete|run|runs> [options]
+opencraft automation <list|show|create|update|pause|resume|delete|run|runs|access|set-general|add-member|set-role|remove-member|take-over> [options]
   automation list --project-id <id> [--cursor <cursor>] [--limit <1..100>]
   automation show <id>
   automation create --grant-id <human-grant-id> --schedule <JSON> --idempotency-key <key>
@@ -12,6 +12,12 @@ opencraft automation <list|show|create|update|pause|resume|delete|run|runs> [opt
   automation pause|resume|delete <id> --idempotency-key <key>
   automation run <id> --occurrence-id <id> --run-key <automationId:revision:occurrenceId> --idempotency-key <key>
   automation runs <id> [--cursor <cursor>] [--limit <1..100>]
+  automation access <id>
+  automation set-general <id> <added-members|viewer|editor> --idempotency-key <key>
+  automation add-member <id> <actor-id> <viewer|editor|owner> --idempotency-key <key>
+  automation set-role <id> <actor-id> <viewer|editor|owner> --idempotency-key <key>
+  automation remove-member <id> <actor-id> --idempotency-key <key>
+  automation take-over <id> --idempotency-key <key>
 Every command accepts --help and --json. Schedule JSON uses kind=once with at (Unix ms), or kind=cron with expression and IANA timezone.
 Create requires a human project grant from the authenticated automation grant API.
   context (also: opencraft context)
@@ -36,7 +42,7 @@ This launcher is bound to the execution that opened it. Rediscover with opencraf
   let key: string | undefined;
   if(argv[0]==='automation') {
     argv.shift();const action=argv.shift();
-    const allowed:Record<string,string[]>={list:['projectId','cursor','limit'],show:[],create:['grantId','schedule'],update:['revision','schedule'],pause:[],resume:[],delete:[],run:['occurrenceId','runKey'],runs:['cursor','limit']};
+    const allowed:Record<string,string[]>={list:['projectId','cursor','limit'],show:[],create:['grantId','schedule'],update:['revision','schedule'],pause:[],resume:[],delete:[],run:['occurrenceId','runKey'],runs:['cursor','limit'],access:[],'set-general':[],'add-member':[],'set-role':[],'remove-member':[],'take-over':[]};
     if(!action || !allowed[action])throw Error('Unknown automation command; use --help');
     const options:Record<string,string>={'--project-id':'projectId','--cursor':'cursor','--limit':'limit','--grant-id':'grantId','--schedule':'schedule','--revision':'revision','--run-key':'runKey','--occurrence-id':'occurrenceId'};
     const positions:string[]=[],seen=new Set<string>();
@@ -51,10 +57,23 @@ This launcher is bound to the execution that opened it. Rediscover with opencraf
       if(option==='--idempotency-key'){key=value;continue;}
       args[field!]=field==='schedule'?JSON.parse(value):['limit','revision'].includes(field!)?Number(value):value;
     }
-    if(['list','create'].includes(action)){if(positions.length)throw Error('Unexpected positional argument');}
-    else {if(positions.length!==1)throw Error('One automation identifier required');args.id=positions[0];}
-    if(!['list','show','runs'].includes(action) && !key)throw Error('An explicit --idempotency-key is required');
-    command='automation.'+action;
+    const arity:Record<string,number>={list:0,create:0,update:1,pause:1,resume:1,delete:1,run:1,runs:1,show:1,access:1,'set-general':2,'add-member':3,'set-role':3,'remove-member':2,'take-over':1};
+    if(positions.length!==arity[action]!)throw Error(arity[action]===1?'One automation identifier required':'Unexpected positional argument');
+    if(positions.length)args.id=positions[0];
+    if(action==='set-general'){
+      const mode=positions[1];
+      if(mode==='added-members')args.generalAccess={mode};
+      else if(mode==='viewer'||mode==='editor')args.generalAccess={mode:'all-members',role:mode};
+      else throw Error('General access must be added-members, viewer or editor');
+    }
+    if(action==='add-member'||action==='set-role'){
+      if(positions[2]!=='viewer'&&positions[2]!=='editor'&&positions[2]!=='owner')throw Error('Role must be viewer, editor or owner');
+      args.actorId=positions[1];args.role=positions[2];
+    }
+    if(action==='remove-member')args.actorId=positions[1];
+    if(!['list','show','runs','access'].includes(action) && !key)throw Error('An explicit --idempotency-key is required');
+    command=['access','set-general','add-member','set-role','remove-member','take-over'].includes(action)
+      ?'automation.access.'+(action==='access'?'read':action):'automation.'+action;
   } else {
   ({command,arguments:args,idempotencyKey:key}=parse(argv));
   }
