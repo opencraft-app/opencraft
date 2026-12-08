@@ -10,6 +10,10 @@ import {
 import type { ThreadPublication } from "./thread-publication.js";
 import type { NativeEnvironmentLaunch, NativeRequestPolicy } from "./orchestration-callback-lane.js";
 
+const ACTIVE_HISTORY_READS = 4;
+const WAITING_HISTORY_READS = 32;
+const HISTORY_QUEUE_WAIT_MS = 5_000;
+
 const object = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 const failure = (id: unknown, large = false) => ({
@@ -38,7 +42,7 @@ export function createOrchestrationHistoryRelay(
 ) {
   const reads = new CodexCoreReadIsolation(async () => ({ nativeSocket: target }), {
     maxPayload: CODEX_HISTORY_MAX_BYTES,
-    concurrency: 4,
+    concurrency: ACTIVE_HISTORY_READS,
     queue: 0,
     timeoutMs: 30_000,
     direct: true,
@@ -60,14 +64,50 @@ export function createOrchestrationHistoryRelay(
       )
     : undefined;
   const sockets = new Set<WebSocket>();
+  const forwardedLifetimes = new WeakMap<WebSocket, AbortSignal>();
+  const shutdown = new AbortController();
+  const waiting = new Set<() => void>();
   let active = 0;
-  async function serve(m: Record<string, unknown>, signal: AbortSignal, deliver: (value: unknown) => Promise<void>) {
-    if (active >= 4) {
-      await deliver(failure(m.id));
+  let waitingBytes = 0;
+
+  function admit(message: Record<string, unknown>, signal: AbortSignal): boolean | Promise<boolean> {
+    if (signal.aborted) return false;
+    if (active < ACTIVE_HISTORY_READS) {
+      active++;
+      return true;
+    }
+    if (waiting.size >= WAITING_HISTORY_READS) return false;
+    // Queue messages only, within a separate byte cap; no reply may buffer here.
+    const bytes = Buffer.byteLength(JSON.stringify(message));
+    if (waitingBytes + bytes > CODEX_HISTORY_MAX_BYTES) return false;
+    waitingBytes += bytes;
+    return new Promise<boolean>(resolve => {
+      const deadline = performance.now() + HISTORY_QUEUE_WAIT_MS;
+      const timer = setTimeout(() => finish(false), HISTORY_QUEUE_WAIT_MS);
+      const cancel = () => finish(false);
+      const start = () => finish(!signal.aborted && performance.now() < deadline);
+      function finish(admitted: boolean) {
+        waiting.delete(start);
+        waitingBytes -= bytes;
+        clearTimeout(timer);
+        signal.removeEventListener("abort", cancel);
+        if (admitted) active++;
+        resolve(admitted);
+      }
+      waiting.add(start);
+      signal.addEventListener("abort", cancel, { once: true });
+    });
+  }
+
+  async function serve(m: Record<string, unknown>, life: AbortSignal, deliver: (value: unknown) => Promise<void>) {
+    const signal = AbortSignal.any([life, shutdown.signal]);
+    const admission = admit(m, signal);
+    if (!(typeof admission === "boolean" ? admission : await admission)) {
+      if (!signal.aborted) await deliver(failure(m.id));
       return;
     }
-    active++;
     try {
+      if (signal.aborted) return;
       const params = object(m.params),
         refs = publication.references(params);
       const unavailable = { id: m.id, error: { code: -32004, message: "Conversation not found or unavailable" } };
@@ -128,25 +168,30 @@ export function createOrchestrationHistoryRelay(
       await deliver(reply);
     } finally {
       active--;
+      // A waiter takes the freed slot synchronously so new arrivals cannot overtake it.
+      while (active < ACTIVE_HISTORY_READS && waiting.size > 0) {
+        waiting.values().next().value?.();
+      }
     }
   }
   return {
     async forward(socket: WebSocket, m: Record<string, unknown>) {
-      const controller = new AbortController(),
-        abort = () => controller.abort();
-      socket.once("close", abort);
-      try {
-        await serve(m, controller.signal, async (value) => {
-          let wire = JSON.stringify(value);
-          if (Buffer.byteLength(wire) > CODEX_HISTORY_MAX_BYTES) wire = JSON.stringify(failure(m.id, true));
-          if (socket.readyState !== WebSocket.OPEN) return;
-          await new Promise<void>((resolve, reject) =>
-            socket.send(wire, (error) => (error ? reject(error) : resolve())),
-          );
-        });
-      } finally {
-        socket.off("close", abort);
+      let life = forwardedLifetimes.get(socket);
+      if (!life) {
+        const controller = new AbortController();
+        life = controller.signal;
+        if (socket.readyState !== WebSocket.OPEN) return;
+        socket.once("close", () => controller.abort());
+        forwardedLifetimes.set(socket, life);
       }
+      await serve(m, life, async (value) => {
+        if (shutdown.signal.aborted || socket.readyState !== WebSocket.OPEN) return;
+        let wire = JSON.stringify(value);
+        if (Buffer.byteLength(wire) > CODEX_HISTORY_MAX_BYTES) wire = JSON.stringify(failure(m.id, true));
+        await new Promise<void>((resolve, reject) =>
+          socket.send(wire, (error) => (error ? reject(error) : resolve())),
+        );
+      });
     },
     attach(socket: WebSocket) {
       if (sockets.size >= 32) {
@@ -193,7 +238,7 @@ export function createOrchestrationHistoryRelay(
         }
       }
       async function deliver(value: unknown) {
-        if (life.signal.aborted || socket.readyState !== WebSocket.OPEN) return;
+        if (shutdown.signal.aborted || life.signal.aborted || socket.readyState !== WebSocket.OPEN) return;
         const bytes = Buffer.from(JSON.stringify(value));
         if (bytes.length > CODEX_HISTORY_MAX_BYTES) {
           await deliver(failure(object(value).id, true));
@@ -239,6 +284,7 @@ export function createOrchestrationHistoryRelay(
       }
     },
     async close() {
+      shutdown.abort();
       reads.close();
       for (const socket of sockets) socket.terminate();
       await transcript?.close();

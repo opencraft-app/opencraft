@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { WebSocketServer } from "ws";
+import { AppServerRpcError, JsonRpcAppServerClient } from "@opencraft/appserver-client";
+import { WebSocketTransport } from "@opencraft/appserver-transport-websocket";
+import { createOrchestrationHistoryRelay } from "../../apps/codex-core/src/orchestration-history-relay";
+import { ThreadPublication } from "../../apps/codex-core/src/thread-publication";
+
+async function fixture(t: import("node:test").TestContext, burstSize: number) {
+  const root = await mkdtemp(join(tmpdir(), "orchestration-history-"));
+  const endpoint = join(root, "native.sock");
+  const native = createServer();
+  const nativeSockets = new WebSocketServer({ server: native });
+  const started = Promise.withResolvers<void>();
+  const receivedBurst = Promise.withResolvers<void>();
+  const drain = Promise.withResolvers<void>();
+  let received = 0;
+  let reading = 0;
+  let peak = 0;
+  nativeSockets.on("connection", (socket) =>
+    socket.on("message", async (raw) => {
+      const { id, method, params } = JSON.parse(String(raw));
+      if (id === undefined) return;
+      if (method === "thread/turns/list") {
+        peak = Math.max(peak, ++reading);
+        if (reading === 4) started.resolve();
+        await drain.promise;
+        reading--;
+      }
+      socket.send(
+        JSON.stringify({
+          id,
+          result:
+            method === "initialize"
+              ? {}
+              : {
+                  data: [{ id: params.threadId }],
+                  nextCursor: null,
+                },
+        }),
+      );
+    }),
+  );
+  native.listen(endpoint);
+  await once(native, "listening");
+
+  const relay = createOrchestrationHistoryRelay(endpoint, new ThreadPublication(), {});
+  const gateway = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  gateway.on("connection", (socket) =>
+    socket.on("message", (raw) => {
+      const message = JSON.parse(String(raw));
+      if (message.method === "initialize") {
+        socket.send(JSON.stringify({ id: message.id, result: {} }));
+      } else if (message.method === "thread/turns/list") {
+        void relay.forward(socket, message);
+        if (++received === burstSize) receivedBurst.resolve();
+      }
+    }),
+  );
+  await once(gateway, "listening");
+  const address = gateway.address();
+  assert(address && typeof address !== "string");
+  const client = new JsonRpcAppServerClient({
+    hostId: "history-burst",
+    transport: new WebSocketTransport({ url: `ws://127.0.0.1:${address.port}` }),
+    requestTimeoutMs: 3000,
+  });
+  t.after(async () => {
+    drain.resolve();
+    await client.close();
+    await relay.close();
+    for (const socket of [...gateway.clients, ...nativeSockets.clients]) socket.terminate();
+    await Promise.all([
+      new Promise<void>((resolve) => gateway.close(() => resolve())),
+      new Promise<void>((resolve) => nativeSockets.close(() => resolve())),
+      new Promise<void>((resolve) => native.close(() => resolve())),
+    ]);
+    await rm(root, { recursive: true, force: true });
+  });
+  await client.connect({ clientInfo: { name: "history-test", version: "1" } });
+  return {
+    read: (threadId: string) => client.requestRaw("thread/turns/list", { threadId, itemsView: "notLoaded" }),
+    started: started.promise,
+    received: receivedBurst.promise,
+    release: drain.resolve,
+    peak: () => peak,
+  };
+}
+
+test("one gateway can load six conversation histories while four readers are busy", { timeout: 6000 }, async (t) => {
+  const f = await fixture(t, 6);
+  const ids = Array.from({ length: 6 }, (_, i) => `thread-${i}`);
+  const replies = Promise.allSettled(ids.map(f.read));
+  await Promise.all([f.started, f.received]);
+  f.release();
+  assert.deepEqual(
+    await replies,
+    ids.map((id) => ({
+      status: "fulfilled",
+      value: { data: [{ id }], nextCursor: null },
+    })),
+  );
+  assert.equal(f.peak(), 4);
+});
+
+test("a full history queue returns a retryable error and recovers after the burst", { timeout: 6000 }, async (t) => {
+  const f = await fixture(t, 37);
+  const waiting = Promise.allSettled(Array.from({ length: 36 }, (_, i) => f.read(`thread-${i}`)));
+  const overflow = assert.rejects(
+    f.read("overflow"),
+    (error: unknown) =>
+      error instanceof AppServerRpcError &&
+      error.code === -32073 &&
+      (error.data as { retryable?: boolean; code?: string } | undefined)?.retryable === true &&
+      (error.data as { code?: string }).code === "HISTORY_READ_UNAVAILABLE",
+  );
+  await Promise.all([f.started, f.received, overflow]);
+  f.release();
+  assert.equal((await waiting).filter((reply) => reply.status === "fulfilled").length, 36);
+  assert.deepEqual(await f.read("overflow"), { data: [{ id: "overflow" }], nextCursor: null });
+});
