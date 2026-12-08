@@ -52,6 +52,7 @@ export interface AutomationEdit {
   schedule?: AutomationSchedule;
   reference?: ConversationRef;
   prompt?: string;
+  initialPermissionMode?: ConversationInitialPermissionMode;
 }
 export type AutomationRole = 'viewer' | 'editor' | 'owner';
 export type AutomationGeneralAccess =
@@ -63,7 +64,8 @@ export interface AutomationAccess {
 }
 export interface AutomationAccessResult extends AutomationAccess {
   id: string;
-  effectiveRole: AutomationRole;
+  /** Null if the caller removed their own access in this mutation. */
+  effectiveRole: AutomationRole | null;
 }
 export const AUTOMATION_ACCESS_COMMANDS = [
   'access.read', 'access.set-general', 'access.add-member', 'access.set-role', 'access.remove-member',

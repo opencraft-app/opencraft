@@ -18,8 +18,13 @@ export const automationHelp = `  automation create <ref-or-link> <prompt> --key 
     --argv <JSON-array> --key <key> (--at <RFC3339> | --cron <expression> --timezone <IANA-zone>)
   automation list [--project <id>] [--conversation <ref-or-link>] [--cursor <cursor>] [--limit <count>]
   automation show <id>
+  automation access <id>
+  automation set-general <id> <added-members|viewer|editor> --key <key>
+  automation add-member <id> <actor-id> <viewer|editor|owner> --key <key>
+  automation set-role <id> <actor-id> <viewer|editor|owner> --key <key>
+  automation remove-member <id> <actor-id> --key <key>
   automation edit <id> --revision <revision> --key <key>
-    [--conversation <ref-or-link>] [--prompt <text>] [--at <RFC3339> | --cron <expression> --timezone <IANA-zone>]
+    [--conversation <ref-or-link>] [--prompt <text>] [--permission-mode <mode>] [--at <RFC3339> | --cron <expression> --timezone <IANA-zone>]
   automation pause <id> --key <key>
   automation resume <id> --key <key>
   automation run-now <id> --key <key>
@@ -60,7 +65,12 @@ export const automationCommands: Record<string, { count: number; flags: (keyof O
   "create-script": { count: 2, flags: ["at", "cron", "timezone", "key", "host-id", "environment", "cwd", "argv"] },
   list: { count: 2, flags: ["project", "conversation", "server", "cursor", "limit"] },
   show: { count: 3, flags: [] },
-  edit: { count: 3, flags: ["revision", "at", "cron", "timezone", "conversation", "server", "prompt", "key"] },
+  access: { count: 3, flags: [] },
+  "set-general": { count: 4, flags: ["key"] },
+  "add-member": { count: 5, flags: ["key"] },
+  "set-role": { count: 5, flags: ["key"] },
+  "remove-member": { count: 4, flags: ["key"] },
+  edit: { count: 3, flags: ["revision", "at", "cron", "timezone", "conversation", "server", "prompt", "permission-mode", "key"] },
   pause: { count: 3, flags: ["key"] },
   resume: { count: 3, flags: ["key"] },
   "run-now": { count: 3, flags: ["key"] },
@@ -167,11 +177,14 @@ export function automationRequest(
     const schedule = options.at !== undefined || options.cron !== undefined || options.timezone !== undefined
       ? readSchedule(options) : undefined;
     const prompt = options.prompt === undefined ? undefined : readPrompt(options.prompt);
-    if (schedule === undefined && prompt === undefined && options.conversation === undefined)
-      throw new CliError(2, "INVALID_ARGUMENTS", "Give a new schedule, prompt or conversation.");
+    const initialPermissionMode = options["permission-mode"];
+    if (initialPermissionMode !== undefined && !isConversationInitialPermissionMode(initialPermissionMode))
+      throw new CliError(2, "INVALID_ARGUMENTS", "--permission-mode must be read-only, accept-edits or full.");
+    if (schedule === undefined && prompt === undefined && initialPermissionMode === undefined && options.conversation === undefined)
+      throw new CliError(2, "INVALID_ARGUMENTS", "Give a new schedule, prompt, permission mode or conversation.");
     return (client: CollaborationClient) => client.automation({
       command: "update",
-      arguments: { id, revision: expectedRevision, schedule, prompt,
+      arguments: { id, revision: expectedRevision, schedule, prompt, initialPermissionMode,
         reference: options.conversation === undefined ? undefined : resolveRef(options.conversation) },
       idempotencyKey: idempotencyKeyValue,
     });
@@ -186,7 +199,22 @@ export function automationRequest(
   });
 
   let request: AutomationCommand;
-  if (command === "runs") request = { command, arguments: { id, ...page } };
+  if (command === "access") request = { command: "access.read", arguments: { id } };
+  else if (command === "set-general") {
+    const mode = args[3];
+    if (mode !== "added-members" && mode !== "viewer" && mode !== "editor")
+      throw new CliError(2, "INVALID_ARGUMENTS", "Use added-members, viewer or editor.");
+    request = { command: "access.set-general", idempotencyKey: idempotencyKey(options.key),
+      arguments: { id, generalAccess: mode === "added-members" ? { mode } : { mode: "all-members", role: mode } } };
+  } else if (command === "add-member" || command === "set-role") {
+    const role = args[4];
+    if (role !== "viewer" && role !== "editor" && role !== "owner")
+      throw new CliError(2, "INVALID_ARGUMENTS", "Use viewer, editor or owner.");
+    request = { command: command === "add-member" ? "access.add-member" : "access.set-role",
+      arguments: { id, actorId: args[3]!, role }, idempotencyKey: idempotencyKey(options.key) };
+  } else if (command === "remove-member") request = { command: "access.remove-member",
+    arguments: { id, actorId: args[3]! }, idempotencyKey: idempotencyKey(options.key) };
+  else if (command === "runs") request = { command, arguments: { id, ...page } };
   else if (command === "reauthorize") request = {
     command, arguments: { id, revision: revision(options.revision) }, idempotencyKey: idempotencyKey(options.key),
   };

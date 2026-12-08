@@ -1,6 +1,6 @@
 import { PLATFORM_COLLABORATION_ACTIONS } from "./thread-access.js";
 import { isAbsoluteHostPath } from './host-path.js';
-import { COLLABORATION_CAPABILITIES, CONVERSATION_TAIL_MAX_TURNS, type CollaborationCapabilities, type ConversationCreationLookup, type ConversationProjectPage, type ConversationModelPage, type ConversationExecutionOptions, isConversationInitialPermissionMode, type ConversationCreateTarget, type ConversationCreation, type ConversationHistory, type ConversationArchiveAction, type ConversationArchiveResult } from '@opencraft/appserver-protocol/collaboration';
+import { AUTOMATION_ACCESS_COMMANDS, COLLABORATION_CAPABILITIES, CONVERSATION_TAIL_MAX_TURNS, type CollaborationCapabilities, type ConversationCreationLookup, type ConversationProjectPage, type ConversationModelPage, type ConversationExecutionOptions, isConversationInitialPermissionMode, type ConversationCreateTarget, type ConversationCreation, type ConversationHistory, type ConversationArchiveAction, type ConversationArchiveResult } from '@opencraft/appserver-protocol/collaboration';
 import type { TransportSubmissionContext } from '@opencraft/appserver-client/transport';
 import type { CrewContact } from './crew-contact.js';
 import type { CrewWork, CrewPass } from './crew-work.js';
@@ -289,7 +289,7 @@ export class Collaboration {
   get capabilities(): CollaborationCapabilities {
     return {
       ...COLLABORATION_CAPABILITIES,
-      ...(this.automations ? { automation: true, automationLifecycle: true } : {}),
+      ...(this.automations ? { automation: true, automationLifecycle: true, automationAccess: true } : {}),
       ...(this.automations && this.supportsScheduledCreation ? { automationNewConversation: true } : {}),
       ...(this.automations?.supportsScriptCreation ? { automationScript: true } : {}),
       ...(this.#spaces?.activeThreads && this.executionPort?.activeThreadPage && this.readConversationOwner ? { activeThreadList: true } : {}),
@@ -1252,7 +1252,7 @@ export class Collaboration {
         fields(input, ['id']);
         return this.automations.reconcile({ context }, text(input.id));
       }
-      if (!['create', 'show', 'list', 'runs', 'update', 'pause', 'resume', 'run', 'revoke', 'reauthorize', 'review', 'delete'].includes(command)
+      if (!['create', 'show', 'list', 'runs', 'update', 'pause', 'resume', 'run', 'revoke', 'reauthorize', 'review', 'delete', ...AUTOMATION_ACCESS_COMMANDS].includes(command)
         || command === 'create' && input.target === undefined)
         throw new CollaborationError(400, 'unknown_automation_command');
       if (command === 'list' && input.reference !== undefined) this.assertAutomationListAccess(context, input.reference);
@@ -2214,7 +2214,7 @@ export class CollaborationHttpApi {
       else if(path==='automations'||path==='automation-grants'||path==='automation-reconcile') {
         if(!this.automations)throw new CollaborationError(503,'automation_unavailable');
         fields(body,['command','arguments','idempotencyKey']);
-        if(!this.service.actors.allows(context,'automation.manage'))throw new CollaborationError(403,'automation_human_authority_required');
+        if(!this.service.actors.allows(context,'automation.manage') || !this.service.admittedActor(context.actorId))throw new CollaborationError(403,'automation_human_authority_required');
         const command=text(body.command),args=record(body.arguments);
         if (path === 'automations' && command === 'list' && args.reference !== undefined)
           this.service.assertAutomationListAccess(context, args.reference);

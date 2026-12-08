@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -157,7 +157,6 @@ test('confirmed review preserves the uncertain receipt and resumes at a future o
 test('an imported plan ends at the original window without admitting an expired occurrence', async t => {
   const readOnly = 'opencraft:permission-mode:read-only';
   const f = await fixture(t, {
-    canManageImported: () => true,
     async authorizeExisting(serverId, target, _context, _assertCurrent, legacyPermission) {
       return { serverId, target: { ...target, environment: 'host' }, projectId: null,
         permissionProfile: 'read-only', permissionSnapshot: 'scope',
@@ -236,7 +235,7 @@ test('an imported plan ends at the original window without admitting an expired 
   assert.equal(closed.enabled, false);
   assert.equal(closed.legacy?.status, 'completed');
   assert.equal(f.calls(), 0);
-  assert.deepEqual(await f.service.command(f.caller, 'runs', { id: pending.id }), { items: [], nextCursor: null });
+  assert.deepEqual(await f.service.command(f.caller, 'runs', { id: pending.id }), { items: [], effectiveRole: 'owner', nextCursor: null });
   for (const original of waiting) {
     const task = await f.service.command(f.caller, 'show', { id: original.automationId }) as Automation;
     assert.equal(task.legacy?.status, original.automationId === paused.id ? 'paused' : 'completed');
@@ -624,7 +623,7 @@ test('Human automation commands record rejected and unavailable steers and lost 
   broker.existingAutomationSupported = () => true;
   const [task, replay] = await Promise.all([command(alice, 'create', definition, 'schedule'), command(alice, 'create', definition, 'schedule')]) as any[];
   assert.equal(replay.id, task.id);
-  await assert.rejects(command(bob, 'show', { id: task.id }), { code: 'automation_unavailable' });
+  assert.equal((await command(bob, 'show', { id: task.id }) as { effectiveRole: string }).effectiveRole, 'editor');
   await assert.rejects(scheduler.command({ context: alice }, 'create', { grantId: task.grantId, schedule: definition.schedule }, 'reuse'),
     { code: 'automation_grant_unavailable' });
 
@@ -676,7 +675,7 @@ test('Human automation commands record rejected and unavailable steers and lost 
   const history = await command(alice, 'runs', { id: renewed.id }) as { items: { key: string }[] };
   assert.deepEqual(history.items.map(run => run.key), [drifted.key]);
   await assert.rejects(command(bob, 'reauthorize', { id: renewed.id, revision: renewed.revision }, 'unauthorized-renew'),
-    { code: 'automation_unavailable' });
+    { code: 'automation_role_denied' });
 
   const scheduled = await command(alice, 'create', { ...definition, schedule: { kind: 'once', at: Date.now() + 100 } }, 'target-access') as any;
   accessible = false;
@@ -1153,7 +1152,7 @@ test('the automation connector writes without approval and schedules fresh conve
       id: legacy.id, revision: legacy.revision, schedule: { at: new Date(laterAt.at).toISOString() }, key: 'legacy-edit-' + legacy.id,
     }), denied);
     const own = await collaboration.command(author, { action: 'automation', command: 'show', arguments: { id: legacy.id } });
-    assert.deepEqual(own, legacy);
+    assert.deepEqual(own, { ...legacy, effectiveRole: 'owner' });
     await collaboration.command(author, { action: 'automation', command: 'delete', arguments: { id: legacy.id },
       idempotencyKey: 'remove-legacy-' + legacy.id });
   }
@@ -1314,4 +1313,135 @@ test('fresh-conversation edits and resumes do not run the current cron minute or
   await f.service.tick(); await f.flush();
   await assert.rejects(f.service.command(f.caller, 'resume', { id: once.id }, 'resume-once'),
     { code: 'automation_no_future_occurrence' });
+});
+
+async function sharingFixture(t: TestContext) {
+  const { Collaboration } = await import('@opencraft/access-control/collaboration');
+  const { MembershipStore } = await import('@opencraft/access-control');
+  const seenExecutors: string[] = [];
+  const f = await fixture(t, {
+    async authorizeExisting(serverId, target) {
+      return { serverId, target: { ...target, environment: 'host' }, projectId: null,
+        permissionProfile: 'read-only', permissionSnapshot: 'scope' };
+    },
+    async dispatch(_automation, _run, grant) {
+      seenExecutors.push(grant.actorId);
+      return { state: 'completed' };
+    },
+  });
+  const human = (subject: string) => f.actors.resolveHuman({
+    provider: 'local', subject, displayName: subject, expiresAt: Date.now() + 86_400_000,
+  })!;
+  const owner = f.context, editor = human('editor'), viewer = human('viewer'), admin = human('admin');
+  const membership = new MembershipStore(f.owner);
+  membership.setActor(admin.actorId, 'admin', true, owner.actorId);
+  membership.close();
+  const collaboration = new Collaboration(f.owner, f.actors);
+  t.after(() => collaboration.close());
+  collaboration.automations = f.service;
+  const command = (context: typeof owner, name: string, args: object = {}, idempotencyKey?: string) =>
+    collaboration.command(context, { action: 'automation', command: name, arguments: args, idempotencyKey }) as Promise<any>;
+  const create = (key: string) => command(owner, 'create', {
+    serverId: 'server', target: { kind: 'existing-conversation', threadId: 'thread', prompt: 'Shared prompt' },
+    schedule: { kind: 'once', at: f.now() + 60_000 },
+  }, key);
+  return { ...f, ownerContext: owner, editor, viewer, admin, command, create, seenExecutors };
+}
+
+test('automation API: a second Human reads and edits the default shared automation and runs it as its creator', async t => {
+  const f = await sharingFixture(t);
+  const { command, editor, ownerContext: owner } = f;
+  const { id } = await f.create('shared');
+  const shown = await command(editor, 'show', { id });
+  assert.deepEqual(shown.access, {
+    generalAccess: { mode: 'all-members', role: 'editor' },
+    members: [{ actorId: owner.actorId, role: 'owner' }],
+  });
+  assert.equal(shown.effectiveRole, 'editor');
+  assert.deepEqual((await command(editor, 'list')).items, [shown]);
+  const edit = await command(editor, 'update', { id, revision: shown.revision, prompt: 'Updated prompt' }, 'edit');
+  assert.equal(edit.target.prompt, 'Updated prompt');
+  assert.equal(edit.creatorActorId, owner.actorId);
+  assert.equal((await command(editor, 'pause', { id }, 'pause')).enabled, false);
+  assert.equal((await command(editor, 'resume', { id }, 'resume')).enabled, true);
+  const run = await command(editor, 'run', { id }, 'run');
+  await f.flush();
+  const history = await command(editor, 'runs', { id });
+  assert.equal(history.effectiveRole, 'editor');
+  assert.deepEqual(history.items.map(({ key, state }: AutomationRun) => [key, state]), [[run.key, 'completed']]);
+  assert.deepEqual(f.seenExecutors, [owner.actorId]);
+});
+
+test('automation API: narrowing hides definitions and runs, enforces roles, and preserves admin access', async t => {
+  const f = await sharingFixture(t);
+  const { command, editor, viewer, admin, ownerContext: owner } = f;
+  const { id } = await f.create('narrow');
+  const general = { id, generalAccess: { mode: 'added-members' } };
+  const denied = { code: 'automation_role_denied', status: 403 };
+  const missing = { code: 'automation_unavailable', status: 404 };
+  await assert.rejects(command(editor, 'delete', { id }, 'forbidden-delete'), denied);
+  await assert.rejects(command(editor, 'access.set-general', general, 'forbidden-general'), denied);
+  await command(editor, 'pause', { id }, 'pause-before-revocation');
+  await command(owner, 'access.set-general', general, 'narrow-access');
+  assert.deepEqual((await command(editor, 'list')).items, []);
+  for (const read of ['show', 'runs', 'access.read']) await assert.rejects(command(editor, read, { id }), missing);
+  await assert.rejects(command(editor, 'pause', { id }, 'pause-before-revocation'), missing);
+  const addition = { id, actorId: viewer.actorId, role: 'viewer' };
+  const access = await command(owner, 'access.add-member', addition, 'add-viewer');
+  assert.deepEqual(await command(owner, 'access.add-member', addition, 'add-viewer'), access);
+  assert.equal((await command(viewer, 'access.read', { id })).effectiveRole, 'viewer');
+  const shown = await command(viewer, 'show', { id });
+  assert.deepEqual((await command(viewer, 'list')).items, [shown]);
+  assert.deepEqual((await command(viewer, 'runs', { id })).items, []);
+  await assert.rejects(command(viewer, 'update', { id, revision: shown.revision, prompt: 'Forbidden' }, 'forbidden-edit'), denied);
+  await assert.rejects(command(owner, 'access.remove-member', { id, actorId: owner.actorId }, 'last-owner-remove'),
+    { code: 'automation_owner_required' });
+  await assert.rejects(command(owner, 'access.set-role', { id, actorId: owner.actorId, role: 'editor' }, 'last-owner-demote'),
+    { code: 'automation_owner_required' });
+  assert.equal((await command(admin, 'list')).items[0].effectiveRole, 'owner');
+  await command(admin, 'access.set-role', { ...addition, role: 'owner' }, 'admin-promote');
+  const removed = await command(owner, 'access.remove-member', { id, actorId: owner.actorId }, 'self-remove');
+  assert.equal(removed.effectiveRole, null);
+  const updated = await command(admin, 'access.read', { id });
+  assert.deepEqual(updated.members, [{ actorId: viewer.actorId, role: 'owner' }]);
+  await command(admin, 'delete', { id }, 'admin-delete');
+  assert.deepEqual((await command(viewer, 'list')).items, []);
+});
+
+test('automation API: creator-less legacy imports default to all members without inventing an owner', async t => {
+  const f = await sharingFixture(t);
+  const id = 'import-without-creator';
+  writeImportedAutomations(f.owner.database, [{
+    id, serverId: 'server', projectId: null, creatorActorId: '', grantId: '', revision: 1, enabled: false,
+    blockedReason: 'authorization_required', permissionProfile: '', concurrencyPolicy: 'skip',
+    failurePolicy: { consecutiveFailures: 3 }, createdAt: f.now(),
+    target: { kind: 'existing-conversation', threadId: 'thread', environment: 'host', prompt: 'Imported prompt' },
+    schedule: { kind: 'imported', nextRunAt: null, anchorAt: f.now(), intervalMinutes: null,
+      timeZone: 'UTC', calendar: null, window: null },
+    legacy: { scheduleId: id, status: 'paused', createdBy: null, permissions: null, skills: [] },
+  }], []);
+  for (const actor of [f.ownerContext, f.editor, f.viewer]) {
+    assert.deepEqual(await f.command(actor, 'access.read', { id }), {
+      id, generalAccess: { mode: 'all-members', role: 'editor' }, members: [], effectiveRole: 'editor',
+    });
+    assert.deepEqual((await f.command(actor, 'list')).items.map((task: Automation) => task.id), [id]);
+  }
+  assert.equal((await f.command(f.admin, 'access.read', { id })).effectiveRole, 'owner');
+});
+
+test('automation API: a conversation made private stops sharing its attached automation', async t => {
+  const { ThreadAccessStore } = await import('@opencraft/access-control/thread-access');
+  const f = await sharingFixture(t);
+  const access = new ThreadAccessStore(f.owner, f.actors);
+  t.after(() => access.close());
+  const owner = f.ownerContext;
+  access.created('server', 'thread', owner);
+  const { id } = await f.create('target-privacy');
+  assert.equal((await f.command(f.editor, 'show', { id })).effectiveRole, 'editor');
+  access.set('server', 'thread', 'private', 1, owner);
+  assert.deepEqual((await f.command(f.editor, 'list')).items, []);
+  for (const command of ['show', 'runs', 'access.read'])
+    await assert.rejects(f.command(f.editor, command, { id }), { code: 'automation_unavailable', status: 404 });
+  await assert.rejects(f.command(owner, 'access.add-member', { id, actorId: f.editor.actorId, role: 'viewer' }, 'share-private'),
+    { code: 'automation_private_target' });
 });

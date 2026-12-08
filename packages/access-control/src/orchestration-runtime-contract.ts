@@ -27,7 +27,7 @@ export interface AutomationOperations {
   command: { input: Omit<AutomationMutation, "key"> & { key?: unknown; scope?: AutomationGrantScope }; result: ReturnType<Ledger["command"]> };
   automationReplay: { input: AutomationMutation & { scope: "grant" | "automation" }; result: ReturnType<Ledger["replay"]> };
   grant: { input: AutomationMutation; result: ReturnType<Ledger["grantCommand"]> };
-  unassignedImports: { input: { id?: string }; result: ReturnType<Ledger["unassignedImports"]> };
+  prepareEdit: { input: { caller: AutomationCaller; id: string; revision: unknown; command: string }; result: ReturnType<Ledger["prepareEdit"]> };
   eligible: { input: NoInput; result: ReturnType<Ledger["eligible"]> };
   recover: { input: NoInput; result: void };
   claim: { input: { id: string; revision: number; occurrenceId: string }; result: ReturnType<Ledger["claim"]> };

@@ -50,7 +50,8 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
   const runtime=new ProjectAutomations(storage,{
     projection:values=>{projection.clear();for(const value of values)projection.set(value.authorityId,value);},
     revoke:grantId=>{for(const value of projection.values())if(value.grantId===grantId)value.valid=false;},
-    canManageImported: (ref, context) => broker.canManageImportedAutomation(ref, context),
+    admitsMember: actorId => collaboration.admittedActor(actorId),
+    allowsScriptEdit: context => collaboration.actors.can(context, collaboration.actors.managementResource, 'actors.manage'),
     authorizeExisting: (serverId, target, context, assertCurrent, legacyPermission) => broker.authorizeExistingAutomation(serverId, target, context, assertCurrent, legacyPermission),
     authorizeNew: (serverId, target, context, assertCurrent, spaceId) => broker.authorizeNewAutomation(serverId, target, context, assertCurrent, spaceId),
     ...(scriptBridge ? {
