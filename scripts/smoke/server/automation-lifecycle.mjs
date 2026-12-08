@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { parseConversationRef } from "@opencraft/appserver-protocol/collaboration";
 
 function observeAutomationCommands(page) {
   const commands = [];
@@ -255,6 +256,27 @@ export async function exerciseAutomationLifecycle({
     const context = await chromiumBrowser.newContext({ locale: "en-US", viewport: { width: 1060, height: 860 }, timezoneId: "America/Los_Angeles" });
     await context.addCookies(cookies);
     const page = await context.newPage();
+    const secondConversation = parseConversationRef(secondRef);
+    assert.ok(secondConversation);
+    await page.goto(origin + "/local/" + encodeURIComponent(secondConversation.threadId) + "?hostId=local-codex");
+    await page.getByRole("button", { name: "Conversation actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Automations", exact: true }).click();
+    const emptyManager = page.getByRole("dialog");
+    await emptyManager.getByText("No automations here yet.", { exact: true }).waitFor();
+    const newAutomation = emptyManager.getByRole("button", { name: "New automation", exact: true });
+    assert.equal(await newAutomation.count(), 1);
+    await newAutomation.press("Enter");
+    const firstName = "First automation in the second conversation";
+    await emptyManager.getByRole("textbox", { name: "Prompt", exact: true }).fill(firstName);
+    await emptyManager.getByRole("button", { name: "Save automation", exact: true })
+      .and(emptyManager.locator("button:enabled")).press("Enter");
+    await emptyManager.locator(".settings-panel").getByRole("heading", { name: firstName, exact: true }).waitFor();
+    await emptyManager.getByRole("button", { name: "Back to automations", exact: true }).press("Enter");
+    await automationRow(emptyManager, firstName).waitFor();
+    await newAutomation.and(emptyManager.locator("button:focus")).waitFor();
+    const first = (await cli("automation", "list", "--conversation", secondRef)).items.find(item => item.target.prompt === firstName);
+    assert.ok(first, "The first automation was saved");
+    await cli("automation", "delete", first.id, "--key", "first-empty-browser-cleanup");
     await exerciseAutomationSharing({ chromiumBrowser, origin, owner: { browser }, ...shareIdentities, name, id: shared.id });
     if (importedPausedPlan) {
       await openAutomationList(page, origin);

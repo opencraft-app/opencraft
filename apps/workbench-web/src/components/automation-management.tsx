@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { nextAutomationCronRun } from "@opencraft/appserver-protocol";
 import { createClientId } from "@opencraft/composer-core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
@@ -92,14 +92,21 @@ export function AutomationManagement({ port, conversations, current, onClose, re
   const [selected, select] = useState<string>();
   const [confirmation, confirm] = useState<{ action: Confirmation; task: ManagedAutomation }>();
   const detailFocus = useRef<HTMLSpanElement>(null);
+  const listFocus = useRef<HTMLElement | null>(null);
+  const listSurface = useRef<HTMLElement>(null);
+  const listReturnFocus = useCallback(
+    () => listFocus.current?.isConnected
+      ? listFocus.current
+      : listSurface.current?.querySelector<HTMLButtonElement>("[data-automation-create]") ?? null,
+    [],
+  );
   const lastMode = useRef(mode);
   useLayoutEffect(() => {
     if (lastMode.current === mode) return;
     lastMode.current = mode;
-    if (mode === "list" && onClose) listFocus.current?.focus();
+    if (mode === "list" && onClose) listReturnFocus()?.focus();
     else if (mode !== "list") detailFocus.current?.focus();
-  }, [mode, onClose]);
-  const listFocus = useRef<HTMLElement | null>(null);
+  }, [mode, onClose, listReturnFocus]);
   const keys = useRef(new Map<string, string>());
   const catalog = useInfiniteQuery({
     queryKey: [...prefix, "list", current?.id ?? null],
@@ -260,13 +267,13 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     !mine || Boolean(directory.data && item.access?.members.some(member => member.actorId === directory.data?.actorId && member.role === "owner")),
   );
   const isEmpty = catalog.isSuccess && items.length === 0 && !catalog.hasNextPage;
-  const createAction = <SettingsButton variant="primary" disabled={!port.targetServers && !current && conversations.length === 0}
+  const createAction = <SettingsButton data-automation-create="" variant="primary" disabled={!port.targetServers && !current && conversations.length === 0}
     aria-label={text("create")}
     onClick={event => { listFocus.current = event.currentTarget; setMode("create"); }}>
     <AddIcon size={16} aria-hidden="true" /> {text("new")}
   </SettingsButton>;
   const list = (
-    <section className="automation-management automation-management__collection" aria-label={text("title")}>
+    <section ref={listSurface} className="automation-management automation-management__collection" aria-label={text("title")}>
       <header className="automation-management__header">
         {!onClose ? <h2>{text("title")}</h2> : null}
         {!isEmpty ? createAction : null}
@@ -498,7 +505,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
           if (!mutation.isPending) { if (mode === "edit") detailBack(); else back(); }
         }}
         showCloseButton={!mutation.isPending}
-        returnFocus={() => listFocus.current}
+        returnFocus={listReturnFocus}
       >
         <SettingsPanel title={panelTitle} actions={actions}>{content}</SettingsPanel>
       </ModalSurface>
