@@ -189,14 +189,14 @@ export function createLocalTelemetry(profile, options = {}) {
     const loggerProvider = new LoggerProvider({
       resource,
       processors: [
-        new SimpleLogRecordProcessor(
-          new LocalExporter(
+        new SimpleLogRecordProcessor({
+          exporter: new LocalExporter(
             directory,
             "logs.otlp.jsonl",
             JsonLogsSerializer,
             state,
           ),
-        ),
+        }),
       ],
     });
     const tracer = tracerProvider.getTracer("superapp", "0.16.0"),
