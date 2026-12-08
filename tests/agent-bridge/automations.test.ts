@@ -338,7 +338,13 @@ test('legacy scripts can run again after temporary authorization or Host policy 
     async add() { return null; }, async steer() {}, async cancel() { return false; },
   });
   const bridge = { url, token: 'fixture' };
-  const runtime = createProjectAutomations(f.worker, {}, collaboration, bridge, bridge);
+  const storage: AutomationStorage = {
+    automation(operation, input, now) {
+      if (operation === 'command' && 'key' in input && input.key === 'access-revoked-before-script-write') setAccess(false);
+      return f.worker.automation(operation, input, now);
+    },
+  };
+  const runtime = createProjectAutomations(storage, {}, collaboration, bridge, bridge);
   t.after(async () => {
     await runtime.close();
     await collaboration.close();
@@ -354,6 +360,9 @@ test('legacy scripts can run again after temporary authorization or Host policy 
     await assert.rejects(command(editor, 'create', { target, schedule }, 'cannot-create-script'), { code: 'automation_resource_denied' });
     await assert.rejects(command(editor, 'update', { id: task.id, revision: task.revision, schedule }, 'cannot-edit-script'),
       { code: 'automation_resource_denied' });
+    await assert.rejects(command(f.context, 'create', { target, schedule }, 'access-revoked-before-script-write'),
+      { code: 'automation_resource_denied' });
+    setAccess(true);
   });
   const grant = await runtime.grant(f.caller, 'create', { serverId: 'server', projectId: 'project', target, permissionProfile }, 'legacy-grant') as { id: string };
   const task = await runtime.command(f.caller, 'create', {

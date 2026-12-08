@@ -65,6 +65,21 @@ export class AutomationLedger {
     if (actor?.kind!=='human' || actor.enabled!==1 || actor.generation!==context.generation || context.expiresAt<=this.now || context.credentialId!==null)
       throw new AutomationError('automation_human_authority_required',403);
   }
+  private requireScriptEditor(caller: AutomationCaller): void {
+    // The Gateway checks before asking the Host about its capabilities. Recheck
+    // in the owner transaction, since an exact grant can change independently
+    // of the Human's generation while that request is in flight.
+    if (caller.scriptEditAllowed !== true) throw new AutomationError('automation_resource_denied', 403);
+    const source = { database: this.db, outcome: {
+      status: 'up-to-date' as const, appliedVersion: 0, movedAsidePaths: [],
+    } };
+    const actors = new ActorStore(source, () => this.now, { permissionProjection: false });
+    try {
+      const { actorId, generation } = caller.context;
+      if (!actors.canAdmitted(actorId, generation, actors.managementResource, 'actors.manage'))
+        throw new AutomationError('automation_resource_denied', 403);
+    } finally { actors.close(); }
+  }
   private grant(id: string): AutomationGrant {
     const row=this.row('SELECT * FROM automation_grants WHERE id=?',id);
     if (!row) throw new AutomationError('automation_grant_unavailable',404);
@@ -381,7 +396,10 @@ export class AutomationLedger {
             throw new AutomationError('automation_human_authority_required', 403);
           grant = { ...scope, id: scope.target.kind === 'script' ? randomUUID() : '', taskId: id,
             actorId: caller.context.actorId, generation: caller.context.generation, createdAt: this.now, revokedAt: null };
-          if (grant.id) this.insertGrant(grant);
+          if (grant.id) {
+            this.requireScriptEditor(caller);
+            this.insertGrant(grant);
+          }
         } else {
           automationFields(body,['grantId','schedule']);
           grant = this.currentGrant(automationText(body.grantId));
@@ -405,8 +423,7 @@ export class AutomationLedger {
       const minimum = this.minimumMutationRole(command);
       const stopOnly = this.canStopWithoutReading(caller, value, command);
       if (!stopOnly) this.requireRole(caller, value, minimum);
-      if (command === 'update' && value.target.kind === 'script' && caller.scriptEditAllowed !== true)
-        throw new AutomationError('automation_resource_denied', 403);
+      if (command === 'update' && value.target.kind === 'script') this.requireScriptEditor(caller);
       if (AUTOMATION_ACCESS_COMMANDS.some(accessCommand => accessCommand === command)) {
         if (caller.authorityId) throw new AutomationError('automation_human_authority_required', 403);
         if (value.privateTarget) throw new AutomationError('automation_private_target', 409);
@@ -423,8 +440,7 @@ export class AutomationLedger {
         const privateOwner = this.privateTargetOwner(value);
         if (privateOwner !== undefined && privateOwner !== actorId) throw new AutomationError('automation_private_target', 409);
         if (value.reviewRunKey) throw new AutomationError('automation_reconciliation_required', 409);
-        if (value.target.kind === 'script' && caller.scriptEditAllowed !== true)
-          throw new AutomationError('automation_resource_denied', 403);
+        if (value.target.kind === 'script') this.requireScriptEditor(caller);
         if (!this.withoutGrant(value)) {
           const previous = this.grant(value.grantId);
           const grant = { ...previous, id: randomUUID(), actorId, generation: caller.context.generation, createdAt: this.now, revokedAt: null };
