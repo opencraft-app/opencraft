@@ -1,35 +1,41 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { nextAutomationCronRun } from "@opencraft/appserver-protocol";
 import { createClientId } from "@opencraft/composer-core";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshIcon } from "@opencraft/design-system-web/action-icons";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { AddIcon, CalendarClockIcon, ChevronRightIcon, LockIcon, RefreshIcon, ShareIcon } from "@opencraft/design-system-web/action-icons";
+import { Button } from "@opencraft/design-system-web/button";
+import { NavigationItem, NavigationList } from "@opencraft/design-system-web/navigation";
 import {
   SettingsButton,
   SettingsIconButton,
   SettingsNotice,
   SettingsPanel,
   SettingsSelect,
+  SegmentedControl,
   SettingsTextInput,
 } from "@opencraft/extension-react";
 import { useIntl } from "@opencraft/i18n/react";
-import type { AutomationCommand, AutomationSchedule } from "@opencraft/appserver-protocol/collaboration";
+import { isConversationInitialPermissionMode, type AutomationAccessResult, type AutomationCommand, type AutomationSchedule, type ConversationInitialPermissionMode, type ConversationMetadata, type ConversationRef } from "@opencraft/appserver-protocol/collaboration";
 import {
   automationQueryKey,
-  listExistingAutomations,
+  listManagedAutomations,
   type AutomationManagementPort,
   type AutomationPage,
   type AutomationRunSummary,
-  type ExistingAutomation,
+  type ManagedAutomation,
 } from "../runtime/automation-management";
 import { automationMessages as messages } from "./automation-management-messages";
 import { useAsyncNotices } from "./async-notices";
 import { ModalSurface } from "./modal";
+import { AutomationAvatar, readAutomationPeople } from "./automation-people";
+import { AutomationSharing } from "./automation-sharing";
 import "../styles/schedule-create-dialog.scss";
-import "../styles/scheduled-tasks-page.scss";
 import "../styles/automation-management.scss";
 
 export interface AutomationConversation {
   id: string;
   title: string;
+  ref?: ConversationRef;
 }
 
 interface Props {
@@ -44,8 +50,8 @@ function localTime(at: number) {
   return new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-function taskTitle(task: ExistingAutomation) {
-  return task.target.prompt.trim().split("\n", 1)[0]!.slice(0, 100);
+function taskTitle(task: ManagedAutomation, scriptLabel: string) {
+  return task.name?.trim() || (task.target.kind === "script" ? scriptLabel : task.target.prompt.trim().split(/\r?\n/u, 1)[0]!);
 }
 
 type ManagementAction = "pause" | "resume" | "run" | "access.take-over" | "delete" | "reconcile" | "review";
@@ -70,23 +76,54 @@ export function AutomationManagement({ port, conversations, current, onClose, re
   const notices = useAsyncNotices(),
     cache = useQueryClient();
   const prefix = automationQueryKey(port);
-  const [mode, setMode] = useState<"list" | "create" | "detail" | "edit">("list");
+  const [mode, setMode] = useState<"list" | "create" | "detail" | "edit" | "share">("list");
+  const [mine, setMine] = useState(false);
   const [selected, select] = useState<string>();
-  const [confirmation, confirm] = useState<{ action: Confirmation; task: ExistingAutomation }>();
+  const [confirmation, confirm] = useState<{ action: Confirmation; task: ManagedAutomation }>();
+  const backControl = useRef<HTMLButtonElement>(null);
+  const shareControl = useRef<HTMLButtonElement>(null);
+  const lastMode = useRef(mode);
+  useLayoutEffect(() => {
+    if (lastMode.current === mode) return;
+    const comingFromShare = lastMode.current === "share";
+    lastMode.current = mode;
+    if (mode === "list" && onClose) listFocus.current?.focus();
+    else if (mode === "detail" && comingFromShare && shareControl.current) shareControl.current.focus();
+    else if (mode !== "list") backControl.current?.focus();
+  }, [mode, onClose]);
   const listFocus = useRef<HTMLElement | null>(null);
   const keys = useRef(new Map<string, string>());
   const catalog = useInfiniteQuery({
     queryKey: [...prefix, "list", current?.id ?? null],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => listExistingAutomations(port, current?.id, pageParam),
+    queryFn: ({ pageParam }) => listManagedAutomations(port, current?.id, pageParam),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
+    refetchInterval: mode === "list" ? 4000 : false,
   });
+  const directory = useQuery({
+    queryKey: [...prefix, "people"],
+    enabled: port.access,
+    queryFn: ({ signal }) => readAutomationPeople(port, signal),
+    staleTime: 30_000,
+  });
+  const person = (id?: string | null) => id ? directory.data?.people.get(id) : undefined;
   const details = useQuery({
     queryKey: [...prefix, "show", selected],
-    enabled: selected !== undefined && (mode === "detail" || mode === "edit"),
+    enabled: selected !== undefined && mode !== "list" && mode !== "create",
     queryFn: () =>
-      port.command({ command: "show", arguments: { id: selected! } }) as unknown as Promise<ExistingAutomation>,
-    refetchInterval: mode === "detail" ? 4000 : false,
+      port.command({ command: "show", arguments: { id: selected! } }).then(result => {
+        if (!result.target || !result.schedule) throw new Error("Incomplete automation definition");
+        return result as unknown as ManagedAutomation;
+      }),
+    refetchInterval: mode !== "list" && mode !== "create" ? 4000 : false,
+    retry: false,
+  });
+  const access = useQuery({
+    queryKey: [...prefix, "access", selected],
+    enabled: mode === "share" && details.data?.effectiveRole === "owner" && !details.isError,
+    queryFn: () => port.command({ command: "access.read", arguments: { id: selected! } }) as unknown as Promise<AutomationAccessResult>,
+    refetchInterval: mode === "share" ? 4000 : false,
+    retry: false,
   });
   const history = useInfiniteQuery({
     queryKey: [...prefix, "runs", selected],
@@ -98,6 +135,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
       >,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     refetchInterval: mode === "detail" ? 4000 : false,
+    retry: false,
   });
   const mutation = useMutation({
     mutationFn: async (build: () => AutomationCommand | Promise<AutomationCommand>) => {
@@ -111,11 +149,26 @@ export function AutomationManagement({ port, conversations, current, onClose, re
       return result;
     },
     onError: () => notices.error({ key: "automation-management", message: text("failed") }),
-    onSuccess: async () => {
+    onSuccess: async (result) => {
+      if (result.effectiveRole === null && typeof result.id === "string") {
+        const id = result.id;
+        if (id === selected) back();
+        cache.setQueriesData<InfiniteData<AutomationPage<ManagedAutomation>>>({ queryKey: [...prefix, "list"] }, current =>
+          current && { ...current, pages: current.pages.map(page => ({ ...page, items: page.items.filter(item => item.id !== id) })) },
+        );
+        cache.removeQueries({ queryKey: [...prefix, "show", id] });
+        cache.removeQueries({ queryKey: [...prefix, "access", id] });
+        cache.removeQueries({ queryKey: [...prefix, "runs", id] });
+      }
+      if (mode === "share" && (result.effectiveRole === "editor" || result.effectiveRole === "viewer")) detailBack();
       await cache.invalidateQueries({ queryKey: prefix });
     },
   });
-  const task = details.data;
+  const task = details.isError ? undefined : details.data;
+  const owner = task?.effectiveRole === undefined ? !port.access : task.effectiveRole === "owner";
+  const editor = owner || task?.effectiveRole === "editor";
+  const canEdit = editor && (task?.target.kind === "existing-conversation" || task?.target.kind === "new-conversation");
+  const detailBack = () => { setMode("detail"); confirm(undefined); };
   const back = () => {
     setMode("list");
     select(undefined);
@@ -144,12 +197,11 @@ export function AutomationManagement({ port, conversations, current, onClose, re
         setMode("detail");
       },
     });
-  const title = text(mode === "create" ? "create" : mode === "edit" ? "edit" : mode === "detail" ? "manage" : "title");
-  const status = (item: ExistingAutomation) => {
+  const title = mode === "detail" && task ? taskTitle(task, text("script")) : text(mode === "create" ? "create" : mode === "edit" ? "edit" : mode === "share" ? "share" : mode === "detail" ? "manage" : "title");
+  const status = (item: ManagedAutomation) => {
     if (item.reviewRunKey || item.reviewRequired) return text("reviewNeeded");
     if (item.schedule.kind === "imported" && item.legacy?.status === "completed") return text("completed");
-    if (item.blockedReason === "executor_unavailable") return text("executorUnavailable");
-    if (item.blockedReason) return text("targetUnavailable");
+    if (item.blockedReason) return text(item.blockedReason === "executor_unavailable" ? "executorUnavailable" : "targetUnavailable");
     return text(item.enabled ? "upcoming" : "paused");
   };
   const schedule = task?.schedule;
@@ -157,88 +209,120 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     ? task?.legacy?.status === "completed" || schedule.nextRunAt === null
     : schedule?.kind === "once" && schedule.at <= Date.now();
   const needsExecutor = task?.blockedReason === "executor_unavailable";
+  const canTakeOver = task && needsExecutor && !noFuture && !task.reviewRunKey && !task.reviewRequired
+    && (!task.privateTarget || task.access?.members.some(member => member.role === "owner" && member.actorId === directory.data?.actorId))
+    && (task.target.kind !== "script" || directory.data?.canManageScripts === true);
 
+  const formattedDate = (at: number, timeZone?: string) => intl.formatDate(at, timeZone ? {
+    dateStyle: "medium", timeStyle: "short", timeZone,
+  } : {
+    month: "short", day: "numeric", hour: "numeric", minute: "numeric",
+    ...(new Date(at).getFullYear() !== new Date().getFullYear() ? { year: "numeric" as const } : {}),
+  });
+  const cadence = (item: ManagedAutomation) => {
+    const schedule = item.schedule;
+    if (schedule.kind === "once") return text("once");
+    if (schedule.kind === "imported") {
+      if (schedule.intervalMinutes === 60) return text("hourly");
+      if (schedule.intervalMinutes) return intl.formatMessage(messages.everyMinutes, { count: schedule.intervalMinutes });
+      if (schedule.calendar) return text(schedule.calendar.period);
+      return text("once");
+    }
+    const [minute, hour, day, month, weekday] = schedule.expression.trim().split(/\s+/u);
+    if (/^\d+$/u.test(minute ?? "") && month === "*") {
+      if (hour === "*" && day === "*" && weekday === "*") return text("hourly");
+      if (/^\d+$/u.test(hour ?? "")) {
+        if (day === "*" && weekday === "*") return text("daily");
+        if (day === "*" && /^\d$/u.test(weekday ?? "")) return text("weekly");
+        if (weekday === "*" && /^\d+$/u.test(day ?? "")) return text("monthly");
+      }
+    }
+    return text("cron");
+  };
+  const nextAt = (item: ManagedAutomation) => item.nextRunAt !== undefined ? item.nextRunAt :
+    (item.schedule.kind === "once" ? item.schedule.at : item.schedule.kind === "imported" ? item.schedule.nextRunAt :
+      item.enabled ? nextAutomationCronRun(item.schedule.expression, item.schedule.timezone, Date.now()) : null);
+  const rows = (catalog.isError ? [] : catalog.data?.pages.flatMap(page => page.items) ?? []).filter(item =>
+    !mine || Boolean(directory.data && item.access?.members.some(member => member.actorId === directory.data?.actorId && member.role === "owner")),
+  );
   const list = (
-    <section className="automation-management" aria-label={title}>
-      <header className="scheduled-tasks-page__group-heading">
-        {!onClose ? <h3>{title}</h3> : null}
-        <div className="automation-management__actions">
-          <SettingsIconButton
-            label={intl.formatMessage({ id: "schedules.catalog.refresh", defaultMessage: "Refresh" })}
-            disabled={catalog.isFetching}
-            onClick={() => void catalog.refetch()}
-          >
-            <RefreshIcon size={16} aria-hidden="true" />
-          </SettingsIconButton>
-          <SettingsButton
-            variant="primary"
-            disabled={!current && conversations.length === 0}
-            onClick={(event) => {
-              listFocus.current = event.currentTarget;
-              setMode("create");
-            }}
-          >
-            {text("create")}
-          </SettingsButton>
-        </div>
-      </header>
-      {catalog.isError ? <SettingsNotice>{text("loadError")}</SettingsNotice> : null}
-      {catalog.isSuccess && !catalog.data.pages.some((page) => page.items.length) ? <p>{text("empty")}</p> : null}
-      <ul className="scheduled-tasks-page__list" aria-busy={catalog.isPending}>
-        {catalog.data?.pages
-          .flatMap((page) => page.items)
-          .map((item) => (
-            <li key={item.id} className="scheduled-tasks-page__row" data-automation-id={item.id}>
-              <header className="scheduled-tasks-page__card-heading">
-                <h4 className="scheduled-tasks-page__copy">{taskTitle(item)}</h4>
-                <span className="scheduled-tasks-page__task-state">{status(item)}</span>
-              </header>
-              <code>{item.id}</code>
-              <footer className="scheduled-tasks-page__card-actions">
-                <SettingsButton
-                  onClick={(event) => {
-                    listFocus.current = event.currentTarget;
-                    select(item.id);
-                    setMode("detail");
-                  }}
-                >
-                  {text("manage")}
-                </SettingsButton>
-              </footer>
-            </li>
-          ))}
-      </ul>
-      {catalog.hasNextPage ? (
-        <SettingsButton disabled={catalog.isFetching} onClick={() => void catalog.fetchNextPage()}>
-          {text("more")}
+    <section className="automation-management" aria-label={text("title")}>
+      <header className="automation-management__header">
+        {!onClose ? <h2>{text("title")}</h2> : null}
+        <SettingsButton variant="primary" disabled={!port.targetServers && !current && conversations.length === 0}
+          aria-label={text("create")}
+          onClick={event => { listFocus.current = event.currentTarget; setMode("create"); }}>
+          <AddIcon size={16} aria-hidden="true" /> {text("new")}
         </SettingsButton>
+      </header>
+      {directory.data ? <SegmentedControl className="automation-management__filters" appearance="underline"
+        label={text("title")} value={mine ? "mine" : "all"} onValueChange={value => setMine(value === "mine")}
+        options={[{ value: "all", label: text("all") }, { value: "mine", label: text("mine") }]} /> : null}
+      {catalog.isError ? <SettingsNotice>{text("loadError")}
+        <SettingsIconButton label={text("retry")} disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>
+          <RefreshIcon size={16} aria-hidden="true" />
+        </SettingsIconButton>
+      </SettingsNotice> : null}
+      {catalog.isPending ? <p role="status" className="automation-management__empty">{text("loading")}</p> : null}
+      {catalog.isSuccess && rows.length === 0 && !catalog.hasNextPage ? (
+        <p role="status" className="automation-management__empty">{text(mine ? "mineEmpty" : "empty")}</p>
       ) : null}
+      {rows.length > 0 ? <NavigationList label={text("title")}>
+        <ul className="automation-management__list" role="list" aria-busy={catalog.isFetching}>
+          {rows.map(item => {
+            const general = item.access?.generalAccess;
+            const members = item.access?.members;
+            const isPrivate = general?.mode === "added-members" && members?.length === 1 && members[0]?.role === "owner";
+            const ownerId = members?.find(member => member.actorId === item.creatorActorId && member.role === "owner")?.actorId
+              ?? members?.find(member => member.role === "owner")?.actorId ?? (members ? undefined : item.creatorActorId);
+            const name = person(ownerId)?.displayName;
+            const abnormal = item.reviewRunKey || item.reviewRequired || item.blockedReason || (!item.enabled && item.legacy?.status !== "completed" &&
+              !(item.schedule.kind === "once" && item.schedule.at < Date.now()));
+            const next = nextAt(item);
+            return <li key={item.id}>
+              <NavigationItem onClick={event => { listFocus.current = event.currentTarget; select(item.id); setMode("detail"); }}>
+                <span className="automation-management__row" data-navigation-label="">
+                  <span className="automation-management__identity">
+                    <span className="automation-management__name">{taskTitle(item, text("script"))}</span>
+                    {isPrivate ? <span className="automation-management__private" role="img" aria-label={text("private")} title={text("private")}><LockIcon size={14} aria-hidden="true" /></span> : null}
+                    {abnormal ? <span className="automation-management__state">{status(item)}</span> : null}
+                  </span>
+                  <span className="automation-management__timing">
+                    <span>{cadence(item)}</span>
+                    {item.enabled && next !== null && next > Date.now() ? <time dateTime={new Date(next).toISOString()}>{formattedDate(next)}</time> : null}
+                  </span>
+                </span>
+                <span className="automation-management__trailing" data-navigation-trailing="">
+                  <AutomationAvatar name={name} label={name ? intl.formatMessage(messages.ownedBy, { name }) : text("unknownOwner")} />
+                  <ChevronRightIcon size={14} aria-hidden="true" />
+                </span>
+              </NavigationItem>
+            </li>;
+          })}
+        </ul>
+      </NavigationList> : null}
+      {catalog.hasNextPage ? <SettingsButton variant="quiet" disabled={catalog.isFetching} onClick={() => void catalog.fetchNextPage()}>{text("more")}</SettingsButton> : null}
     </section>
   );
 
   const detail = task ? (
-    <div className="automation-management">
-      <h3>{taskTitle(task)}</h3>
-      <code>{task.id}</code>
-      <p role="status">{status(task)}</p>
-      {task.schedule.kind === "once" ? (
-        <p>{intl.formatDate(task.schedule.at, { dateStyle: "medium", timeStyle: "short" })}</p>
-      ) : task.schedule.kind === "cron" ? (
-        <p>
-          {task.schedule.expression} · {task.schedule.timezone}
-        </p>
-      ) : task.schedule.nextRunAt !== null ? (
-        <p>
-          {intl.formatDate(task.schedule.nextRunAt, {
-            dateStyle: "medium",
-            timeStyle: "short",
-            timeZone: task.schedule.timeZone,
-          })}{" "}
-          · {task.schedule.timeZone}
-        </p>
-      ) : null}
-      <p className="automation-management__prompt">{task.target.prompt}</p>
-      {confirmation ? (
+    <div className="automation-management automation-management__detail">
+      <div className="automation-management__overview">
+        <div className="automation-management__facts">
+          <CalendarClockIcon size={18} aria-hidden="true" />
+          <span>{cadence(task)}{task.schedule.kind === "cron" ? ` · ${task.schedule.expression} · ${task.schedule.timezone}` :
+            nextAt(task) !== null ? ` · ${formattedDate(nextAt(task)!, task.schedule.kind === "imported" ? task.schedule.timeZone : undefined)}` : ""}</span>
+          {task.schedule.kind === "imported" ? <span>{task.schedule.timeZone}</span> : null}
+        </div>
+        {task.executorActorId !== undefined ? <p>{intl.formatMessage(messages.runsAs, {
+          name: person(task.executorActorId)?.displayName || text("unavailableMember"),
+        })}</p> : null}
+        <p className={!task.enabled || task.reviewRunKey || task.reviewRequired || task.blockedReason ? "automation-management__state" : undefined} role="status">{status(task)}</p>
+      </div>
+      <p className="automation-management__prompt" aria-label={text(task.target.kind === "script" ? "script" : "prompt")}>
+        {task.target.kind === "script" ? task.target.argv.join("\n") : task.target.prompt}
+      </p>
+      {confirmation && editor && (confirmation.action !== "delete" || owner) ? (
         <SettingsNotice>
           {text(confirmHelp[confirmation.action])}
           <div className="automation-management__actions">
@@ -253,11 +337,11 @@ export function AutomationManagement({ port, conversations, current, onClose, re
             </SettingsButton>
           </div>
         </SettingsNotice>
-      ) : (
+      ) : editor ? (
         <div className="automation-management__actions">
-          <SettingsButton disabled={needsExecutor} onClick={() => setMode("edit")}>
+          {canEdit ? <SettingsButton disabled={needsExecutor} onClick={() => setMode("edit")}>
             {text("edit")}
-          </SettingsButton>
+          </SettingsButton> : null}
           <SettingsButton
             disabled={
               mutation.isPending ||
@@ -271,17 +355,12 @@ export function AutomationManagement({ port, conversations, current, onClose, re
           <SettingsButton disabled={mutation.isPending || !task.enabled} onClick={() => execute("run")}>
             {text("runNow")}
           </SettingsButton>
-          {needsExecutor && !(task.schedule.kind === "imported" && noFuture) && (task.effectiveRole === "editor" || task.effectiveRole === "owner") ? (
-            <SettingsButton loading={mutation.isPending} onClick={() => execute("access.take-over")}>
-              {text("takeOver")}
-            </SettingsButton>
-          ) : null}
-          <SettingsButton
-            disabled={mutation.isPending || Boolean(task.reviewRunKey || task.reviewRequired)}
-            onClick={() => confirm({ action: "delete", task })}
-          >
+          {canTakeOver ? <SettingsButton loading={mutation.isPending}
+            onClick={() => execute("access.take-over")}>{text("takeOver")}</SettingsButton> : null}
+          {owner ? <SettingsButton variant="quiet" disabled={mutation.isPending || Boolean(task.reviewRunKey || task.reviewRequired)}
+            onClick={() => confirm({ action: "delete", task })}>
             {text("remove")}
-          </SettingsButton>
+          </SettingsButton> : null}
           {task.reviewRunKey ? (
             <>
               <SettingsButton disabled={mutation.isPending} onClick={() => execute("reconcile")}>
@@ -293,22 +372,22 @@ export function AutomationManagement({ port, conversations, current, onClose, re
             </>
           ) : null}
         </div>
-      )}
-      {!task.enabled && noFuture ? (
+      ) : null}
+      {editor && !task.enabled && noFuture ? (
         <SettingsNotice>{text("noFuture")}</SettingsNotice>
       ) : null}
-      <h4>{text("runs")}</h4>
+      <h3 className="automation-management__section-title">{text("runs")}</h3>
       {history.isError ? <SettingsNotice>{text("loadError")}</SettingsNotice> : null}
       {history.isSuccess && !history.data.pages.some((page) => page.items.length) ? <p>{text("noRuns")}</p> : null}
       <ul className="automation-management__runs" aria-busy={history.isPending}>
-        {history.data?.pages
+        {!history.isError ? history.data?.pages
           .flatMap((page) => page.items)
           .map((run) => (
             <li key={run.key}>
               {intl.formatDate(run.at, { dateStyle: "medium", timeStyle: "short" })} ·{" "}
               {text(run.state === "unknown" && run.reviewedAt !== undefined ? "reviewed" : runStateLabels[run.state])}
             </li>
-          ))}
+          )) : null}
       </ul>
       {history.hasNextPage ? (
         <SettingsButton disabled={history.isFetching} onClick={() => void history.fetchNextPage()}>
@@ -318,19 +397,31 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     </div>
   ) : details.isError ? (
     <SettingsNotice>{text("loadError")}</SettingsNotice>
-  ) : null;
+  ) : <p role="status">{text("loading")}</p>;
 
+  const shareAction = mode === "detail" && task && port.access && owner ? <Button ref={shareControl}
+    size="sm" variant="secondary" disabled={mutation.isPending} onClick={() => setMode("share")}>
+    <ShareIcon size={16} aria-hidden="true" /> {text("share")}
+  </Button> : null;
   const content = (
     <>
       {mode !== "list" && (
-        <SettingsButton variant="quiet" disabled={mutation.isPending} onClick={back}>
-          {text("back")}
-        </SettingsButton>
+        <Button ref={backControl} size="sm" variant="ghost" disabled={mutation.isPending} onClick={mode === "share" || mode === "edit" ? detailBack : back}>
+          {text(mode === "share" || mode === "edit" ? "backDetail" : "back")}
+        </Button>
       )}
       {mode === "list" ? (
         list
       ) : mode === "detail" ? (
         detail
+      ) : mode === "share" ? (
+        task && owner && access.data?.effectiveRole === "owner" && !access.isError ? <AutomationSharing key={selected}
+          access={access.data} people={directory.data} privateTarget={task?.privateTarget} pending={mutation.isPending}
+          change={(command, done) => mutation.mutate(() => command, { onSuccess: () => done?.() })}
+          peopleError={directory.isError} retryPeople={() => void directory.refetch()} /> :
+          <p role="status">{text(access.isError || details.isError || !owner ? "loadError" : "loading")}</p>
+      ) : mode === "edit" && (!task || !canEdit) ? (
+        <SettingsNotice>{text("loadError")}</SettingsNotice>
       ) : (
         <AutomationEditor
           key={mode === "edit" ? selected : "create"}
@@ -357,7 +448,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
         showCloseButton={!mutation.isPending}
         returnFocus={returnFocus}
       >
-        <SettingsPanel title={title}>{content}</SettingsPanel>
+        <SettingsPanel title={title} actions={shareAction}>{content}</SettingsPanel>
       </ModalSurface>
     );
   return mode === "list" ? (
@@ -370,12 +461,12 @@ export function AutomationManagement({ port, conversations, current, onClose, re
         size="wide"
         appearance="utility"
         onDismiss={() => {
-          if (!mutation.isPending) back();
+          if (!mutation.isPending) { if (mode === "share" || mode === "edit") detailBack(); else back(); }
         }}
         showCloseButton={!mutation.isPending}
         returnFocus={() => listFocus.current}
       >
-        <SettingsPanel title={title}>{content}</SettingsPanel>
+        <SettingsPanel title={title} actions={shareAction}>{content}</SettingsPanel>
       </ModalSurface>
     </>
   );
@@ -392,18 +483,22 @@ function AutomationEditor({
   port: AutomationManagementPort;
   conversations: readonly AutomationConversation[];
   current?: AutomationConversation;
-  task?: ExistingAutomation;
+  task?: ManagedAutomation;
   pending: boolean;
   submit(build: () => Promise<AutomationCommand>): void;
 }) {
   const intl = useIntl();
   const [task] = useState(initialTask);
   const text = (name: keyof typeof messages) => intl.formatMessage(messages[name]);
-  const initialThread = task?.target.threadId ?? current?.id ?? "";
+  const newConversation = task?.target.kind === "new-conversation";
+  const initialThread = (task?.target.kind === "existing-conversation" ? task.target.threadId : current?.id) ?? "";
+  const initialPermissionMode = task?.target.kind === "new-conversation" ? task.target.initialPermissionMode : undefined;
+  const [permissionMode, setPermissionMode] = useState<ConversationInitialPermissionMode>(initialPermissionMode ?? "full");
   const original = task?.schedule;
   const initialAt = localTime(original?.kind === "once" ? original.at : Date.now() + 5 * 60_000);
   const [thread, setThread] = useState(initialThread);
-  const [prompt, setPrompt] = useState(task?.target.prompt ?? "");
+  const [name, setName] = useState(task?.name ?? "");
+  const [prompt, setPrompt] = useState(task && task.target.kind !== "script" ? task.target.prompt : "");
   const [kind, setKind] = useState<AutomationSchedule["kind"] | "imported">(original?.kind ?? "once");
   const [when, setWhen] = useState(initialAt);
   const [expression, setExpression] = useState(original?.kind === "cron" ? original.expression : "");
@@ -416,23 +511,53 @@ function AutomationEditor({
       ? { kind, at: original?.kind === "once" && when === initialAt ? original.at : date }
       : kind === "cron" ? { kind, expression: expression.trim(), timezone: timezone.trim() } : undefined;
   const scheduleChanged = schedule !== undefined && JSON.stringify(schedule) !== JSON.stringify(original);
-  const targetChanged = thread !== initialThread;
-  const promptChanged = prompt !== task?.target.prompt;
+  const targetCatalog = useQuery({
+    queryKey: [...automationQueryKey(port), "targets", task?.id ?? null, current?.id ?? null],
+    enabled: !newConversation && !!port.targetServers,
+    async queryFn({ signal }) {
+      if (!port.targetServers) return [];
+      const servers = task?.serverId ? [task.serverId] : current
+        ? [(await port.reference(current.id)).serverId] : (await port.targetServers()).map(server => server.serverId);
+      const result: AutomationConversation[] = [];
+      for (const serverId of servers) {
+        let cursor: string | undefined;
+        do {
+          signal.throwIfAborted();
+          const page = await port.command({ command: "targets", arguments: { serverId, id: task?.id, cursor } }) as unknown as {
+            conversations: ConversationMetadata[]; nextCursor: string | null;
+          };
+          for (const item of page.conversations) result.push({
+            id: item.ref.threadId, title: item.title ?? "", ref: item.ref,
+          });
+          const next = page.nextCursor ?? undefined;
+          if (next && next === cursor) throw new Error("Automation target cursor did not advance");
+          cursor = next;
+        } while (cursor);
+      }
+      return result;
+    },
+  });
+  const targetChanged = !newConversation && thread !== initialThread;
+  const permissionChanged = newConversation && permissionMode !== (initialPermissionMode ?? "full");
+  const nameChanged = name.trim() !== (task?.name ?? "");
+  const promptChanged = prompt !== (task && task.target.kind !== "script" ? task.target.prompt : "");
+  const sourceChoices = port.targetServers && !newConversation ? targetCatalog.data ?? [] : conversations;
   const choices =
-    conversations.some((item) => item.id === initialThread) || !initialThread
-      ? conversations
+    sourceChoices.some((item) => item.id === initialThread) || !initialThread
+      ? sourceChoices
       : [
-          { id: initialThread, title: (current?.id === initialThread ? current.title : "") || initialThread },
-          ...conversations,
+          { id: initialThread, title: (current?.id === initialThread ? current.title : "") || text("choose") },
+          ...sourceChoices,
         ];
   const canSave = Boolean(
-    thread &&
+    (newConversation || (thread && (!port.targetServers || task && !targetChanged || targetCatalog.data?.some(item => item.id === thread)))) &&
     prompt.trim() &&
     (kind === "once"
       ? Number.isFinite(date) && (!scheduleChanged || date > Date.now())
       : kind === "imported" || expression.trim() && timezone.trim()) &&
-    (!task || scheduleChanged || targetChanged || promptChanged),
+    (!task || scheduleChanged || targetChanged || promptChanged || nameChanged || permissionChanged),
   );
+  const reference = () => choices.find(item => item.id === thread)?.ref ?? port.reference(thread);
   const build = async (): Promise<AutomationCommand> => {
     if (task)
       return {
@@ -440,17 +565,19 @@ function AutomationEditor({
         arguments: {
           id: task.id,
           revision: task.revision,
+          name: nameChanged ? name.trim() || null : undefined,
+          initialPermissionMode: permissionChanged ? permissionMode : undefined,
           schedule: scheduleChanged ? schedule : undefined,
           prompt: promptChanged ? prompt : undefined,
-          reference: targetChanged ? await port.reference(thread) : undefined,
+          reference: targetChanged ? await reference() : undefined,
         },
         idempotencyKey: "",
       };
     if (!schedule) throw new Error("Creating an automation requires a schedule");
-    const { serverId, threadId } = await port.reference(thread);
+    const { serverId, threadId } = await reference();
     return {
       command: "create",
-      arguments: { serverId, target: { kind: "existing-conversation", threadId, prompt }, schedule },
+      arguments: { serverId, name: name.trim() || undefined, target: { kind: "existing-conversation", threadId, prompt }, schedule },
       idempotencyKey: "",
     };
   };
@@ -463,19 +590,38 @@ function AutomationEditor({
       }}
     >
       <fieldset className="schedule-create__fields" disabled={pending}>
-        <label>
+        {port.access ? <label>
+          {text("name")}
+          <SettingsTextInput value={name} maxLength={120} onChange={event => setName(event.target.value)} />
+        </label> : null}
+        {targetCatalog.isError ? <SettingsNotice>{text("targetUnavailable")}
+          <SettingsIconButton label={text("retry")} disabled={targetCatalog.isFetching} onClick={() => void targetCatalog.refetch()}>
+            <RefreshIcon size={16} aria-hidden="true" />
+          </SettingsIconButton>
+        </SettingsNotice> : null}
+        {newConversation ? <label>
+          {text("permissionMode")}
+          <SettingsSelect value={permissionMode} onChange={event => {
+            const value = event.target.value;
+            if (isConversationInitialPermissionMode(value)) setPermissionMode(value);
+          }}>
+            <option value="read-only">{text("readOnly")}</option>
+            <option value="accept-edits">{text("acceptEdits")}</option>
+            <option value="full">{text("fullPermission")}</option>
+          </SettingsSelect>
+        </label> : <label>
           {text("conversation")}
-          <SettingsSelect required value={thread} onChange={(event) => setThread(event.target.value)}>
+          <SettingsSelect required value={thread} disabled={Boolean(port.targetServers && !targetCatalog.isSuccess)} onChange={(event) => setThread(event.target.value)}>
             <option value="" disabled>
               {text("choose")}
             </option>
             {choices.map((item) => (
               <option key={item.id} value={item.id}>
-                {item.title || item.id}
+                {item.title || text("choose")}
               </option>
             ))}
           </SettingsSelect>
-        </label>
+        </label>}
         <label>
           {text("prompt")}
           <textarea

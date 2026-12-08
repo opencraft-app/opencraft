@@ -413,6 +413,7 @@ export class AutomationLedger {
     return this.mutation<unknown>(caller,key,this.commandIdentity(caller,command,body),()=>{
       if(command==='create') {
         const id = randomUUID(), schedule = parseAutomationSchedule(body.schedule);
+        const name = body.name === undefined ? undefined : automationText(body.name, 120).trim();
         let grant: AutomationGrant;
         if (scope) {
           if (caller.authorityId && !caller.humanSession && !this.scopedTargetAllowed(caller, scope))
@@ -432,7 +433,7 @@ export class AutomationLedger {
         }
         const value: Automation = { id, projectId: grant.projectId, ...(scope ? { serverId: grant.serverId } : {}),
           ...(grant.spaceId !== undefined ? { spaceId: grant.spaceId } : {}),
-          creatorActorId: grant.actorId, executorActorId: grant.actorId, revision: 1, enabled: true, schedule, target: grant.target,
+          creatorActorId: grant.actorId, executorActorId: grant.actorId, revision: 1, enabled: true, schedule, target: grant.target, ...(name ? { name } : {}),
           permissionProfile: grant.permissionProfile, grantId: grant.id, concurrencyPolicy: 'skip', failurePolicy: { consecutiveFailures: 3 }, createdAt: this.now };
         value.privateTarget = this.privateTargetOwner(value) !== undefined;
         if (value.privateTarget && this.privateTargetOwner(value) !== value.executorActorId)
@@ -533,11 +534,13 @@ export class AutomationLedger {
       if (command === 'update') {
         const existing = value.target.kind === 'existing-conversation';
         const conversation = this.withoutGrant(value);
-        automationFields(body, existing ? ['id', 'revision', 'schedule', 'reference', 'prompt']
-          : conversation ? ['id', 'revision', 'schedule', 'prompt', 'initialPermissionMode']
+        automationFields(body, existing ? ['id', 'revision', 'schedule', 'reference', 'prompt', 'name']
+          : conversation ? ['id', 'revision', 'schedule', 'prompt', 'initialPermissionMode', 'name']
             : value.target.kind === 'script' ? ['id', 'revision', 'schedule', 'target'] : ['id', 'revision', 'schedule']);
         if (body.revision !== value.revision) throw new AutomationError('automation_revision_conflict', 409);
-        if (body.schedule === undefined && !scope) throw new AutomationError('invalid_automation_schedule');
+        if (body.schedule === undefined && body.name === undefined && !scope) throw new AutomationError('invalid_automation_schedule');
+        if (body.name === null) delete value.name;
+        else if (body.name !== undefined) value.name = automationText(body.name, 120).trim();
         if (body.schedule !== undefined) value.schedule = parseAutomationSchedule(body.schedule);
         if ((value.target.kind === 'once' || value.target.kind === 'cron') && value.target.kind !== value.schedule.kind)
           throw new AutomationError('automation_schedule_target_mismatch');

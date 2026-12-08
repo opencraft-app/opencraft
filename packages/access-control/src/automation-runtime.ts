@@ -154,7 +154,7 @@ export class ProjectAutomations {
       if (caller.authorityId && (!caller.execution || kind !== 'new-conversation' && kind !== 'existing-conversation'))
         throw new AutomationError('automation_human_authority_required', 403);
       const script = kind === 'script';
-      automationFields(body, script ? ['target', 'schedule'] : ['serverId', 'target', 'schedule']);
+      automationFields(body, script ? ['target', 'schedule'] : ['serverId', 'target', 'schedule', 'name']);
       parseAutomationSchedule(body.schedule);
       const serverId = script ? undefined : automationText(body.serverId);
       const target = script ? parseScriptAutomationTarget(body.target)

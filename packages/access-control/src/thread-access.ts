@@ -344,7 +344,23 @@ export class ThreadAccessSession {
       for (const id of own) track(id,serverId);
       return Object.fromEntries(Object.entries(row).map(([key,v]) => [key, ['turns','items','input','content'].includes(key) ? v : prune(v,serverId)]).filter(([,v]) => v !== undefined));
     };
-    const projected = prune(packet) as Value | undefined;
+    const definitionTarget = object(result.target);
+    const automationTarget = this.context && pending?.method === "opencraft/collaboration"
+      && pending.params.action === "automation" && pending.params.command === "show" && !packet.error
+      && result.id === object(pending.params.arguments).id
+      && ["viewer", "editor", "owner"].includes(String(result.effectiveRole))
+      && validId(definitionTarget.threadId) && typeof definitionTarget.kind === "string";
+    if (automationTarget) {
+      // A shared automation's definition has its own read authority. Keep its
+      // target intact even when this Human cannot open the conversation's Space,
+      // but recheck private standing in case it changed while show was in flight.
+      const threadId = definitionTarget.threadId as string;
+      const serverId = serverFor(threadId, typeof result.serverId === "string" ? result.serverId : undefined);
+      const policy = this.store.read(serverId, threadId);
+      if (policy.accessMode === "private" && this.context?.actorId !== policy.creatorActorId) return this.denial(packet);
+    }
+    const projected = prune(automationTarget ? { ...packet, result: { ...result, target: undefined } } : packet) as Value | undefined;
+    if (automationTarget && projected?.result) object(projected.result).target = definitionTarget;
     if (projected === undefined || packet.result !== undefined && projected.result === undefined) return packet.id !== undefined && !packet.method ? this.denial(packet) : null;
     if (typeof packet.method === 'string' && this.refs(packet.params).some(ref => !allowed(ref.id,ref.serverId)) && !this.refs(projected.params).length) return null;
     if (packet.id !== undefined && typeof packet.method === 'string') {

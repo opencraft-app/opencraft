@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { chromium } from "playwright";
 
 function observeAutomationCommands(page) {
@@ -15,21 +16,98 @@ function observeAutomationCommands(page) {
   return commands;
 }
 
-async function openTaskManager(page, origin, id) {
+function automationRow(surface, name) {
+  return surface.getByRole("button", { name, exact: false }).and(surface.locator(".ui-navigation-item"));
+}
+
+async function openAutomationList(page, origin) {
   page.setDefaultTimeout(25_000);
   await page.goto(origin + "/settings/opencraft.schedules");
-  const task = page.getByRole("listitem").filter({ hasText: id });
-  await task
-    .getByText(id, { exact: true })
-    .waitFor()
-    .catch(async (error) => {
-      throw new Error(
-        `Automation page did not show the task at ${page.url()}: ${(await page.locator("body").innerText()).slice(0, 1000)}`,
-        { cause: error },
-      );
-    });
-  await task.getByRole("button", { name: "Manage automation" }).click();
-  return page.getByRole("dialog");
+  await page.getByRole("heading", { name: "Automations", exact: true }).waitFor();
+}
+
+async function openTaskManager(page, origin, name, id) {
+  await openAutomationList(page, origin);
+  const row = automationRow(page, name);
+  await row.waitFor();
+  assert.ok(!(await row.innerText()).includes(id), "The automation row must not render internal IDs");
+  await row.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator(".settings-panel").getByRole("heading", { name, exact: true }).waitFor().catch(async error => {
+    throw new Error(`Could not open automation "${name}": ${(await page.locator("body").innerText()).slice(0, 1600)}`, { cause: error });
+  });
+  return dialog;
+}
+
+async function exerciseAutomationSharing({ chromiumBrowser, origin, owner, viewer, unlisted, name, id }) {
+  const openAs = async identity => {
+    const context = await chromiumBrowser.newContext({ locale: "en-US" });
+    await context.addCookies(fixtureCookies(identity.browser, origin));
+    return context.newPage();
+  };
+  const ownerPage = await openAs(owner);
+  const otherPage = await openAs(unlisted);
+  const viewerPage = await openAs(viewer);
+  const viewErrors = [];
+  viewerPage.on("pageerror", error => viewErrors.push(error.message));
+  try {
+    await openAutomationList(otherPage, origin);
+    await automationRow(otherPage, name).waitFor();
+    const commands = observeAutomationCommands(ownerPage);
+    const manager = await openTaskManager(ownerPage, origin, name, id);
+    const screenshots = process.env.OPENCRAFT_AUTOMATION_SCREENSHOTS;
+    if (screenshots) {
+      await manager.locator(".settings-panel").getByRole("heading", { name, exact: true }).waitFor();
+      await ownerPage.screenshot({ path: join(screenshots, "detail-light.png") });
+    }
+    await manager.getByRole("button", { name: "Share", exact: true }).click();
+    const generalAccess = manager.getByRole("combobox", { name: "General access", exact: true });
+    assert.equal(await generalAccess.inputValue(), "all-members");
+    const newRole = manager.getByRole("combobox", { name: "New member role", exact: true });
+    await newRole.waitFor();
+    assert.equal(await newRole.inputValue(), "editor");
+    assert.equal(await newRole.locator('option[value="viewer"]').isDisabled(), true);
+    if (screenshots) await ownerPage.screenshot({ path: join(screenshots, "share-light.png") });
+    await generalAccess.selectOption("added-members");
+    await manager.getByRole("combobox", { name: "General access role", exact: true }).waitFor({ state: "detached" });
+
+    await manager.getByRole("button", { name: "Back to details", exact: true }).click();
+    await manager.getByRole("button", { name: "Back to automations", exact: true }).click();
+    const locked = automationRow(ownerPage, name);
+    await locked.getByRole("img", { name: "Private", exact: true }).waitFor();
+    if (screenshots) await ownerPage.screenshot({ path: join(screenshots, "list-light.png") });
+    assert.ok(commands.some(command => command.command === "access.set-general" && command.idempotencyKey));
+    await locked.click();
+    await manager.getByRole("button", { name: "Share", exact: true }).click();
+    await manager.getByRole("combobox", { name: "Choose a member", exact: true }).selectOption(viewer.actorId);
+    await manager.getByRole("button", { name: "Add", exact: true }).click();
+    await manager.getByRole("combobox", { name: "Role for Automation Viewer", exact: true }).waitFor();
+    assert.ok(commands.some(command => command.command === "access.add-member" && command.idempotencyKey));
+    await generalAccess.selectOption("all-members");
+    const memberRole = manager.getByRole("combobox", { name: "Role for Automation Viewer", exact: true });
+    await memberRole.getByText("Viewer (effective: Editor)", { exact: true }).waitFor({ state: "attached" });
+    await manager.getByRole("button", { name: "Remove Automation Viewer from members; general access remains" }).waitFor();
+    await generalAccess.selectOption("added-members");
+    await manager.getByRole("combobox", { name: "General access role", exact: true }).waitFor({ state: "detached" });
+
+    await openAutomationList(otherPage, origin);
+    await otherPage.getByText("No automations here yet.", { exact: true }).or(otherPage.locator(".automation-management__list")).waitFor();
+    assert.equal(await automationRow(otherPage, name).count(), 0, "An unlisted Human must not see the private automation");
+
+    const granted = await viewer.browser.call("/__opencraft_actors/collaboration/automations", { command: "show", arguments: { id } });
+    assert.equal(granted.status, 200, await granted.clone().text());
+    assert.equal((await granted.json()).effectiveRole, "viewer");
+    const viewerDetails = await openTaskManager(viewerPage, origin, name, id);
+    await viewerDetails.locator(".settings-panel").getByRole("heading", { name: name, exact: true }).waitFor();
+    await viewerDetails.locator(".settings-panel").getByRole("heading", { name: "Run history", exact: true }).waitFor();
+    for (const action of ["Edit automation", "Pause", "Resume", "Run now", "Take over", "Delete automation", "Share", "Re-authorize", "Revoke authorization"]) {
+      assert.equal(await viewerDetails.getByRole("button", { name: action, exact: true }).count(), 0, `Viewer must not see ${action}`);
+    }
+  } catch (error) {
+    throw new Error(`Automation sharing browser flow failed${viewErrors.length ? ": " + viewErrors.join("; ") : ""}`, { cause: error });
+  } finally {
+    await Promise.all([ownerPage, otherPage, viewerPage].map(page => page.context().close()));
+  }
 }
 
 async function expectStaleConfirmation(page, manager) {
@@ -41,14 +119,14 @@ function fixtureCookies(browser, origin) {
   return [...browser.cookies].map(([name, value]) => ({ name, value, url: origin }));
 }
 
-export async function exerciseStaleReviewConfirmation({ origin, browser, id, runKey, reviewAndResume }) {
+export async function exerciseStaleReviewConfirmation({ origin, browser, id, name, runKey, reviewAndResume }) {
   const chromiumBrowser = await chromium.launch({ executablePath: process.env.OPENCRAFT_CHROMIUM_EXECUTABLE });
   try {
     const context = await chromiumBrowser.newContext({ locale: "en-US" });
     await context.addCookies(fixtureCookies(browser, origin));
     const page = await context.newPage();
     const commands = observeAutomationCommands(page);
-    const manager = await openTaskManager(page, origin, id);
+    const manager = await openTaskManager(page, origin, name, id);
     await manager.getByRole("button", { name: "Confirm review", exact: true }).click();
     await reviewAndResume();
     await manager.getByText("Scheduled", { exact: true }).waitFor();
@@ -70,6 +148,7 @@ export async function exerciseAutomationLifecycle({
   ref,
   secondRef,
   importedPausedPlan,
+  shareIdentities,
 }) {
   const original = await create("Automation lifecycle fixture", Date.now() + 3_600_000, "lifecycle-create");
   const id = original.id;
@@ -134,8 +213,9 @@ export async function exerciseAutomationLifecycle({
   await assert.rejects(shown(), /UNAVAILABLE/u);
   assert.ok(!(await cli("automation", "list")).items.some((item) => item.id === id));
 
+  const name = "Automation visible from both Web entry points";
   const shared = await create(
-    "Automation visible from both Web entry points",
+    name,
     Date.now() + 3_600_000,
     "browser-lifecycle",
   );
@@ -156,22 +236,36 @@ export async function exerciseAutomationLifecycle({
     await phone.getByRole("button", { name: "Conversation actions", exact: true }).tap();
     await phone.getByRole("menuitem", { name: "Automations", exact: true }).tap();
     const phoneDialog = phone.getByRole("dialog");
-    const phoneTask = phoneDialog.getByRole("listitem").filter({ hasText: shared.id });
-    await phoneTask.getByText("Scheduled", { exact: true }).waitFor();
-    assert.equal(
-      await phoneTask.evaluate((row) => getComputedStyle(row).display),
-      "flex",
-      "Conversation menu cards must have their shared styles before visiting the Scheduled tasks page",
-    );
+    const phoneTask = automationRow(phoneDialog, name);
+    await phoneTask.waitFor();
+    await phoneTask.tap();
+    await phoneDialog.locator(".settings-panel").getByRole("heading", { name, exact: true }).waitFor();
+    await phoneDialog.getByRole("button", { name: "Back to automations", exact: true }).tap();
     await phoneDialog.getByRole("button", { name: "New automation", exact: true }).tap();
     assert.equal(await phoneDialog.getByLabel("Target conversation").inputValue(), threadId);
     await touch.close();
 
-    const context = await chromiumBrowser.newContext({ locale: "en-US", viewport: { width: 1060, height: 860 } });
+    const context = await chromiumBrowser.newContext({ locale: "en-US", viewport: { width: 1060, height: 860 }, timezoneId: "America/Los_Angeles" });
     await context.addCookies(cookies);
     const page = await context.newPage();
-    const manager = await openTaskManager(page, origin, shared.id);
+    await exerciseAutomationSharing({ chromiumBrowser, origin, owner: { browser }, ...shareIdentities, name, id: shared.id });
+    const manager = await openTaskManager(page, origin, name, shared.id);
+    await manager.getByText("Runs as Example Person", { exact: true }).waitFor();
     assert.equal(await manager.getByRole("button", { name: "Re-authorize", exact: true }).count(), 0);
+    const rename = async value => {
+      await manager.getByRole("button", { name: "Edit automation", exact: true }).click();
+      await manager.getByRole("textbox", { name: "Name (optional)", exact: true }).fill(value);
+      await manager.getByRole("button", { name: "Save automation", exact: true }).click();
+    };
+    const named = "Cross-entry availability";
+    await rename("  " + named + "  ");
+    await manager.locator(".settings-panel").getByRole("heading", { name: named, exact: true }).waitFor();
+    assert.equal((await cli("automation", "show", shared.id)).name, named);
+    await manager.getByRole("button", { name: "Back to automations", exact: true }).click();
+    await automationRow(page, named).click();
+    await rename("");
+    await manager.locator(".settings-panel").getByRole("heading", { name, exact: true }).waitFor();
+    assert.equal((await cli("automation", "show", shared.id)).name, undefined);
     await manager.getByRole("button", { name: "Pause", exact: true }).click();
     await manager.getByText("Paused", { exact: true }).waitFor();
     assert.equal((await cli("automation", "show", shared.id)).enabled, false);
@@ -179,12 +273,23 @@ export async function exerciseAutomationLifecycle({
     await page.getByRole("button", { name: "Conversation actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Automations", exact: true }).click();
     const menuManager = page.getByRole("dialog");
-    const sameTask = menuManager.getByRole("listitem").filter({ hasText: shared.id });
+    const sameTask = automationRow(menuManager, name);
     await sameTask.getByText("Paused", { exact: true }).waitFor();
     if (importedPausedPlan) {
-      const imported = await openTaskManager(page, origin, importedPausedPlan.id);
+      const imported = await openTaskManager(page, origin, importedPausedPlan.target.prompt.split("\n")[0], importedPausedPlan.id);
       await imported.getByText("Executor unavailable", { exact: true }).waitFor();
-      await imported.getByText(importedPausedPlan.schedule.timeZone, { exact: false }).waitFor();
+      const { timeZone, nextRunAt } = importedPausedPlan.schedule;
+      await imported.getByText(timeZone, { exact: true }).waitFor();
+      if (nextRunAt !== null) {
+        const expected = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone }).format(nextRunAt);
+        await imported.getByText(expected, { exact: false }).waitFor();
+      }
+      await imported.getByRole("button", { name: "Share", exact: true }).click();
+      await imported.getByText("Add an Owner before limiting access.", { exact: true }).waitFor();
+      const access = imported.getByRole("combobox", { name: "General access", exact: true });
+      assert.equal(await access.locator('option[value="added-members"]').isDisabled(), true);
+      assert.equal(await imported.getByRole("combobox", { name: "New member role", exact: true }).inputValue(), "owner");
+      await imported.getByRole("button", { name: "Back to details", exact: true }).click();
       assert.equal(await imported.getByRole("button", { name: "Resume", exact: true }).isDisabled(), true);
       await imported.getByRole("button", { name: "Take over", exact: true }).click();
       await imported.getByText("Scheduled", { exact: true }).waitFor();
@@ -200,7 +305,7 @@ export async function exerciseAutomationLifecycle({
       const editedPrompt = importedPausedPlan.target.prompt + " after cutover";
       await imported.getByRole("textbox", { name: "Prompt", exact: true }).fill(editedPrompt);
       await imported.getByRole("button", { name: "Save automation", exact: true }).click();
-      await imported.getByRole("heading", { name: editedPrompt, exact: true }).waitFor();
+      await imported.locator(".settings-panel").getByRole("heading", { name: editedPrompt, exact: true }).waitFor();
       const editedImport = await cli("automation", "show", importedPausedPlan.id);
       assert.equal(editedImport.target.prompt, editedPrompt);
       assert.equal(editedImport.enabled, false);

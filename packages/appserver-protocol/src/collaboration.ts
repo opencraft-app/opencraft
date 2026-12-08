@@ -47,6 +47,7 @@ export interface ScriptAutomationTarget {
   kind: 'script'; hostId: string; environment: string; cwd: string; argv: string[];
 }
 export interface AutomationEdit {
+  name?: string | null;
   id: string;
   revision: number;
   schedule?: AutomationSchedule;
@@ -82,9 +83,10 @@ export type AutomationAccessCommand =
   | { command: 'access.remove-member'; arguments: { id: string; actorId: string }; idempotencyKey: string };
 export type AutomationCommand =
   | AutomationAccessCommand
+  | { command: 'people'; arguments: { after?: string } }
   | { command: 'access.take-over'; arguments: { id: string }; idempotencyKey: string }
   | { command: 'targets'; arguments: { serverId: string; id?: string; cursor?: string; limit?: number } }
-  | { command: 'create'; arguments: { serverId: string; target: ExistingConversationAutomationTarget | NewConversationAutomationTarget; schedule: AutomationSchedule }; idempotencyKey: string }
+  | { command: 'create'; arguments: { serverId: string; name?: string; target: ExistingConversationAutomationTarget | NewConversationAutomationTarget; schedule: AutomationSchedule }; idempotencyKey: string }
   | { command: 'create'; arguments: { target: ScriptAutomationTarget; schedule: AutomationSchedule }; idempotencyKey: string }
   | { command: 'update'; arguments: AutomationEdit; idempotencyKey: string }
   | { command: 'pause' | 'resume' | 'run' | 'revoke' | 'delete'; arguments: { id: string }; idempotencyKey: string }

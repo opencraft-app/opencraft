@@ -1,6 +1,6 @@
 /** Server-owned automation semantics. Persistence and execution are asynchronous ports. */
 import { sha256Hex } from './portable-crypto.js';
-import { nextCalendarRun, nextIntervalRun } from '@opencraft/appserver-protocol';
+import { automationCronFields, nextCalendarRun, nextIntervalRun } from '@opencraft/appserver-protocol';
 import { isConversationInitialPermissionMode, type AutomationAccess, type AutomationRole, type AutomationSchedule, type ConversationInitialPermissionMode, type ImportedAutomationSchedule, type ExistingConversationAutomationTarget, type NewConversationAutomationTarget, type ScriptAutomationTarget } from '@opencraft/appserver-protocol/collaboration';
 export type { AutomationSchedule };
 export type AutomationTarget =
@@ -10,6 +10,7 @@ export type AutomationTarget =
   | ScriptAutomationTarget;
 export interface Automation {
   id: string; projectId: string | null; serverId?: string; creatorActorId: string; revision: number; enabled: boolean;
+  name?: string;
   spaceId?: string;
   executorActorId?: string | null;
   executorRevision?: number;
@@ -52,23 +53,9 @@ export function automationRecord(value: unknown): Record<string, unknown> {
 export function automationFields(value: Record<string, unknown>, allowed: readonly string[]): void {
   if (Object.keys(value).some(key => !allowed.includes(key))) throw new AutomationError('unexpected_automation_field');
 }
-const limits = [[0,59],[0,23],[1,31],[1,12],[0,6]] as const;
-/** Five-field cron, numeric lists/ranges/steps. Sunday=0; DOM and DOW use cron OR semantics. */
-export function cronFields(expression: string): Set<number>[] {
-  const fields = expression.trim().split(/\s+/u);
-  if (fields.length !== 5) throw new AutomationError('invalid_cron');
-  return fields.map((field, index) => {
-    const [min,max] = limits[index]!, values = new Set<number>();
-    for (const part of field.split(',')) {
-      const match = /^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/u.exec(part);
-      if (!match) throw new AutomationError('invalid_cron');
-      const step = Number(match[2] ?? 1), range = match[1] === '*' ? [min,max] : match[1]!.split('-').map(Number);
-      const start = range[0]!, end = range[1] ?? (match[2] ? max : start);
-      if (!Number.isInteger(step) || step < 1 || step > max-min+1 || start < min || end > max || start > end) throw new AutomationError('invalid_cron');
-      for (let n=start;n<=end;n+=step) values.add(n);
-    }
-    return values;
-  });
+function cronFields(expression: string): Set<number>[] {
+  try { return automationCronFields(expression); }
+  catch { throw new AutomationError('invalid_cron'); }
 }
 const formatters = new Map<string,Intl.DateTimeFormat>();
 function localMinute(at: number, timezone: string): { key: string; fields: number[] } {
