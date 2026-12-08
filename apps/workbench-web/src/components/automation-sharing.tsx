@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CloseIcon, LockIcon, PersonIcon } from "@opencraft/design-system-web/action-icons";
+import { CloseIcon, LockIcon, PersonIcon, RefreshIcon } from "@opencraft/design-system-web/action-icons";
 import { SettingsButton, SettingsIconButton, SettingsNotice, SettingsSelect } from "@opencraft/extension-react";
 import { useIntl } from "@opencraft/i18n/react";
 import type { AutomationAccessCommand, AutomationAccessResult, AutomationRole } from "@opencraft/appserver-protocol/collaboration";
@@ -8,11 +8,13 @@ import { AutomationAvatar, type AutomationPeople } from "./automation-people";
 
 type AccessMutation = Exclude<AutomationAccessCommand, { command: "access.read" }>;
 
-export function AutomationSharing({ access, people, pending, privateTarget, change }: {
+export function AutomationSharing({ access, people, pending, privateTarget, peopleError, retryPeople, change }: {
   access: AutomationAccessResult;
   people?: AutomationPeople;
   pending: boolean;
   privateTarget?: boolean;
+  peopleError: boolean;
+  retryPeople(): void;
   change(command: AccessMutation, done?: () => void): void;
 }) {
   const intl = useIntl();
@@ -71,6 +73,9 @@ export function AutomationSharing({ access, people, pending, privateTarget, chan
           </li>;
         })}
       </ul>
+      {peopleError && !privateTarget ? <SettingsNotice>{t("peopleUnavailable")}
+        <SettingsIconButton label={t("retry")} onClick={retryPeople}><RefreshIcon size={16} aria-hidden="true" /></SettingsIconButton>
+      </SettingsNotice> : null}
       {privateTarget ? <SettingsNotice>{t("privateTarget")}</SettingsNotice> : options.length ? (
         <form className="automation-sharing__add" onSubmit={event => {
           event.preventDefault();

@@ -32,7 +32,11 @@ async function openTaskManager(page, origin, name, id) {
   await row.waitFor();
   assert.ok(!(await row.innerText()).includes(id), "The automation row must not render internal IDs");
   await row.click();
-  return page.getByRole("dialog");
+  const dialog = page.getByRole("dialog");
+  await dialog.locator(".settings-panel").getByRole("heading", { name, exact: true }).waitFor().catch(async error => {
+    throw new Error(`Could not open automation "${name}": ${(await page.locator("body").innerText()).slice(0, 1600)}`, { cause: error });
+  });
+  return dialog;
 }
 
 async function exerciseAutomationSharing({ chromiumBrowser, origin, owner, viewer, unlisted, name, id }) {
@@ -44,6 +48,8 @@ async function exerciseAutomationSharing({ chromiumBrowser, origin, owner, viewe
   const ownerPage = await openAs(owner);
   const otherPage = await openAs(unlisted);
   const viewerPage = await openAs(viewer);
+  const viewErrors = [];
+  viewerPage.on("pageerror", error => viewErrors.push(error.message));
   try {
     await openAutomationList(otherPage, origin);
     await automationRow(otherPage, name).waitFor();
@@ -78,12 +84,17 @@ async function exerciseAutomationSharing({ chromiumBrowser, origin, owner, viewe
     await otherPage.getByText("No automations here yet.", { exact: true }).or(otherPage.locator(".automation-management__list")).waitFor();
     assert.equal(await automationRow(otherPage, name).count(), 0, "An unlisted Human must not see the private automation");
 
+    const granted = await viewer.browser.call("/__opencraft_actors/collaboration/automations", { command: "show", arguments: { id } });
+    assert.equal(granted.status, 200, await granted.clone().text());
+    assert.equal((await granted.json()).effectiveRole, "viewer");
     const viewerDetails = await openTaskManager(viewerPage, origin, name, id);
     await viewerDetails.locator(".settings-panel").getByRole("heading", { name: name, exact: true }).waitFor();
     await viewerDetails.locator(".settings-panel").getByRole("heading", { name: "Run history", exact: true }).waitFor();
     for (const action of ["Edit automation", "Pause", "Resume", "Run now", "Delete automation", "Share", "Re-authorize", "Revoke authorization"]) {
       assert.equal(await viewerDetails.getByRole("button", { name: action, exact: true }).count(), 0, `Viewer must not see ${action}`);
     }
+  } catch (error) {
+    throw new Error(`Automation sharing browser flow failed${viewErrors.length ? ": " + viewErrors.join("; ") : ""}`, { cause: error });
   } finally {
     await Promise.all([ownerPage, otherPage, viewerPage].map(page => page.context().close()));
   }

@@ -84,4 +84,9 @@ export const automationMessages = {
   readOnly: { id: "automation.readOnly", defaultMessage: "Read only" },
   acceptEdits: { id: "automation.acceptEdits", defaultMessage: "Accept edits" },
   fullPermission: { id: "automation.fullPermission", defaultMessage: "Full access" },
+  daily: { id: "automation.daily", defaultMessage: "Daily" },
+  weekly: { id: "automation.weekly", defaultMessage: "Weekly" },
+  monthly: { id: "automation.monthly", defaultMessage: "Monthly" },
+  hourly: { id: "automation.hourly", defaultMessage: "Hourly" },
+  peopleUnavailable: { id: "automation.peopleUnavailable", defaultMessage: "Could not load server members." },
 } as const;

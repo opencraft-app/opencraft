@@ -178,7 +178,7 @@ test("explicit permissions survive restart, snapshot each occurrence and reject 
 });
 
 // Native Host owns timing; client interactions do not introduce a second scheduler.
-import { nextCalendarRun, nextIntervalRun } from "@opencraft/appserver-protocol";
+import { nextAutomationCronRun, nextCalendarRun, nextIntervalRun } from "@opencraft/appserver-protocol";
 test("calendar rules respect zone, multiple times and selected dates", () => {
   assert.equal(nextCalendarRun({ period: "daily", times: ["18:00", "09:00"], days: [] }, "Asia/Shanghai", Date.parse("2026-10-21T02:00Z")), Date.parse("2026-10-21T10:00Z"));
   assert.equal(nextCalendarRun({ period: "weekly", times: ["09:00"], days: [1, 5] }, "Asia/Shanghai", Date.parse("2026-10-21T02:00Z")), Date.parse("2026-10-23T01:00Z"));
@@ -259,4 +259,11 @@ test("late unknown inspection cannot undo explicit human review", async () => {
     assert.equal(f.service.list().schedules[0]!.needsReview, false);
     assert.equal(f.sends, 1);
   } finally { release?.(); await f.close(); }
+});
+
+test("automation cron preview follows day OR semantics, leap dates and timezone folds", () => {
+  assert.equal(nextAutomationCronRun("0 9 1 * 1", "UTC", Date.parse("2026-12-02T00:00Z")), Date.parse("2026-12-07T09:00Z"));
+  assert.equal(nextAutomationCronRun("0 9 29 2 *", "UTC", Date.parse("2096-03-01T00:00Z")), Date.parse("2104-02-29T09:00Z"));
+  assert.equal(nextAutomationCronRun("30 1 * * *", "America/New_York", Date.parse("2026-11-01T05:31Z")), Date.parse("2026-11-02T06:30Z"));
+  assert.equal(nextAutomationCronRun("30 2 * * *", "America/New_York", Date.parse("2026-03-08T00:00Z")), Date.parse("2026-03-09T06:30Z"));
 });

@@ -98,6 +98,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => listManagedAutomations(port, current?.id, pageParam),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
+    refetchInterval: mode === "list" ? 4000 : false,
   });
   const directory = useQuery({
     queryKey: [...prefix, "people"],
@@ -112,12 +113,14 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     queryFn: () =>
       port.command({ command: "show", arguments: { id: selected! } }) as unknown as Promise<ManagedAutomation>,
     refetchInterval: mode !== "list" && mode !== "create" ? 4000 : false,
+    retry: false,
   });
   const access = useQuery({
     queryKey: [...prefix, "access", selected],
     enabled: mode === "share" && details.data?.effectiveRole === "owner" && !details.isError,
     queryFn: () => port.command({ command: "access.read", arguments: { id: selected! } }) as unknown as Promise<AutomationAccessResult>,
     refetchInterval: mode === "share" ? 4000 : false,
+    retry: false,
   });
   const history = useInfiniteQuery({
     queryKey: [...prefix, "runs", selected],
@@ -129,6 +132,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
       >,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     refetchInterval: mode === "detail" ? 4000 : false,
+    retry: false,
   });
   const mutation = useMutation({
     mutationFn: async (build: () => AutomationCommand | Promise<AutomationCommand>) => {
@@ -153,6 +157,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
         cache.removeQueries({ queryKey: [...prefix, "access", id] });
         cache.removeQueries({ queryKey: [...prefix, "runs", id] });
       }
+      if (mode === "share" && (result.effectiveRole === "editor" || result.effectiveRole === "viewer")) detailBack();
       await cache.invalidateQueries({ queryKey: prefix });
     },
   });
@@ -202,20 +207,34 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     : schedule?.kind === "once" && schedule.at <= Date.now();
   const needsExecutor = task?.blockedReason === "executor_unavailable";
 
-  const formattedDate = (at: number) => intl.formatDate(at, { dateStyle: "medium", timeStyle: "short" });
+  const formattedDate = (at: number) => intl.formatDate(at, {
+    month: "short", day: "numeric", hour: "numeric", minute: "numeric",
+    ...(new Date(at).getFullYear() !== new Date().getFullYear() ? { year: "numeric" as const } : {}),
+  });
   const cadence = (item: ManagedAutomation) => {
     const schedule = item.schedule;
     if (schedule.kind === "once") return text("once");
     if (schedule.kind === "imported") {
+      if (schedule.intervalMinutes === 60) return text("hourly");
       if (schedule.intervalMinutes) return intl.formatMessage(messages.everyMinutes, { count: schedule.intervalMinutes });
+      if (schedule.calendar) return text(schedule.calendar.period);
       return text("once");
+    }
+    const [minute, hour, day, month, weekday] = schedule.expression.trim().split(/\s+/u);
+    if (/^\d+$/u.test(minute ?? "") && month === "*") {
+      if (hour === "*" && day === "*" && weekday === "*") return text("hourly");
+      if (/^\d+$/u.test(hour ?? "")) {
+        if (day === "*" && weekday === "*") return text("daily");
+        if (day === "*" && /^\d$/u.test(weekday ?? "")) return text("weekly");
+        if (weekday === "*" && /^\d+$/u.test(day ?? "")) return text("monthly");
+      }
     }
     return text("cron");
   };
   const nextAt = (item: ManagedAutomation) => item.nextRunAt !== undefined ? item.nextRunAt :
     (item.schedule.kind === "once" ? item.schedule.at : item.schedule.kind === "imported" ? item.schedule.nextRunAt :
       item.enabled ? nextAutomationCronRun(item.schedule.expression, item.schedule.timezone, Date.now()) : null);
-  const rows = (catalog.data?.pages.flatMap(page => page.items) ?? []).filter(item =>
+  const rows = (catalog.isError ? [] : catalog.data?.pages.flatMap(page => page.items) ?? []).filter(item =>
     !mine || Boolean(directory.data && item.access?.members.some(member => member.actorId === directory.data?.actorId && member.role === "owner")),
   );
   const list = (
@@ -334,7 +353,6 @@ export function AutomationManagement({ port, conversations, current, onClose, re
             onClick={() => confirm({ action: "delete", task })}>
             {text("remove")}
           </SettingsButton> : null}
-          {port.access && owner ? <Button ref={shareControl} size="sm" variant="secondary" disabled={mutation.isPending} onClick={() => setMode("share")}><ShareIcon size={16} aria-hidden="true" /> {text("share")}</Button> : null}
           {task.reviewRunKey ? (
             <>
               <SettingsButton disabled={mutation.isPending} onClick={() => execute("reconcile")}>
@@ -354,14 +372,14 @@ export function AutomationManagement({ port, conversations, current, onClose, re
       {history.isError ? <SettingsNotice>{text("loadError")}</SettingsNotice> : null}
       {history.isSuccess && !history.data.pages.some((page) => page.items.length) ? <p>{text("noRuns")}</p> : null}
       <ul className="automation-management__runs" aria-busy={history.isPending}>
-        {history.data?.pages
+        {!history.isError ? history.data?.pages
           .flatMap((page) => page.items)
           .map((run) => (
             <li key={run.key}>
               {intl.formatDate(run.at, { dateStyle: "medium", timeStyle: "short" })} ·{" "}
               {text(run.state === "unknown" && run.reviewedAt !== undefined ? "reviewed" : runStateLabels[run.state])}
             </li>
-          ))}
+          )) : null}
       </ul>
       {history.hasNextPage ? (
         <SettingsButton disabled={history.isFetching} onClick={() => void history.fetchNextPage()}>
@@ -373,6 +391,10 @@ export function AutomationManagement({ port, conversations, current, onClose, re
     <SettingsNotice>{text("loadError")}</SettingsNotice>
   ) : <p role="status">{text("loading")}</p>;
 
+  const shareAction = mode === "detail" && task && port.access && owner ? <Button ref={shareControl}
+    size="sm" variant="secondary" disabled={mutation.isPending} onClick={() => setMode("share")}>
+    <ShareIcon size={16} aria-hidden="true" /> {text("share")}
+  </Button> : null;
   const content = (
     <>
       {mode !== "list" && (
@@ -387,7 +409,8 @@ export function AutomationManagement({ port, conversations, current, onClose, re
       ) : mode === "share" ? (
         task && owner && access.data?.effectiveRole === "owner" && !access.isError ? <AutomationSharing key={selected}
           access={access.data} people={directory.data} privateTarget={task?.privateTarget} pending={mutation.isPending}
-          change={(command, done) => mutation.mutate(() => command, { onSuccess: () => done?.() })} /> :
+          change={(command, done) => mutation.mutate(() => command, { onSuccess: () => done?.() })}
+          peopleError={directory.isError} retryPeople={() => void directory.refetch()} /> :
           <p role="status">{text(access.isError || details.isError || !owner ? "loadError" : "loading")}</p>
       ) : mode === "edit" && (!task || !canEdit) ? (
         <SettingsNotice>{text("loadError")}</SettingsNotice>
@@ -417,7 +440,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
         showCloseButton={!mutation.isPending}
         returnFocus={returnFocus}
       >
-        <SettingsPanel title={title}>{content}</SettingsPanel>
+        <SettingsPanel title={title} actions={shareAction}>{content}</SettingsPanel>
       </ModalSurface>
     );
   return mode === "list" ? (
@@ -435,7 +458,7 @@ export function AutomationManagement({ port, conversations, current, onClose, re
         showCloseButton={!mutation.isPending}
         returnFocus={() => listFocus.current}
       >
-        <SettingsPanel title={title}>{content}</SettingsPanel>
+        <SettingsPanel title={title} actions={shareAction}>{content}</SettingsPanel>
       </ModalSurface>
     </>
   );
