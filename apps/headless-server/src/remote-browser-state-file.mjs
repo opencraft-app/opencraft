@@ -1,4 +1,4 @@
-import { realpath } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 export const sessionError = (code, message, retryable = false) => Object.assign(new Error(message), { code, retryable });
 export function sessionLink(state, lease) {
   try {
@@ -27,7 +27,10 @@ export async function acquireBrowserStateWriter(directory) {
   const { createServer } = await import('node:net');
   const { createHash } = await import('node:crypto');
   const server = createServer(socket => socket.destroy());
-  const name = '\0opencraft-browser-state-' + createHash('sha256').update(await realpath(directory)).digest('hex');
+  // Bind mounts can expose different directories at the same path in a
+  // shared network namespace, or the same directory at different paths.
+  const { dev, ino } = await stat(directory, { bigint: true });
+  const name = '\0opencraft-browser-state-' + createHash('sha256').update(`${dev}:${ino}`).digest('hex');
   await new Promise((resolve, reject) => { server.once('error', error => reject(error.code === 'EADDRINUSE' ? sessionError('BROWSER_UNAVAILABLE', 'Browser state writer is busy; reconnecting', true) : error)); server.listen(name, resolve); });
   server.on('error', () => {}); server.unref();
   return () => new Promise(resolve => server.close(resolve));
