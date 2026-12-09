@@ -368,16 +368,25 @@ export function codexTasksService(
  * Accounts of a Core-backed Codex Host: Core owns the pool, credentials and
  * refresh; this only relays the account RPC, as the local Host did.
  */
+export type RunAccountEnable = (
+  params: Value,
+  context: TransportSubmissionContext,
+  apply: (accountId: string, enabled: boolean) => unknown,
+) => Promise<unknown>;
+
 export function codexAccountsService(control: {
   accountRequest(method: string, params: Record<string, unknown>): Promise<unknown>;
-}): CodexHostService {
+}, runAccountEnable?: RunAccountEnable): CodexHostService {
   return {
     handles: (method) => method.startsWith("opencraft/codex/accounts/"),
     beforeInitialize: true,
-    request: async (method, params) => {
+    request: async (method, params, context) => {
       try {
         if (method.startsWith("opencraft/codex/accounts/personal/"))
           throw new Error("Personal subscriptions require the authenticated settings endpoint");
+        if (method === "opencraft/codex/accounts/setEnabled" && runAccountEnable)
+          return await runAccountEnable(object(params), context, (accountId, enabled) =>
+            control.accountRequest(method, { accountId, enabled }));
         return await control.accountRequest(method, object(params));
       } catch (error) {
         const failure =

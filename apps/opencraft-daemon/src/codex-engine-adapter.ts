@@ -1,6 +1,7 @@
 import { ensureNativeCreationIndex } from "./native-empty-thread-index.js";
 import { collaborationQueueGuard, type CodexBridgeOwners } from "./codex-bridge-owners.js";
 import type { CodexRollbackHistory } from "./codex-rollback-history.js";
+import type { RunAccountEnable } from "./codex-host-services.js";
 import { prepareHistoryImages } from "./history-image-resources.js";
 import { readInputCompletion } from "./input-completion.js";
 import { CodexAccountOperationError, classifyAccountFailure, logAccountFailure } from "@opencraft/account-pool-host";
@@ -363,6 +364,7 @@ interface SharedCodexRoutingOptions {
 }
 
 interface LocalCodexEngineOptions extends SharedCodexRoutingOptions {
+  readonly runAccountEnable?: RunAccountEnable;
   readonly legacyConversationSchedules?: false;
   readonly desktop?: LocalDesktopService;
   readonly kind?: "local";
@@ -1328,7 +1330,7 @@ export class CodexEngineAdapter implements DuplexTransport {
       return;
     }
     if (typeof message.method === "string" && message.method.startsWith("opencraft/codex/accounts/")) {
-      await this.handleAccountRequest(clientId, message);
+      await this.handleAccountRequest(clientId, message, context);
       return;
     }
     if (message.method === "initialized") return;
@@ -3253,14 +3255,20 @@ export class CodexEngineAdapter implements DuplexTransport {
     }
   }
 
-  private async handleAccountRequest(clientId: string, message: RpcRecord): Promise<void> {
+  private async handleAccountRequest(clientId: string, message: RpcRecord, context: TransportSubmissionContext): Promise<void> {
     const id = responseId(message.id);
     if (id === null) return;
     const epoch = this.clientEpoch(clientId);
     try {
       if (String(message.method).startsWith("opencraft/codex/accounts/personal/")) throw Error("Personal subscriptions require the authenticated settings endpoint");
+      const runAccountEnable = this.options.kind === "remote" ? undefined : this.options.runAccountEnable;
       if (this.nativeCore) {
-        const result = await this.nativeCore.control.accountRequest(string(message.method), record(message.params));
+        const control = this.nativeCore.control;
+        const method = string(message.method);
+        const params = record(message.params);
+        const result = method === "opencraft/codex/accounts/setEnabled" && runAccountEnable
+          ? await runAccountEnable(params, context, (accountId, enabled) => control.accountRequest(method, { accountId, enabled }))
+          : await control.accountRequest(method, params);
         if (this.statusValue.state === "open" && epoch === this.clientEpoch(clientId)) this.emit({ id, result }, clientId);
         return;
       }
@@ -3282,10 +3290,17 @@ export class CodexEngineAdapter implements DuplexTransport {
           result = { ...consumed, accounts: this.accountViews(store) }; break;
         }
         case "opencraft/codex/accounts/list": result = { accounts: this.accountViews(store) }; break;
-        case "opencraft/codex/accounts/setEnabled":
-          store.setEnabled(string(params.accountId), params.enabled === true);
-          if (params.enabled === true) void subscriptions.refreshAccount(string(params.accountId)).catch(() => undefined);
-          result = { accounts: this.accountViews(store) }; break;
+        case "opencraft/codex/accounts/setEnabled": {
+          const apply = (accountId: string, enabled: boolean) => {
+            store.setEnabled(accountId, enabled);
+            if (enabled) void subscriptions.refreshAccount(accountId).catch(() => undefined);
+            return { accounts: this.accountViews(store) };
+          };
+          result = runAccountEnable
+            ? await runAccountEnable(params, context, apply)
+            : apply(string(params.accountId), params.enabled === true);
+          break;
+        }
         case "opencraft/codex/accounts/reorder":
           if (!Array.isArray(params.accountIds)) throw new Error("Invalid account order");
           store.reorder("codex", params.accountIds.map(string));

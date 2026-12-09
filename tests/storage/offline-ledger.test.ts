@@ -20,7 +20,7 @@ import {
   downgradeManagedDatabase,
   inspectManagedLedger,
 } from "@opencraft/sqlite-node/offline";
-import { registeredOfflineChains } from "@opencraft/storage-node/offline-ledger";
+import { planStorageLedger, readStorageLedger, registeredOfflineChains } from "@opencraft/storage-node/offline-ledger";
 import { SERVER_MIGRATIONS, SERVER_ALTERNATE_MIGRATIONS } from "@opencraft/storage-node/server/migrations";
 import { createServerMigrationComposition } from "@opencraft/storage-node/server-composition";
 import {
@@ -414,6 +414,43 @@ test("offline downgrade refuses an active shared Host storage lease", (t) => {
   }
   assert.deepEqual(readdirSync(forensicDir), []);
   assert.equal(downgradeManagedDatabase(opts).status, "downgraded_verified");
+});
+
+test("storage plans distinguish unknown owners, unchanged schema, and structural changes", (t) => {
+  const { data } = temporary(t);
+  const unmanaged = "unmanaged.sqlite";
+  const path = join(data, unmanaged);
+  const db = new DatabaseSync(path);
+  t.after(() => db.close());
+  db.exec("CREATE TABLE records (value TEXT); CREATE TABLE schema_migrations(version INTEGER, name TEXT, checksum TEXT)");
+  const ssh = registeredOfflineChains.find(({ id }) => id === "ssh-connection-store")!.migrations;
+  openManagedDatabase({ path: join(data, "ssh.sqlite"), migrations: ssh.slice(0, 1) }).database.close();
+  const scope = { dataDir: data };
+  const before = readStorageLedger(scope);
+  const predicted = planStorageLedger(before, undefined);
+  const result = (name: string) => predicted.databases.find(({ path }) => path === name)!;
+  assert.equal(predicted.basis, "predicted");
+  assert.equal(result(unmanaged).class, "breaking");
+  assert.deepEqual(result(unmanaged).reasons, ["unmanaged-unknown-owner"]);
+  assert.equal(result("ssh.sqlite").class, "breaking");
+  assert.ok(result("ssh.sqlite").steps.some((step) => step.class === "breaking" && step.reasons.length));
+
+  const observed = () => {
+    const plan = planStorageLedger(before, readStorageLedger(scope));
+    assert.equal(plan.basis, "observed");
+    return plan.databases.find(({ path }) => path === unmanaged)!;
+  };
+  db.exec("INSERT INTO records VALUES ('data only')");
+  assert.equal(observed().class, "none");
+  assert.deepEqual(observed().reasons, ["schema-and-ledger-unchanged"]);
+  db.exec("INSERT INTO schema_migrations VALUES (1, 'custom', 'fixture')");
+  assert.equal(observed().class, "breaking");
+  assert.deepEqual(observed().reasons, ["unmanaged-migration-ledger-changed"]);
+  db.exec("DELETE FROM schema_migrations; ALTER TABLE records ADD COLUMN new_column TEXT");
+  assert.equal(observed().class, "breaking");
+  assert.deepEqual(observed().reasons, ["unmanaged-schema-changed"]);
+  writeFileSync(path + ".pending-migration.json", "{}");
+  assert.deepEqual(observed().reasons, ["pending-migration"]);
 });
 
 test("CLI inventories two stores, plans from a snapshot and restores the exact pre-release ledger", (t) => {

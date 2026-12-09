@@ -28,6 +28,12 @@ serveServerCoreOwner((owner, data) => {
       ...domains.methods,
       listInstanceMemberships: () => ({ members: membership.list(), actors: membership.listActors() }),
       readInstanceAccessAudit: () => ({ events: membership.audit() }),
+      recordCodexAccountEnable: ({ accountId, operator, operationId, targetEnabled, outcome }) => {
+        // "enabled" is reserved for membership revocation in this ledger.
+        owner.database.prepare("INSERT INTO access_audit(at,operator,binding,action) VALUES(?,?,?,?)")
+          .run(Date.now(), operator, "codex-account:" + accountId,
+            JSON.stringify({ kind: "codex-account.setEnabled", operationId, targetEnabled, outcome }));
+      },
       // Node-only: both catalogs read a policy or gateway database by path.
       projectModelCatalog,
       filterGatewayModelCatalog: (path, actorId, models) => {

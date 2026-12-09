@@ -297,7 +297,16 @@ export function planStorageLedger(before: StorageLedger, after: StorageLedger | 
     ) => ({ path, owner: (observed ?? source)?.owner ?? null, class: classification, reasons, steps });
     if (!source || (after && !observed)) return result("breaking", ["database-added-or-removed"]);
     if (source.pending || observed?.pending) return result("breaking", ["pending-migration"]);
-    if (observed && matches(source, observed)) return result("none");
+    if (observed && matches(source, observed)) return result("none", ["schema-and-ledger-unchanged"]);
+    if (!observed && source.owner === null) return result("breaking", ["unmanaged-unknown-owner"]);
+    if (observed && source.owner === null && observed.owner === null) {
+      const { schema: sourceSchema, ...sourceMigrations } = source.ledger;
+      const { schema: observedSchema, ...observedMigrations } = observed.ledger;
+      return result("breaking", [
+        ...(sourceSchema !== observedSchema ? ["unmanaged-schema-changed"] : []),
+        ...(!matches(sourceMigrations, observedMigrations) ? ["unmanaged-migration-ledger-changed"] : []),
+      ]);
+    }
     const candidate = observed ?? source;
     const selected = layout(path, candidate.ledger.main, options);
     if (!selected || candidate.owner !== selected.owner || source.owner !== candidate.owner)
