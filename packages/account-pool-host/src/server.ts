@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
@@ -158,12 +158,16 @@ export async function startCodexAccountPoolServer(options: {
   readonly proxy: CodexAccountPoolProxy;
   readonly host?: string;
   readonly port?: number;
+  /** An already-listening loopback HTTP server. The caller keeps ownership and
+   * must close it; the account service only attaches/detaches its handler. */
+  readonly server?: Server;
   readonly admissionOpen?: () => boolean;
   readonly onUncertain?: (route: string, diagnostic: AccountPoolUncertainDiagnostic) => void | Promise<void>;
 }): Promise<{ readonly url: string; activeCount(): number; interruptForMaintenance(): Promise<void>; close(): Promise<void> }> {
   const host = options.host ?? "127.0.0.1";
   if (host !== "127.0.0.1" && host !== "::1") throw new TypeError("Account Pool server must bind to loopback");
   let consecutiveProxyFailures = 0;
+  let boundPort = options.port ?? 0;
   const upstreamLimiter = createConcurrencyLimiter(16);
   const active = new Map<Promise<void>, { method: string; route: string; startedAt: number; stage: string; interrupt(): void }>();
   const handle = async (incoming: IncomingMessage, outgoing: ServerResponse, progress: { stage: string; interrupt(): void }): Promise<void> => {
@@ -190,7 +194,7 @@ export async function startCodexAccountPoolServer(options: {
     outgoing.once("close", onOutgoingClose);
     try {
       const body = ["GET", "HEAD"].includes(incoming.method ?? "GET") ? undefined : await requestBody(incoming);
-      const authority = incoming.headers.host ?? `${host}:${options.port ?? 0}`;
+      const authority = incoming.headers.host ?? `${host}:${boundPort}`;
       progress.stage = "upstream-queue";
       const queueStartedAt = Date.now();
       releaseUpstreamSlot = await upstreamLimiter.acquire(abort.signal);
@@ -273,7 +277,7 @@ export async function startCodexAccountPoolServer(options: {
       outgoing.off("close", onOutgoingClose);
     }
   };
-  const server = createServer((incoming, outgoing) => {
+  const onRequest = (incoming: IncomingMessage, outgoing: ServerResponse) => {
     if (options.admissionOpen?.() === false) {
       outgoing.writeHead(503, { "content-type": "application/json", "retry-after": "1", connection: "close" });
       outgoing.end(JSON.stringify({ error: { message: "Account Pool maintenance" } }));
@@ -290,16 +294,23 @@ export async function startCodexAccountPoolServer(options: {
     void operation.finally(() => active.delete(operation)).catch(error => {
       if (!outgoing.destroyed) outgoing.destroy(error instanceof Error ? error : new Error(String(error)));
     });
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(options.port ?? 0, host, () => {
-      server.off("error", reject);
-      resolve();
+  };
+  const ownsServer = options.server === undefined;
+  const server = options.server ?? createServer();
+  if (!server.listening) {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(options.port ?? 0, host, () => {
+        server.off("error", reject);
+        resolve();
+      });
     });
-  });
+  }
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Account Pool server did not bind a TCP port");
+  if (address.address !== "127.0.0.1" && address.address !== "::1") throw new TypeError("Account Pool server must bind to loopback");
+  boundPort = address.port;
+  server.on("request", onRequest);
   const displayHost = address.family === "IPv6" ? `[${address.address}]` : address.address;
   let closing: Promise<void> | null = null;
   return {
@@ -333,7 +344,8 @@ export async function startCodexAccountPoolServer(options: {
       timer.unref();
       try {
         while (active.size > 0) await Promise.allSettled([...active.keys()]);
-        await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+        server.off("request", onRequest);
+        if (ownsServer) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
         // An aborted socket can close before OAuth refresh finishes. Its handler
         // must finish persisting credentials before the owner closes storage.
         await Promise.allSettled(active.keys());

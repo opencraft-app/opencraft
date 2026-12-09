@@ -492,11 +492,11 @@ test("initializeSelfHostedRelayDirectory bootstraps 0600 files and Node relay fo
     });
     void publicKey;
 
-    const probe = createHttpServer();
-    await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
-    const relayPort = (probe.address() as { port: number }).port;
-    await new Promise<void>((r) => probe.close(() => r()));
-
+    // Bind once, then hand the already-listening handle to the relay. No
+    // probe/release window lets another process take the port.
+    const listener = createHttpServer();
+    await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
+    const relayPort = (listener.address() as { port: number }).port;
     const relayOrigin = `http://127.0.0.1:${relayPort}`;
     const credential = initialized.routeCredential;
     const relay = createRelayServer([
@@ -516,8 +516,8 @@ test("initializeSelfHostedRelayDirectory bootstraps 0600 files and Node relay fo
         },
       },
     ]);
-    await new Promise<void>((r) => relay.server.listen(relayPort, "127.0.0.1", r));
-
+    relay.server.listen(listener);
+    await new Promise<void>((resolve) => relay.server.listening ? resolve() : relay.server.once("listening", resolve));
     const muxConn = connectRelayMux({
       relay: relayOrigin,
       credential,

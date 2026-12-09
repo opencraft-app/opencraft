@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { request, createServer } from "node:http";
+import { request } from "node:http";
 import { AccountPoolStore, AccountCredentialRefreshManager, CodexSubscriptionService, CodexCoreControlClient,
   CodexAccountOperationError, accountFailure, classifyAccountFailure, logAccountFailure, parseAccountFailure } from "../../packages/account-pool-host/src/index.js";
 import { startSplitCodexCore } from "../../apps/codex-core/src/split-core.js";
@@ -133,10 +133,9 @@ test("real split Core distinguishes service failure, invalid input and a fenced 
   const data = join(root, "data"), endpoint = join(root, "core.sock"), token = "synthetic-control-token";
   const store = new AccountPoolStore({ databasePath: join(data, "account-pool.sqlite"), secretsDirectory: join(data, "secrets") });
   store.addAccount({ id: "a", provider: "codex", label: "Synthetic", upstreamAccountId: "upstream-a", enabled: true, priority: 0, createdAt: 1 }, { accessToken: "synthetic", refreshToken: null, expiresAt: null }); store.close();
-  const reserve = createServer(); await new Promise<void>(r => reserve.listen(0, "127.0.0.1", r)); const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   let calls = 0; const logs: string[] = []; t.mock.method(console, "warn", (...args: unknown[]) => logs.push(args.map(String).join(" ")));
   const core = await startSplitCodexCore({ dataDirectory: data, endpoint, appServerEndpoint: join(root, "unused.sock"), authToken: token, executable: process.execPath,
-    proxyPort: port, runtimeDirectory: root, nativeCodexHomeDirectory: join(root, "native"), fetch: async () => { calls++; return new Response("private-provider-body", { status: 503 }); } } as any);
+    proxyPort: 0, runtimeDirectory: root, nativeCodexHomeDirectory: join(root, "native"), fetch: async () => { calls++; return new Response("private-provider-body", { status: 503 }); } } as any);
   const rpc = (method: string, path: string, body?: unknown) => new Promise<{ status: number; value: any }>((resolve, reject) => {
     const q = request({ socketPath: endpoint, method, path, headers: { authorization: `Bearer ${token}` } }, res => {
       let raw = ""; res.on("data", b => raw += b); res.on("end", () => resolve({ status: res.statusCode!, value: JSON.parse(raw) }));

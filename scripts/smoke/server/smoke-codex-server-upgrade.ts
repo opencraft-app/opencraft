@@ -22,7 +22,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -102,14 +101,6 @@ await writeFile(tokenFile, `${token}\n`, { mode: 0o600 });
 const sockets = await mkdtemp(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "ocsu-"));
 const coreEndpoint = join(sockets, "core.sock"),
   appServerEndpoint = join(sockets, "app-server.sock");
-const freePort = () =>
-  new Promise<number>((done) => {
-    const server = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = server.address() as import("node:net").AddressInfo;
-      server.close(() => done(port));
-    });
-  });
-
 /** The server's Core and AppServer, as the deployment runs them beside the gateway. */
 async function startCore(): Promise<ChildProcess[]> {
   const children: ChildProcess[] = [];
@@ -156,7 +147,7 @@ async function startCore(): Promise<ChildProcess[]> {
       "--app-server-endpoint",
       appServerEndpoint,
       "--proxy-port",
-      String(await freePort()),
+      "0",
       "--native-codex-home-directory",
       join(data, "native-codex"),
       ...shared,

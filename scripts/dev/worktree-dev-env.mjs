@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -74,24 +73,4 @@ export function resolveWorktreeDevEnvironment({ repoRoot, branchName, baseDir } 
     opencraftHomeDir: join(containerRoot, "home"),
     loopbackStateFile: join(containerRoot, "loopback-origin.json"),
   };
-}
-
-export function allocateFreePort(host = "127.0.0.1") {
-  return new Promise((resolvePort, reject) => {
-    const server = createServer();
-    server.unref();
-    server.once("error", reject);
-    server.listen({ host, port: 0 }, () => {
-      const address = server.address();
-      if (!address || typeof address === "string") {
-        server.close(() => reject(new Error("Failed to allocate TCP port")));
-        return;
-      }
-      const { port } = address;
-      server.close((closeError) => {
-        if (closeError) reject(closeError);
-        else resolvePort(port);
-      });
-    });
-  });
 }

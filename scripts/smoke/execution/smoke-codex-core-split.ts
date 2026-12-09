@@ -92,8 +92,7 @@ async function listen(server: ReturnType<typeof createServer>) {
   return (server.address() as import("node:net").AddressInfo).port;
 }
 const modelPort = await listen(model);
-const reservation = createServer(), proxyPort = await listen(reservation);
-await new Promise<void>(resolve => reservation.close(() => resolve()));
+const proxyPort = 0;
 const dataDirectory = join(root, "data");
 const store = new AccountPoolStore({ databasePath: join(dataDirectory, "account-pool.sqlite"), secretsDirectory: join(dataDirectory, "secrets") });
 store.addAccount({ id: "synthetic", provider: "codex", label: "Synthetic", upstreamAccountId: "synthetic", enabled: true, priority: 0 },

@@ -36,10 +36,16 @@ account is required. Model credentials remain with the execution Host; they are
 never build inputs. Local development data persists
 in `~/.opencraft/dev-local`, independently of desktop/server installations.
 `OPENCRAFT_DEV_DATA_DIRECTORY` selects another isolated data directory and
-`OPENCRAFT_DEV_PORT` changes the Web port (default 5173). Stop with Ctrl+C.
+`OPENCRAFT_DEV_PORT` changes the Web port (default 5173, strict). Set
+`OPENCRAFT_DEV_PORT=0` for concurrent automation runs: Vite binds an ephemeral
+port and the printed `Local Web URL` is the address actually in use. Stop with
+Ctrl+C.
 
-`npm run dev:web` starts only the frontend. Without an explicit endpoint or saved
-connection, it offers local-start instructions and an existing server address.
+`npm run dev:web` starts only the frontend. It keeps the documented manual port
+10000; set `OPENCRAFT_WORKBENCH_PORT=0` (or an explicit port) when a test, agent,
+or script needs an isolated instance, then read the URL Vite prints after it
+listens. Without an explicit endpoint or saved connection, it offers local-start
+instructions and an existing server address.
 Opening a server takes you to that server's own website and sign-in flow.
 Explicit `VITE_APPSERVER_HOSTS_JSON`, `VITE_APPSERVER_WS_URL`, and website deployment
 configuration remain supported; a temporary connection failure never clears them.

@@ -25,7 +25,7 @@ import {
 } from "../../scripts/ci/resolve-valdi-artifact-run.mjs";
 import { parseDevDesktopArgs } from "../../scripts/dev/dev-desktop.mjs";
 import { parseInstallMacPreviewArgs } from "../../scripts/dev/install-macos-preview.mjs";
-import { allocateFreePort, resolveWorktreeDevEnvironment } from "../../scripts/dev/worktree-dev-env.mjs";
+import { resolveWorktreeDevEnvironment } from "../../scripts/dev/worktree-dev-env.mjs";
 import {
   computeInputFingerprint,
   isBuildStampCurrent,
@@ -67,7 +67,7 @@ test("build-input-stamp detects input changes, missing outputs, and force rebuil
   }
 });
 
-test("worktree-dev-env isolates userData and OPENCRAFT_HOME across worktrees and allocates ports", async () => {
+test("worktree-dev-env isolates userData and OPENCRAFT_HOME across worktrees", async () => {
   const envA = resolveWorktreeDevEnvironment({
     repoRoot: "/tmp/opencraft-wt-alpha",
     branchName: "feat/sidebar-polish",
@@ -91,10 +91,6 @@ test("worktree-dev-env isolates userData and OPENCRAFT_HOME across worktrees and
     "daemon UNIX socket path must fit within macOS sun_path limit",
   );
 
-  const port1 = await allocateFreePort("127.0.0.1");
-  const port2 = await allocateFreePort("127.0.0.1");
-  assert.ok(Number.isInteger(port1) && port1 > 0);
-  assert.ok(Number.isInteger(port2) && port2 > 0);
 });
 
 test("valdi-artifact-fingerprint matches git hash-object and GitHub git/trees API", async () => {

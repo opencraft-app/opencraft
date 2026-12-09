@@ -11,6 +11,8 @@ export interface CodexCoreHealth {
   readonly pid: number;
   readonly codexPid: number;
   readonly nativeSocket: string;
+  /** Actual loopback account-proxy URL when the Core started with proxy port 0. */
+  readonly proxyUrl?: string;
   /** Present only when a separate runtime owner is configured. */
   readonly appServerPid?: number;
   /** The native child's incarnation, attested by the runtime owner in its own PID namespace.

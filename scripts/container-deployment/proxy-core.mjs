@@ -7,7 +7,7 @@ import { join } from 'node:path';
  * WorkspaceHost reads through the `codex-control` endpoint. Only the embedded Core (in
  * the Brain container) forwards health to that container's AppServer. */
 export function codexCoreArguments(paths, root, proxyPort, { runtimeEndpoint } = {}) {
-  if (!Number.isSafeInteger(proxyPort) || proxyPort < 1 || proxyPort > 65535) throw new Error('Invalid model proxy port');
+  if (!Number.isSafeInteger(proxyPort) || proxyPort < 0 || proxyPort > 65535) throw new Error('Invalid model proxy port');
   return [
     ...(runtimeEndpoint ? ['--app-server-endpoint', runtimeEndpoint] : ['--accounts-only']), '--proxy-port', String(proxyPort),
     '--endpoint', paths.coreEndpoint, '--token-file', paths.tokenPath,

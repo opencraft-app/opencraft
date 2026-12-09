@@ -7,12 +7,28 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer as createViteServer } from "vite";
 import { bundleDesktopHost } from "../../apps/desktop/build-host.mjs";
-import { allocateFreePort, resolveWorktreeDevEnvironment } from "./worktree-dev-env.mjs";
+import { resolveWorktreeDevEnvironment } from "./worktree-dev-env.mjs";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDir, "../..");
 const desktopRoot = join(repoRoot, "apps/desktop");
 const workbenchWebRoot = join(repoRoot, "apps/workbench-web");
+
+/** Chromium writes the chosen port here when started with --remote-debugging-port=0. */
+async function waitForDevToolsPort(userDataDir, timeoutMs = 20_000) {
+  const file = join(userDataDir, "DevToolsActivePort");
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const port = Number(readFileSync(file, "utf8").split(/\r?\n/u, 1)[0]);
+      if (Number.isSafeInteger(port) && port > 0 && port <= 65_535) return port;
+    } catch {
+      // The file is published once DevTools is actually listening.
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error("Electron did not publish its DevTools port");
+}
 
 export function parseDevDesktopArgs(argv = process.argv.slice(2)) {
   let cleanProfile = false;
@@ -226,9 +242,9 @@ export async function runDevDesktop(options = parseDevDesktopArgs()) {
   console.log("[dev:desktop] Bundling Electron Main + Preload...");
   await bundleDesktopHost();
 
-  const vitePort = options.vitePort ?? (await allocateFreePort("127.0.0.1"));
-  const cdpPort = options.cdpPort ?? (await allocateFreePort("127.0.0.1"));
-  const viteOrigin = `http://127.0.0.1:${vitePort}`;
+  const requestedVitePort = options.vitePort ?? 0;
+  const requestedCdpPort = options.cdpPort ?? 0;
+  if (requestedCdpPort === 0) rmSync(join(worktreeEnv.userDataDir, "DevToolsActivePort"), { force: true });
 
   process.env.OPENCRAFT_BUILD_TARGET = "electron";
   const previousCwd = process.cwd();
@@ -240,12 +256,17 @@ export async function runDevDesktop(options = parseDevDesktopArgs()) {
     plugins: [createElectronLoopbackProxyPlugin(worktreeEnv.loopbackStateFile)],
     server: {
       host: "127.0.0.1",
-      port: vitePort,
-      strictPort: true,
+      port: requestedVitePort,
+      // Port 0 lets Vite bind atomically; the printed URL below is the address
+      // that actually got selected.
+      strictPort: requestedVitePort !== 0,
     },
   });
   await viteServer.listen();
   process.chdir(previousCwd);
+  const viteAddress = viteServer.httpServer?.address();
+  if (!viteAddress || typeof viteAddress === "string") throw new Error("Vite did not expose a TCP address");
+  const viteOrigin = `http://127.0.0.1:${viteAddress.port}`;
 
   let hostRebuildTimer = null;
   let hostRebuilding = false;
@@ -274,16 +295,6 @@ export async function runDevDesktop(options = parseDevDesktopArgs()) {
   }
 
   const electronBinary = resolveElectronBinary();
-  console.log(
-    [
-      "",
-      `[dev:desktop] Worktree:        ${worktreeEnv.branch} (${worktreeEnv.slug})`,
-      `[dev:desktop] Vite HMR URL:    ${viteOrigin}`,
-      `[dev:desktop] Isolated Data:   ${worktreeEnv.rootDir}`,
-      `[dev:desktop] CDP Port:        127.0.0.1:${cdpPort}`,
-      "",
-    ].join("\n"),
-  );
 
   const childEnv = {
     ...process.env,
@@ -299,7 +310,7 @@ export async function runDevDesktop(options = parseDevDesktopArgs()) {
     [
       desktopRoot,
       `--user-data-dir=${worktreeEnv.userDataDir}`,
-      `--remote-debugging-port=${cdpPort}`,
+      `--remote-debugging-port=${requestedCdpPort}`,
       ...options.electronArgs,
     ],
     {
@@ -307,6 +318,27 @@ export async function runDevDesktop(options = parseDevDesktopArgs()) {
       stdio: "inherit",
       env: childEnv,
     },
+  );
+
+  let cdpPort = requestedCdpPort;
+  if (cdpPort === 0) {
+    try {
+      cdpPort = await waitForDevToolsPort(worktreeEnv.userDataDir);
+    } catch (error) {
+      await terminateElectronAndWait(electronChild);
+      await viteServer.close().catch(() => {});
+      throw error;
+    }
+  }
+  console.log(
+    [
+      "",
+      `[dev:desktop] Worktree:        ${worktreeEnv.branch} (${worktreeEnv.slug})`,
+      `[dev:desktop] Vite HMR URL:    ${viteOrigin}`,
+      `[dev:desktop] Isolated Data:   ${worktreeEnv.rootDir}`,
+      `[dev:desktop] CDP Port:        127.0.0.1:${cdpPort}`,
+      "",
+    ].join("\n"),
   );
 
   let shuttingDown = false;

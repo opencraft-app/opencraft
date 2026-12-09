@@ -39,5 +39,6 @@ shutdown = async code => { await service.close(); process.exit(code); };
 process.on("SIGTERM", () => void shutdown!(0));
 process.on("SIGINT", () => void shutdown!(0));
 process.stdout.write("ready\n");
+if (service.health.proxyUrl) process.stdout.write(`proxy-url ${service.health.proxyUrl}\n`);
 
 }

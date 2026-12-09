@@ -21,6 +21,8 @@ import { appearanceBootstrap } from "./appearance-bootstrap.vite";
 import { pluginBranding } from "./plugin-branding.vite";
 import { loadEnv, defineConfig, type ConfigEnv, type Connect, type Plugin, type UserConfig } from "vite";
 
+import { workbenchServerPort } from "./server-port";
+
 /**
  * Trusted build composition; platform constraints still belong to core.
  * Chunk additions (`startupModules`, `productChunkGroups`) are merged by core;
@@ -43,6 +45,7 @@ export function createWorkbenchWebConfig(
   features: WorkbenchWebBuildFeatures = {},
 ): UserConfig {
   const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
+  const devServerPort = workbenchServerPort();
   const clientProductEntry = resolveClientProductEntry(workspaceRoot, process.env.OPENCRAFT_CLIENT_PRODUCT_ENTRY);
   const serverProductEntry = resolveServerProductEntry(workspaceRoot, process.env.OPENCRAFT_SERVER_EXTENSIONS_ENTRY);
   const workspaceNodeModules = realpathSync(fileURLToPath(new URL("../../node_modules", import.meta.url)));
@@ -516,8 +519,8 @@ export function createWorkbenchWebConfig(
       host: "0.0.0.0",
       // Additional gateway hosts belong to an explicitly selected build config.
       allowedHosts: [],
-      port: 10000,
-      strictPort: true,
+      port: devServerPort.port,
+      strictPort: devServerPort.strictPort,
       // ResizeObserver reports its delivery-loop warning through window.onerror.
       // It is not an application exception and must never replace the workbench
       // with Vite's development overlay while virtualized rows are measuring.
@@ -530,8 +533,8 @@ export function createWorkbenchWebConfig(
     preview: {
       host: "0.0.0.0",
       allowedHosts: [],
-      port: 10000,
-      strictPort: true,
+      port: devServerPort.port,
+      strictPort: devServerPort.strictPort,
       proxy: appServerProxy,
     },
     worker: {
