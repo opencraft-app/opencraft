@@ -18,10 +18,10 @@ test("Playwright run ids are explicit or generated once and remain safe path seg
 
 test("two concurrent Playwright configs resolve distinct result and report directories", () => {
   const configs = [
-    ["config/playwright.web-updates.config.mjs", 2],
-    ["config/playwright.web-updates.live.config.mjs", 1],
+    ["config/playwright.web-updates.config.mjs", 1, true],
+    ["config/playwright.web-updates.live.config.mjs", 1, false],
   ];
-  for (const [configPath, reporterIndex] of configs) {
+  for (const [configPath, reporterIndex, expectReport] of configs) {
     const read = (runId) => JSON.parse(execFileSync(process.execPath, [
       "--input-type=module", "-e",
       `import config from ${JSON.stringify("./" + configPath)};` +
@@ -32,9 +32,11 @@ test("two concurrent Playwright configs resolve distinct result and report direc
     assert.match(first.outputDir, /\/runs\/run-a\/results$/u, configPath);
     assert.match(second.outputDir, /\/runs\/run-b\/results$/u, configPath);
     assert.notEqual(first.outputDir, second.outputDir, configPath);
-    if (first.report !== null) {
+    if (expectReport) {
       assert.match(first.report, /\/runs\/run-a\/report$/u, configPath);
       assert.notEqual(first.report, second.report, configPath);
+    } else {
+      assert.equal(first.report, null, configPath);
     }
   }
 });

@@ -14,7 +14,12 @@ import { AccountPoolStore, CodexAccountService, createCodexAccountPoolLaunch } f
 import { accountCoreOwner } from "../../scripts/full-upgrade/account-core-owner.mjs";
 
 const token = "synthetic-private-account-owner-token";
-async function fixture(streamDelayMs = 250, nativeCompletion = false) {
+// The opt-in native-reconnect test keeps its native process alive across Core
+// replacement. Its proxy URL therefore has to stay stable; derive one direct-bind
+// candidate per test process instead of probing and releasing a port.
+function stableNativeProxyPort() { return 20_000 + (process.pid % 20_000); }
+
+async function fixture(streamDelayMs = 250, nativeCompletion = false, fixedProxyPort = 0) {
   const root = await mkdtemp(join(tmpdir(), "oc-acct-")), children: ChildProcess[] = [];
   const data = join(root, "data"); await mkdir(data, { mode: 0o700 });
   const store = new AccountPoolStore({ databasePath: join(data, "account-pool.sqlite"), secretsDirectory: join(data, "secrets") });
@@ -56,7 +61,7 @@ async function fixture(streamDelayMs = 250, nativeCompletion = false) {
   const options = { endpoint: socket, appServerEndpoint: runtime, authToken: token, dataDirectory: data,
     syntheticMaintenance: true,
     runtimeDirectory: root, nativeCodexHomeDirectory: join(root, "unused"), executable: process.execPath,
-    upstreamBaseUrl: `http://127.0.0.1:${(upstream.address() as any).port}`, proxyPort: 0 };
+    upstreamBaseUrl: `http://127.0.0.1:${(upstream.address() as any).port}`, proxyPort: fixedProxyPort };
   const config = join(root, "core.json");
   // The child binds port 0 and reports the address it actually got. Nothing
   // releases a probed port before the child starts, so a concurrent process
@@ -570,7 +575,7 @@ test("maintenance interruption can abort back to the same owner without losing u
 test("a real Native turn automatically reconnects after Core maintenance without resubmitting the turn", {
   skip: !process.env.OPENCRAFT_TEST_CODEX_EXECUTABLE, timeout: 60_000,
 }, async () => {
-  const f = await fixture(60_000, true);
+  const f = await fixture(60_000, true, stableNativeProxyPort());
   let native: ChildProcess | undefined;
   try {
     const first = await f.start();

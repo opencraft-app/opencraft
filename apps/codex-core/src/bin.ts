@@ -52,7 +52,7 @@ async function main() {
   const inspectCompatibility = optional("--inspect-exported-account-maintenance");
   if (inspectMaintenance || legacyReceipt || fencedReceipt || exportedReceipt || inspectExport || inspectCompatibility) {
     if ([inspectMaintenance, !!legacyReceipt, !!fencedReceipt, !!exportedReceipt, !!inspectExport, !!inspectCompatibility].filter(Boolean).length !== 1 || !options.appServerEndpoint || options.appServerEndpoint === options.endpoint
-      || !Number.isSafeInteger(options.proxyPort) || options.proxyPort! < 1 || options.proxyPort! > 65535
+      || !Number.isSafeInteger(options.proxyPort) || options.proxyPort! < 0 || options.proxyPort! > 65535
       || ![options.endpoint, options.appServerEndpoint, options.dataDirectory,
       options.runtimeDirectory, options.nativeCodexHomeDirectory, options.executable].every(isAbsolute)
       || options.authToken.length < 32 || [legacyReceipt, fencedReceipt, exportedReceipt, inspectExport, inspectCompatibility].some(path => path !== undefined && !isAbsolute(path))) throw new Error("Invalid split account maintenance configuration");
