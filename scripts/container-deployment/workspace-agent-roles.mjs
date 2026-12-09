@@ -1,5 +1,3 @@
-import { createServer } from "node:net";
-import { once } from "node:events";
 import { randomBytes } from "node:crypto";
 import { lstat, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -182,15 +180,9 @@ export const brainRole = {
         }),
       );
     } else {
-      // One fixed proxy port for this independently supervised execution lifetime.
-      let proxyPort = paths.proxyPort;
-      if (proxyPort === null) {
-        const listener = createServer();
-        listener.listen(0, "127.0.0.1");
-        await once(listener, "listening");
-        proxyPort = listener.address().port;
-        await new Promise((accept) => listener.close(accept));
-      }
+      // Zero lets the Core bind directly and hand the actual URL to the
+      // AppServer through /launch. An explicit OPENCRAFT_PROXY_PORT still wins.
+      const proxyPort = paths.proxyPort ?? 0;
       start(
         "codex-core",
         "codex-core.cjs",

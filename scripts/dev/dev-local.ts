@@ -307,10 +307,20 @@ try {
   process.env.VITE_HYPERNODE_PLUGIN = 'disabled';
   // An explicit renderer URL must not bypass the authenticated local proxy.
   process.env.VITE_APPSERVER_WS_URL = '';
+  const requestedDevPort = process.env.OPENCRAFT_DEV_PORT?.trim();
+  if (requestedDevPort && !/^[0-9]+$/u.test(requestedDevPort)) {
+    throw new Error('OPENCRAFT_DEV_PORT must be an integer between 0 and 65535');
+  }
+  const devPort = requestedDevPort ? Number(requestedDevPort) : 5173;
+  if (!Number.isSafeInteger(devPort) || devPort > 65_535) {
+    throw new Error('OPENCRAFT_DEV_PORT must be an integer between 0 and 65535');
+  }
   const { createServer } = await import('vite');
   vite = await createServer({ root: resolve(root, 'apps/workbench-web'),
     configFile: resolve(root, 'apps/workbench-web/vite.config.ts'),
-    server: { host: '127.0.0.1', port: Number(process.env.OPENCRAFT_DEV_PORT || 5173), strictPort: true, open: false },
+    // Manual starts keep 5173; port 0 lets automation run concurrently and
+    // the actual address is read back below.
+    server: { host: '127.0.0.1', port: devPort, strictPort: devPort !== 0, open: false },
     plugins: [{ name: 'opencraft-local-admission', configureServer(server) {
       // The proxy carries a private Host credential. A different website must
       // not be able to use it via a cross-site WebSocket to loopback.
@@ -329,6 +339,7 @@ try {
     hub.setOrigin(devOrigin);
   }
   vite.printUrls();
+  if (devOrigin) console.log(`Local Web URL: ${devOrigin}`);
   console.log('Local execution is ready. Open the page and configure models to start chatting.');
 } catch (error) {
   await close();

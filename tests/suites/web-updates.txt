@@ -3,3 +3,4 @@ tests/execution/full-upgrade-failure.test.mjs
 tests/server/offline-shell-install.test.mjs
 tests/server/offline-shell-worker.test.mjs
 tests/server/web-deployment*.test.mjs
+tests/tooling/playwright-output-isolation.test.mjs

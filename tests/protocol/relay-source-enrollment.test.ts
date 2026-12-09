@@ -16,14 +16,6 @@ import { openHubNetwork } from "../../packages/hub-network/src/open";
 import { parseInvitation, random, signed } from "../../packages/hub-network/src/store";
 
 const token = () => randomBytes(32).toString("base64url");
-async function freePort() {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const port = (server.address() as { port: number }).port;
-  await new Promise<void>((r) => server.close(() => r()));
-  return port;
-}
 
 test("CIDR parsing is strict for IPv4 and IPv6 and matching normalizes mapped addresses", () => {
   for (const bad of [
@@ -76,9 +68,9 @@ test("CIDR parsing is strict for IPv4 and IPv6 and matching normalizes mapped ad
 });
 
 test("source enrollment configuration requires a relay-terminated TLS listener and valid networks", async () => {
-  const base = { schemaVersion: 1, host: "127.0.0.1", port: await freePort(), routes: [] };
+  const base = { schemaVersion: 1, host: "127.0.0.1", port: 20001, routes: [] };
   const hub = { stateFile: "/private/hub.json", operatorCredentialFile: "/private/operator.json" };
-  const peer = { ...hub, port: base.port + 1, tlsCertFile: "/private/cert.pem", tlsKeyFile: "/private/key.pem" };
+  const peer = { ...hub, port: 20002, tlsCertFile: "/private/cert.pem", tlsKeyFile: "/private/key.pem" };
   parseRelayConfiguration({
     ...base,
     hubNetwork: { ...peer, sourceEnrollment: { cidrs: ["10.0.0.0/8", "2001:db8::/32"] } },
@@ -130,13 +122,11 @@ async function fixture(t: test.TestContext, cidrs: string[]) {
     cert,
   ]);
   await writeFile(operatorFile, JSON.stringify({ credential }), { mode: 0o600 });
-  const ca = await readFile(cert, "utf8"),
-    port = await freePort(),
-    peerPort = await freePort();
+  const ca = await readFile(cert, "utf8");
   const app = await startRelayApplication({
     schemaVersion: 1,
     host: "127.0.0.1",
-    port,
+    port: 0,
     routes: [],
     hubNetwork: {
       stateFile: join(dir, "hub.json"),
@@ -144,10 +134,11 @@ async function fixture(t: test.TestContext, cidrs: string[]) {
       caFile: cert,
       tlsCertFile: cert,
       tlsKeyFile: key,
-      port: peerPort,
+      port: 0,
       sourceEnrollment: { cidrs },
     },
   });
+  const port = app.port, peerPort = app.networkPort!;
   const owned: { client?: Awaited<ReturnType<typeof openHubNetwork>> } = {};
   t.after(async () => {
     await owned.client?.close();

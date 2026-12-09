@@ -6,6 +6,7 @@ tests/execution/codex-boot-identity.test.ts
 tests/execution/codex-configured-responses.test.ts
 tests/execution/codex-core.test.ts
 tests/execution/codex-host-services.test.ts
+tests/execution/codex-maintenance-cli.test.ts
 tests/execution/codex-maintenance-release.test.ts
 tests/execution/codex-native-storage.test.ts
 tests/execution/codex-orchestration-control.test.ts

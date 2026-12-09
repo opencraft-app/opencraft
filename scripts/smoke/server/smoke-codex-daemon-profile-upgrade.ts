@@ -145,7 +145,7 @@ async function startCore(): Promise<ChildProcess[]> {
         "--app-server-endpoint",
         appServerEndpoint,
         "--proxy-port",
-        String(await freePort()),
+        "0",
         "--native-codex-home-directory",
         join(state, "native-codex"),
         ...shared,

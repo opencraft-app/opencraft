@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -119,15 +117,11 @@ test("only the opt-in private account control can admit a release smoke turn", a
   const root = await mkdtemp(join(tmpdir(), "release-smoke-control-"));
   const endpoint = join(root, "account.sock");
   const authToken = "control-fixture-token-".repeat(2);
-  const reservation = createServer().listen(0, "127.0.0.1");
-  await once(reservation, "listening");
-  const proxyPort = (reservation.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => reservation.close(() => resolve()));
   const options = {
     accountsOnly: true,
     endpoint,
     authToken,
-    proxyPort,
+    proxyPort: 0,
     executable: process.execPath,
     runtimeDirectory: root,
     dataDirectory: root,

@@ -15,6 +15,7 @@ import { CodexResetCreditService } from "./codex-reset-credits.js";
 import { createCodexMaintenanceClient } from "./codex-maintenance-client.js";
 import { createCodexAccountPoolLaunch } from "./codex-launch.js";
 import type { ConfiguredCodexResponses, ConfiguredModelCredentials } from "./configured-responses.js";
+import type { Server } from "node:http";
 import { startCodexAccountPoolServer, type AccountPoolUncertainDiagnostic } from "./server.js";
 import type { ReleaseSmokeModelRoutes } from "./release-smoke-model.js";
 
@@ -25,8 +26,11 @@ export interface CodexAccountServiceOptions {
   readonly dataDirectory: string;
   readonly nativeCodexHomeDirectory: string;
   readonly upstreamBaseUrl?: string;
-  /** Fixed loopback port for an independently running AppServer. */
+  /** Fixed loopback port for an independently running AppServer. Zero asks
+   * the kernel to choose; callers read the actual URL from proxyUrl(). */
   readonly proxyPort?: number;
+  /** Already-listening loopback HTTP server to reuse instead of binding. */
+  readonly proxyListener?: Server;
   readonly configuredResponses?: ConfiguredCodexResponses;
   readonly releaseSmokeModel?: ReleaseSmokeModelRoutes;
   /** Proxy-mode credential writes from engine settings (caller:pi, caller:dsh). */
@@ -122,7 +126,7 @@ export class CodexAccountService {
     try {
       await service.login.ready();
       if (options.ownerHandoff) service.validateCredentials(options.ownerHandoff.admissionOpen() === false);
-      service.server = await startCodexAccountPoolServer({ proxy: service.proxy, port: options.proxyPort,
+      service.server = await startCodexAccountPoolServer({ proxy: service.proxy, port: options.proxyPort, server: options.proxyListener,
         admissionOpen: options.ownerHandoff?.admissionOpen, onUncertain: options.ownerHandoff?.onUncertain });
       if (options.ownerHandoff?.admissionOpen() !== false) await service.activate();
       return service;
@@ -176,6 +180,11 @@ export class CodexAccountService {
       renameSync(temporary, path);
     }
     this.callersPublished = true;
+  }
+
+  /** Actual loopback URL, including the kernel-assigned port when configured with port 0. */
+  proxyUrl(): string | null {
+    return this.server?.url ?? null;
   }
 
   launch() {
@@ -325,7 +334,7 @@ export class CodexAccountService {
       if(this.personalPools.size>=128)throw Error('Personal subscription capacity reached');
       const directory=join(this.options.dataDirectory,'personal-subscriptions',namespace);
       pending=(async()=>{
-        const pool=new CodexAccountService({...this.options,nativeCodexHomeDirectory:join(directory,'native'),proxyPort:undefined,configuredResponses:undefined,modelCredentials:undefined,ownerHandoff:undefined},actor);
+        const pool=new CodexAccountService({...this.options,nativeCodexHomeDirectory:join(directory,'native'),proxyPort:undefined,proxyListener:undefined,configuredResponses:undefined,modelCredentials:undefined,ownerHandoff:undefined},actor);
         try{await pool.login.ready();await pool.activate();this.personalInstances.set(namespace,pool);return pool;}catch(error){await pool.close();throw error;}
       })();
       this.personalPools.set(namespace,pending);

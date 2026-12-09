@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createServer as createTcpServer } from "node:net";
+import { createServer as createHttpServer, type Server } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { AppServerRpcError } from "@opencraft/appserver-client";
@@ -396,13 +396,12 @@ test("failed Core initialize discards that connection and remains unavailable un
 
 test("split account Core restarts with stable launch credentials while the independent runtime survives", async () => {
   const root = await mkdtemp(join(temporaryDirectory, "oc-core-split-"));
-  const reservation = createTcpServer();
-  await new Promise<void>(resolve => reservation.listen(0, "127.0.0.1", resolve));
-  const port = (reservation.address() as import("node:net").AddressInfo).port;
-  await new Promise<void>(resolve => reservation.close(() => resolve()));
+  const proxyListener = createHttpServer();
+  await new Promise<void>(resolve => proxyListener.listen(0, "127.0.0.1", resolve));
+  const port = (proxyListener.address() as import("node:net").AddressInfo).port;
   const options: CodexCoreOptions = { endpoint: join(root, "accounts/control.sock"), appServerEndpoint: join(root, "execution/control.sock"),
     authToken: token, executable: process.execPath, runtimeDirectory: root, dataDirectory: join(root, "data"),
-    nativeCodexHomeDirectory: join(root, "native"), proxyPort: port, fetch: async () => Response.json({ plan_type: "pro" }) };
+    nativeCodexHomeDirectory: join(root, "native"), proxyListener, fetch: async () => Response.json({ plan_type: "pro" }) };
   let core = await startCodexCore(options);
   const client = new CodexCoreControlClient(options.endpoint, token);
   let runtime: Awaited<ReturnType<typeof startCodexAppServer>> | undefined;
@@ -432,18 +431,17 @@ test("split account Core restarts with stable launch credentials while the indep
     assert.deepEqual(await client.accountRequest("opencraft/codex/accounts/list", {}), { accounts: [] });
     await runtime.close(); runtime = undefined;
     await assert.rejects(client.health(), /unavailable/);
-  } finally { await runtime?.close(); await core.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { await runtime?.close(); await core.close(); await new Promise<void>(resolve => proxyListener.close(() => resolve())); await rm(root, { recursive: true, force: true }); }
 });
 
 test("two generation runtimes have independent HOME writers and share one account Core", async () => {
   const root = await mkdtemp(join(temporaryDirectory, "oc-core-generations-"));
-  const reservation = createTcpServer();
-  await new Promise<void>(resolve => reservation.listen(0, "127.0.0.1", resolve));
-  const port = (reservation.address() as import("node:net").AddressInfo).port;
-  await new Promise<void>(resolve => reservation.close(() => resolve()));
+  const proxyListener = createHttpServer();
+  await new Promise<void>(resolve => proxyListener.listen(0, "127.0.0.1", resolve));
+  const port = (proxyListener.address() as import("node:net").AddressInfo).port;
   const options: CodexCoreOptions = { endpoint: join(root, "accounts/control.sock"), appServerEndpoint: join(root, "g0/control.sock"),
     authToken: token, executable: process.execPath, runtimeDirectory: root, dataDirectory: join(root, "accounts-data"),
-    nativeCodexHomeDirectory: join(root, "native"), proxyPort: port, fetch: async () => Response.json({ plan_type: "pro" }) };
+    nativeCodexHomeDirectory: join(root, "native"), proxyListener, fetch: async () => Response.json({ plan_type: "pro" }) };
   let core = await startCodexCore(options);
   const runtimes: Awaited<ReturnType<typeof startCodexAppServer>>[] = [];
   const launch = new CodexCoreControlClient(options.endpoint, token);
@@ -476,7 +474,7 @@ test("two generation runtimes have independent HOME writers and share one accoun
     core = await startCodexCore(options);
     assert.deepEqual(await launch.appServerLaunch(), initialLaunch);
     assert.deepEqual(await launch.accountRequest("opencraft/codex/accounts/list", {}), { accounts: [] });
-  } finally { for (const runtime of runtimes.reverse()) await runtime.close(); await core.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { for (const runtime of runtimes.reverse()) await runtime.close(); await core.close(); await new Promise<void>(resolve => proxyListener.close(() => resolve())); await rm(root, { recursive: true, force: true }); }
 });
 
 test("proxy drain continues serving other Turns until its long response reaches an idle point", async () => {
@@ -521,22 +519,22 @@ test("runtime bootstrap waits for delayed Core, cancels cleanly and fails perman
       [new URL("../fixtures/fake-codex-unix-appserver.mjs", import.meta.url).pathname, args[2]!.slice("unix://".length)],
       { cwd, env, stdio: ["pipe", "pipe", "pipe"] }) };
   let core: Awaited<ReturnType<typeof startCodexCore>> | undefined, runtime: Awaited<ReturnType<typeof startCodexAppServer>> | undefined;
+  let proxyListener: Server | undefined;
   const abort = new AbortController();
   try {
     const cancelled = assert.rejects(startCodexAppServer({ ...options, signal: abort.signal }), /abort/i);
     await delay(50); abort.abort(); await cancelled;
-    const reservation = createTcpServer(); await new Promise<void>(resolve => reservation.listen(0, "127.0.0.1", resolve));
-    const port = (reservation.address() as import("node:net").AddressInfo).port;
-    await new Promise<void>(resolve => reservation.close(() => resolve()));
+    proxyListener = createHttpServer();
+    await new Promise<void>(resolve => proxyListener!.listen(0, "127.0.0.1", resolve));
     const waiting = startCodexAppServer(options);
     await delay(800);
-    core = await startCodexCore({ ...options, endpoint, appServerEndpoint, proxyPort: port,
+    core = await startCodexCore({ ...options, endpoint, appServerEndpoint, proxyListener,
       nativeCodexHomeDirectory: join(root, "native"), fetch: async () => Response.json({ plan_type: "pro" }) });
     runtime = await waiting;
     assert.ok((await new CodexCoreControlClient(endpoint, token).health()).codexPid);
     await runtime.close(); runtime = undefined;
     await assert.rejects(startCodexAppServer({ ...options, authToken: "wrong-private-token".repeat(3) }), /authentication failed/);
-  } finally { abort.abort(); await runtime?.close(); await core?.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { abort.abort(); await runtime?.close(); await core?.close(); await new Promise<void>(resolve => proxyListener!.close(() => resolve())); await rm(root, { recursive: true, force: true }); }
 });
 async function fixture(configure?: (options: CodexCoreOptions) => Promise<CodexCoreOptions>) {
   const root = await mkdtemp(join(temporaryDirectory, "oc-core-test-"));
@@ -550,12 +548,11 @@ async function fixture(configure?: (options: CodexCoreOptions) => Promise<CodexC
       { cwd, env, stdio: ["pipe", "pipe", "pipe"] }),
   };
   if (configure) options = await configure(options);
-  if (options.appServerEndpoint && !options.proxyPort) {
-    const reservation = createTcpServer();
-    await new Promise<void>(resolve => reservation.listen(0, "127.0.0.1", resolve));
-    const port = (reservation.address() as import("node:net").AddressInfo).port;
-    await new Promise<void>(resolve => reservation.close(() => resolve()));
-    options = { ...options, proxyPort: port };
+  let proxyListener: Server | undefined;
+  if (options.appServerEndpoint && !options.proxyPort && !options.proxyListener) {
+    proxyListener = createHttpServer();
+    await new Promise<void>(resolve => proxyListener!.listen(0, "127.0.0.1", resolve));
+    options = { ...options, proxyListener };
   }
   const core = await startCodexCore(options);
   const runtime = options.appServerEndpoint ? await startCodexAppServer({ ...options, endpoint: options.appServerEndpoint, coreEndpoint: options.endpoint }) : undefined;
@@ -587,7 +584,9 @@ async function fixture(configure?: (options: CodexCoreOptions) => Promise<CodexC
   }
   return { root, options, core, runtime, control, adapter, async close() {
     await Promise.all(adapters.map(engine => engine.close()));
-    await runtime?.close(); await core.close(); await rm(root, { recursive: true, force: true });
+    await runtime?.close(); await core.close();
+    if (proxyListener) await new Promise<void>(resolve => proxyListener!.close(() => resolve()));
+    await rm(root, { recursive: true, force: true });
   } };
 }
 

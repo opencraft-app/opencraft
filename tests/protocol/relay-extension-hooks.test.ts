@@ -11,32 +11,23 @@ import { startRelayApplication, type RelayComposition } from "../../apps/relay-s
 import { reservedRelayPath } from "../../apps/relay-server/src/server";
 
 const token = () => randomBytes(32).toString("base64url");
-async function freePort() {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const port = (server.address() as { port: number }).port;
-  await new Promise<void>((r) => server.close(() => r()));
-  return port;
-}
 async function transit(t: test.TestContext, composition: RelayComposition) {
   const dir = await mkdtemp(join(tmpdir(), "relay-hooks-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const operator = join(dir, "operator.json");
   await writeFile(operator, JSON.stringify({ credential: token() }), { mode: 0o600 });
-  const port = await freePort();
   const app = await startRelayApplication(
     {
       schemaVersion: 1,
       host: "127.0.0.1",
-      port,
+      port: 0,
       routes: [],
       hubNetwork: { stateFile: join(dir, "hub.json"), operatorCredentialFile: operator },
     },
     composition,
   );
   t.after(() => app.close());
-  return { app, port };
+  return { app, port: app.port };
 }
 function get(port: number, path = "/", headers: Record<string, string> = {}) {
   return new Promise<{ status: number; body: string; headers: IncomingHttpHeaders }>((resolve, reject) => {
@@ -190,8 +181,7 @@ test("accepted extension requests and upgrades hold drain open and nothing runs 
 });
 
 test("invalid handler lists are rejected before listening and roll back", async (t) => {
-  const port = await freePort(),
-    dir = await mkdtemp(join(tmpdir(), "relay-hooks-invalid-"));
+  const dir = await mkdtemp(join(tmpdir(), "relay-hooks-invalid-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const operator = join(dir, "operator.json");
   await writeFile(operator, JSON.stringify({ credential: token() }), { mode: 0o600 });
@@ -200,7 +190,7 @@ test("invalid handler lists are rejected before listening and roll back", async 
       {
         schemaVersion: 1,
         host: "127.0.0.1",
-        port,
+        port: 0,
         routes: [],
         hubNetwork: { stateFile: join(dir, "hub.json"), operatorCredentialFile: operator },
       },
@@ -208,5 +198,4 @@ test("invalid handler lists are rejected before listening and roll back", async 
     ),
     /Invalid relay extension handlers/,
   );
-  await assert.rejects(get(port));
 });

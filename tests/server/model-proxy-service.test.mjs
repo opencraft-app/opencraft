@@ -119,7 +119,8 @@ test('embedded Brain and the proxy service start the same account Core command',
   // Only the embedded Core (inside the Brain container) forwards health to its own AppServer.
   assert.deepEqual(codexCoreArguments(paths, '/opt/opencraft', 45071, { runtimeEndpoint: paths.appServerEndpoint }),
     ['--app-server-endpoint', '/run/opencraft-agent/codex/control.sock', '--proxy-port', '45071', ...common]);
-  assert.throws(() => codexCoreArguments(paths, '/opt/opencraft', 0), /port/);
+  assert.deepEqual(codexCoreArguments(paths, '/opt/opencraft', 0).slice(0, 3), ['--accounts-only', '--proxy-port', '0'], 'port 0 lets the Core bind and report its own proxy URL');
+  assert.throws(() => codexCoreArguments(paths, '/opt/opencraft', -1), /port/);
 });
 
 async function fakeCore(t, respond) {

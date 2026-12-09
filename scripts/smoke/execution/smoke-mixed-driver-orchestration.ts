@@ -41,7 +41,7 @@ const model = createServer((request, response) => { void (async () => {
   event(response, { type: "response.completed", response: { id, object: "response", status: "completed", output: [item], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } }); response.end();
 })().catch(error => { if (!response.headersSent) response.writeHead(500); response.end(); void appendFile(join(root, "model-errors.log"), String(error) + "\n"); }); });
 async function listen(server: ReturnType<typeof createServer>) { await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve)); return (server.address() as any).port; }
-const modelPort = await listen(model), reservation = createServer(), proxyPort = await listen(reservation); await new Promise<void>(resolve => reservation.close(() => resolve()));
+const modelPort = await listen(model), proxyPort = 0;
 const dshPlugin = join(root, "synthetic-dsh-model.mjs"), dshPatch = join(root, "synthetic-dsh.patch.yml"), released = join(root, "release-native");
 const llmModule = pathToFileURL(resolve(dirname(dshEntry), "../../dsh-llm/lib/index.js")).href;
 await writeFile(dshPlugin, `import {LlmAdapter} from ${JSON.stringify(llmModule)};

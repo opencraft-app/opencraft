@@ -78,7 +78,9 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 function only(value: Record<string, unknown>, keys: readonly string[]) { return Object.keys(value).every(key => keys.includes(key)); }
-function port(value: unknown) { return Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 65535; }
+// 0 is an explicit request for a kernel-assigned port (local/test instances);
+// deployed configurations keep a stable nonzero port.
+function port(value: unknown) { return Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 65535; }
 function file(value: unknown) { return typeof value === 'string' && value.startsWith('/') && !value.includes('\0'); }
 
 export function parseRelayConfiguration(value: unknown): RelayConfiguration {
@@ -90,6 +92,9 @@ export function parseRelayConfiguration(value: unknown): RelayConfiguration {
     publicOrigin(gateway.origin);
   }
   if (value.clusterFile !== undefined && (!file(value.clusterFile) || !value.hubNetwork)) throw new Error('Redis relay requires a private cluster file and initial Hub identity');
+  // A Redis cluster advertises its public port before the main listener binds,
+  // so an ephemeral port cannot be published safely.
+  if (value.port === 0 && value.clusterFile !== undefined) throw new Error('Ephemeral Relay ports require a single-node Hub');
   if (value.serverSelection !== undefined && typeof value.serverSelection !== 'boolean') throw new Error('Invalid server selection policy');
   if (value.serverSelectionDefaultsFile !== undefined && (value.serverSelection !== true || !file(value.serverSelectionDefaultsFile))) throw new Error('Invalid selection defaults configuration');
   if (value.serverPresentationFile !== undefined && (value.serverSelection !== true || !file(value.serverPresentationFile))) throw new Error('Invalid server presentation configuration');
@@ -118,7 +123,7 @@ export function parseRelayConfiguration(value: unknown): RelayConfiguration {
   const network = value.hubNetwork;
   if (network !== undefined) {
     if (!record(network) || !only(network, ['stateFile', 'operatorCredentialFile', 'caFile', 'tlsCertFile', 'tlsKeyFile', 'port', 'sourceEnrollment']) || !file(network.stateFile) || !file(network.operatorCredentialFile)
-      || (network.caFile !== undefined && !file(network.caFile)) || (network.port !== undefined && (!port(network.port) || network.port === value.port || !file(network.tlsCertFile) || !file(network.tlsKeyFile)))
+      || (network.caFile !== undefined && !file(network.caFile)) || (network.port !== undefined && (!port(network.port) || (network.port === value.port && network.port !== 0) || !file(network.tlsCertFile) || !file(network.tlsKeyFile)))
       || ((network.tlsCertFile !== undefined || network.tlsKeyFile !== undefined) && (!file(network.tlsCertFile) || !file(network.tlsKeyFile)))) throw new Error('Invalid Hub configuration');
     const enrollment = network.sourceEnrollment;
     if (enrollment !== undefined) {
@@ -135,12 +140,15 @@ export function parseRelayConfiguration(value: unknown): RelayConfiguration {
   return value as unknown as RelayConfiguration;
 }
 
-async function listen(server: Server, port: number, host: string) {
+async function listen(server: Server, port: number, host: string): Promise<number> {
   await new Promise<void>((resolve, reject) => {
     const failed = (error: Error) => { server.off('listening', ready); reject(error); };
     const ready = () => { server.off('error', failed); resolve(); };
     server.once('error', failed); server.once('listening', ready); server.listen(port, host);
   });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Relay listener did not bind a TCP port');
+  return address.port;
 }
 async function closeServer(server: Server | undefined) {
   if (!server) return;
@@ -156,7 +164,8 @@ export async function startRelayApplication(input: unknown, composition: RelayCo
   const serverPresentation = config.serverPresentationFile ? await openServerPresentation(config.serverPresentationFile) : undefined;
   let identity: RelayIdentityAdapter | undefined, hub: HubNetwork | undefined, hubOwner: { close(): Promise<void> } | undefined;
   let redis: RelayRedis | undefined, cluster: RedisRelayCluster | undefined;
-  let app: ReturnType<typeof createRelayServer> | undefined, listener: Server | undefined, peerListener: Server | undefined;
+  let app: ReturnType<typeof createRelayServer> | undefined, listener: Server | undefined, peerListener: Server | undefined, mainPort = config.port,
+    networkPort: number | undefined;
   let ingress: RelayIngress | undefined;
   let closing: Promise<void> | undefined;
   let draining: Promise<void> | undefined;
@@ -268,7 +277,7 @@ export async function startRelayApplication(input: unknown, composition: RelayCo
       listener.on('request', (req, res) => app!.server.emit('request', req, res));
       listener.on('upgrade', (req, socket, head) => app!.server.emit('upgrade', req, socket, head));
     }
-    if (network?.port) {
+    if (network?.port !== undefined) {
       peerListener = createHttpsServer({ cert: await readFile(network.tlsCertFile!), key: await readFile(network.tlsKeyFile!) }, (req, res) => {
         if ((config.machineGateway && machineEnrollmentRequest(req.url ?? '', req.method ?? ''))
           || composition.peerRequestPaths?.some(path => req.url?.startsWith(path))
@@ -282,12 +291,12 @@ export async function startRelayApplication(input: unknown, composition: RelayCo
         if (!allowedGatewayUpgrade && ![HUB_CONTROL_PATH, HUB_DATA_PATH].includes(url)) { socket.destroy(); return; }
         app!.server.emit('upgrade', req, socket, head);
       });
-      await listen(peerListener, network.port, '0.0.0.0');
+      networkPort = await listen(peerListener, network.port, '0.0.0.0');
     }
     await cluster?.start();
-    await listen(listener, config.port, config.host);
-    hub?.start(config.port);
-    return { server: listener, hub, close, drainAndClose };
+    mainPort = await listen(listener, config.port, config.host);
+    hub?.start(mainPort);
+    return { server: listener, hub, close, drainAndClose, port: mainPort, networkPort };
   } catch (error) {
     try { await close(); } catch (cleanupError) { throw new AggregateError([error, cleanupError], 'Relay startup and rollback failed'); }
     throw error;
@@ -321,7 +330,7 @@ export async function runRelayCli(options: RelayComposition & { loadConfiguratio
   if (!path || extra.length) throw new Error('Usage: opencraft-relay /absolute/private-config.json | opencraft-relay init /absolute/dir --origin https://relay.example.com');
   const app = await startRelayApplication(await (options.loadConfiguration ?? readPrivateJson)(path), { ...options,
     build: options.build ?? { sourceRevision: process.env.OPENCRAFT_RELAY_SOURCE_REVISION ?? null, buildId: process.env.OPENCRAFT_RELAY_BUILD_ID ?? null } });
-  console.log('OpenCraft relay ready');
+  console.log(`OpenCraft relay ready (http://127.0.0.1:${app.port})`);
   const shutdown = () => { process.off('SIGINT', shutdown); process.off('SIGTERM', shutdown); void app.drainAndClose().catch(() => { console.error('Relay shutdown failed'); process.exitCode = 1; }); };
   process.once('SIGINT', shutdown); process.once('SIGTERM', shutdown);
   return app;

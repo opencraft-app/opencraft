@@ -6,6 +6,7 @@ import { isAbsolute, dirname, join } from "node:path";
 import { createConfiguredCodexResponses } from "./configured-responses.js";
 import { fileModelCredentials } from "@opencraft/local-agent-host/model-config";
 import { loadReleaseSmokeModelRoutes, loadReleaseSmokeModelScope } from "@opencraft/account-pool-host/release-smoke-model";
+import { validSplitMaintenanceConfiguration } from "./maintenance-cli.js";
 
 function argument(name: string): string {
   const index = process.argv.indexOf(name);
@@ -51,11 +52,11 @@ async function main() {
   const inspectExport = optional("--inspect-account-retained-export");
   const inspectCompatibility = optional("--inspect-exported-account-maintenance");
   if (inspectMaintenance || legacyReceipt || fencedReceipt || exportedReceipt || inspectExport || inspectCompatibility) {
-    if ([inspectMaintenance, !!legacyReceipt, !!fencedReceipt, !!exportedReceipt, !!inspectExport, !!inspectCompatibility].filter(Boolean).length !== 1 || !options.appServerEndpoint || options.appServerEndpoint === options.endpoint
-      || !Number.isSafeInteger(options.proxyPort) || options.proxyPort! < 1 || options.proxyPort! > 65535
-      || ![options.endpoint, options.appServerEndpoint, options.dataDirectory,
-      options.runtimeDirectory, options.nativeCodexHomeDirectory, options.executable].every(isAbsolute)
-      || options.authToken.length < 32 || [legacyReceipt, fencedReceipt, exportedReceipt, inspectExport, inspectCompatibility].some(path => path !== undefined && !isAbsolute(path))) throw new Error("Invalid split account maintenance configuration");
+    const modes = [inspectMaintenance, !!legacyReceipt, !!fencedReceipt, !!exportedReceipt, !!inspectExport, !!inspectCompatibility];
+    if (modes.filter(Boolean).length !== 1
+      || !validSplitMaintenanceConfiguration(options, [legacyReceipt, fencedReceipt, exportedReceipt, inspectExport, inspectCompatibility])) {
+      throw new Error("Invalid split account maintenance configuration");
+    }
   }
   if (inspectMaintenance) {
     console.log(JSON.stringify(await new AccountCoreOwner(options).inspectMaintenance()));

@@ -1,7 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -55,17 +54,6 @@ const stableJson = (value: unknown): string =>
           .join(",")}}`
       : JSON.stringify(value);
 const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const port = (server.address() as import("node:net").AddressInfo).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
-}
 
 /** A running process's command line, or null when it is gone or cannot be read (then it is not touched). */
 function commandLine(pid: number): Promise<string | null> {
@@ -398,8 +386,10 @@ export async function startCodexBridgeStack(options: CodexBridgeStackOptions): P
         coreEndpoint,
         "--app-server-endpoint",
         appServerEndpoint,
+        // Kernel-assigned: the AppServer learns the actual URL from /launch,
+        // so no probe listener is released for another process to take.
         "--proxy-port",
-        String(await freePort()),
+        "0",
         "--native-codex-home-directory",
         options.nativeCodexHomeDirectory,
         ...(options.modelStorageDirectory ? ["--model-storage-directory", options.modelStorageDirectory] : []),

@@ -12,8 +12,14 @@ import { AccountCoreOwner, type AccountOwnerExpectation } from "./account-owner.
 export async function startSplitCodexCore(options: CodexCoreOptions) {
   if (options.accountsOnly ? options.appServerEndpoint !== undefined
     : !isAbsolute(options.appServerEndpoint!) || options.appServerEndpoint === options.endpoint) throw new Error("Invalid AppServer endpoint");
-  if (!Number.isSafeInteger(options.proxyPort) || options.proxyPort! < 1 || options.proxyPort! > 65535) {
-    throw new Error("Split Codex core requires a fixed proxy port");
+  // Port 0 means "let the kernel choose"; the actual URL is reported in health
+  // so a caller can start concurrent isolated account planes without racing a
+  // separate port probe. A caller may instead hand over an already-listening
+  // loopback server. Nonzero ports remain fixed for the native AppServer.
+  if (options.proxyPort === undefined) {
+    if (!options.proxyListener) throw new Error("Split Codex core requires a proxy port or listener");
+  } else if (!Number.isSafeInteger(options.proxyPort) || options.proxyPort < 0 || options.proxyPort > 65_535) {
+    throw new Error("Split Codex core requires a valid proxy port");
   }
   const release = await acquireCodexWriter(options.dataDirectory, "accounts");
   const owner = new AccountCoreOwner(options);
@@ -38,6 +44,10 @@ export async function startSplitCodexCore(options: CodexCoreOptions) {
     accounts = await CodexAccountService.start({ ...options, ownerHandoff: {
       admissionOpen: owner.isOpen, onUncertain: owner.uncertain, retained: owner.retained(),
     } });
+    // With port 0 the kernel owns the choice; every consumer below uses the URL
+    // that was actually bound, never the configured sentinel.
+    const proxyBaseUrl = accounts.proxyUrl();
+    if (!proxyBaseUrl) throw new Error("Account proxy did not bind a loopback port");
     // Establish the stable Host token before a possible frozen cold successor.
     accounts.launch();
     // Accounts-only: the runtime owner's health belongs to its WorkspaceHost, not to this Core.
@@ -107,7 +117,7 @@ export async function startSplitCodexCore(options: CodexCoreOptions) {
         const headers=new Headers();
         headers.set('authorization','Bearer '+String(request.headers['x-opencraft-subscription-token']??''));
         if(request.headers['content-type'])headers.set('content-type',request.headers['content-type']);
-        return fetch(personalSubscriptionTarget(`http://127.0.0.1:${options.proxyPort}`,personalRoute),{method:request.method,headers,
+        return fetch(personalSubscriptionTarget(proxyBaseUrl,personalRoute),{method:request.method,headers,
           ...(request.method==='GET'?{}:{body:Readable.toWeb(request),duplex:'half'})} as RequestInit);
       }
       if (request.method === "GET" && request.url === "/launch") {
@@ -117,7 +127,7 @@ export async function startSplitCodexCore(options: CodexCoreOptions) {
       if (request.method === "GET" && (request.url === "/health" || request.url === "/native-health")) {
         if (!runtime) return { status: 404, value: { error: "This account Core has no runtime owner" } };
         const native = await runtime.appServerHealth(request.url === "/native-health" ? "native" : "execution");
-        if (native.dataDirectory !== dataDirectory || native.proxyBaseUrl !== `http://127.0.0.1:${options.proxyPort}`) {
+        if (native.dataDirectory !== dataDirectory || native.proxyBaseUrl !== proxyBaseUrl) {
           throw new Error("AppServer identity mismatch");
         }
         return { status: 200, value: { ...native, pid: process.pid, appServerPid: native.appServerPid ?? native.pid } };
@@ -161,6 +171,6 @@ export async function startSplitCodexCore(options: CodexCoreOptions) {
       endpoint: options.releaseSmokeModel.scope.endpoint }));
     // A listening account plane can bootstrap the runtime before health becomes ready.
     return { endpoint: options.endpoint, health: { protocolVersion: CODEX_CORE_PROTOCOL_VERSION, pid: process.pid,
-      codexPid: 0, nativeSocket: options.appServerEndpoint ? codexNativeSocket(options.appServerEndpoint) : "" }, close };
+      codexPid: 0, nativeSocket: options.appServerEndpoint ? codexNativeSocket(options.appServerEndpoint) : "", proxyUrl: proxyBaseUrl }, close };
   } catch (error) { await close(); throw error; }
 }

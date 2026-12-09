@@ -92,8 +92,11 @@ async function listen(server: ReturnType<typeof createServer>) {
   return (server.address() as import("node:net").AddressInfo).port;
 }
 const modelPort = await listen(model);
-const reservation = createServer(), proxyPort = await listen(reservation);
-await new Promise<void>(resolve => reservation.close(() => resolve()));
+// The drill restarts the Core while its AppServer/native owner survives, so the
+// proxy URL must be identical across owners. A direct-bind candidate derived from
+// this process keeps that guarantee without probing and releasing another port.
+const proxyPort = Number(process.env.OPENCRAFT_DRILL_PROXY_PORT ?? (20_000 + (process.pid % 20_000)));
+if (!Number.isSafeInteger(proxyPort) || proxyPort < 1 || proxyPort > 65_535) throw new Error("Invalid drill proxy port");
 const dataDirectory = join(root, "data");
 const store = new AccountPoolStore({ databasePath: join(dataDirectory, "account-pool.sqlite"), secretsDirectory: join(dataDirectory, "secrets") });
 store.addAccount({ id: "synthetic", provider: "codex", label: "Synthetic", upstreamAccountId: "synthetic", enabled: true, priority: 0 },

@@ -54,7 +54,7 @@ const model=createServer(async(request,response)=>{
  }catch(error){records.push({error:String(error)});if(!response.headersSent)response.writeHead(500);response.end();}
 });
 async function listen(server:ReturnType<typeof createServer>){await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));return(server.address() as import('node:net').AddressInfo).port;}
-const modelPort=await listen(model),reservation=createServer(),proxyPort=await listen(reservation);await new Promise<void>(resolve=>reservation.close(()=>resolve()));
+const modelPort=await listen(model),proxyPort=0;
 const dataDirectory=join(root,'data'),gatewayDirectory=join(root,'gateway');await mkdir(gatewayDirectory);
 const store=new AccountPoolStore({databasePath:join(dataDirectory,'account-pool.sqlite'),secretsDirectory:join(dataDirectory,'secrets')});
 store.addAccount({id:'synthetic',provider:'codex',label:'Synthetic',upstreamAccountId:'synthetic',enabled:true,priority:0},{accessToken:'synthetic-no-upstream-access',refreshToken:null,expiresAt:null});store.close();

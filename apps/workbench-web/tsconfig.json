@@ -7,5 +7,5 @@
     "allowSyntheticDefaultImports": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "vite.config.ts", "optional-web-assets.ts", "*.vite.ts", "../../packages/extension-contract/src/application-branding.ts"]
+  "include": ["src", "vite.config.ts", "server-port.ts", "optional-web-assets.ts", "*.vite.ts", "../../packages/extension-contract/src/application-branding.ts"]
 }
