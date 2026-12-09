@@ -719,6 +719,10 @@ docker compose -f compose.yaml -f compose.workspaces.yaml up -d
 
 ## Upgrade and rollback
 
+When replacing a Gateway, stop the old Gateway before starting the new one
+against the same data directory. Versions that use different browser writer
+socket names cannot coordinate writes to the same browser state.
+
 If the candidate retires Host schedules, follow the [offline automation cutover](../../docs/operations/legacy-automation-cutover.md) before switching images.
 
 Use the transaction tool with a content-addressed or versioned image reference.

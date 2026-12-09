@@ -1,3 +1,4 @@
+tests/browser/browser-state-writer.test.mjs
 tests/chat/chat-workbench-resource-recovery.test.ts
 tests/chat/durable-thread-catalog.test.ts
 tests/execution/host-query-recovery.test.ts
