@@ -1,11 +1,13 @@
 import { on, once } from "node:events";
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { access, chmod, lstat, mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { request, createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import WebSocket, { WebSocketServer } from "ws";
@@ -1346,6 +1348,138 @@ test('incompatible independent Core does not prevent HTTP startup or another Hos
   }
 });
 
+
+for (const topology of ["embedded", "split", "bridge"]) test(`headless Codex account changes are audited with the admitted operator (${topology})`, { skip: process.platform === "win32", timeout: 30_000 }, async (t) => {
+  const cleanup = ownedCleanup(t);
+  const root = await mkdtemp(join(tmpdir(), "oc-account-audit-"));
+  cleanup.last(() => rm(root, { recursive: true, force: true }));
+  const dataDirectory = join(root, "data"), webRoot = join(root, "web"), poolDir = join(dataDirectory, "codex");
+  await mkdir(webRoot);
+  await mkdir(poolDir, { recursive: true });
+  await writeFile(join(webRoot, "index.html"), "<!doctype html><html><body>fixture</body></html>");
+  await writeHeadlessVersion(webRoot);
+  const fixture = fileURLToPath(new URL("../fixtures/fake-codex-stdio-appserver.mjs", import.meta.url));
+  const codexExecutable = join(root, "codex");
+  await writeFile(codexExecutable, `#!/bin/sh\nexec "${process.execPath}" "${fixture}"\n`, { mode: 0o700 });
+  const { AccountPoolStore } = await import("@opencraft/account-pool-host");
+  const pool = new AccountPoolStore({ databasePath: join(poolDir, "account-pool.sqlite"), secretsDirectory: join(poolDir, "secrets") });
+  const auth = join(root, "fixture-auth.json");
+  try {
+    const claims = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600,
+      "https://api.openai.com/auth": { chatgpt_account_id: "upstream-fixture" } })).toString("base64url");
+    await writeFile(auth, JSON.stringify({ auth_mode: "chatgpt", tokens: {
+      access_token: `e30.${claims}.synthetic`, account_id: "upstream-fixture",
+    } }), { mode: 0o600 });
+    pool.addAccount({ id: "fixture", provider: "codex", label: "Fixture", upstreamAccountId: "upstream-fixture", priority: 1, enabled: true },
+      { kind: "codex-auth-file", path: auth });
+  } finally { pool.close(); }
+  await rm(auth); // Keep the account record but prevent upstream requests during refresh.
+  const provider = "synthetic";
+  const principal = { provider, subject: "operator", displayName: "Operator", expiresAt: Date.now() + 60_000 };
+  const { openServerDatabase } = await import("@opencraft/storage-node/server");
+  const { ActorStore } = await import("@opencraft/access-control/actors");
+  const { MembershipStore } = await import("@opencraft/access-control");
+  const seed = await openServerDatabase(dataDirectory);
+  let operator;
+  try {
+    const actors = new ActorStore(seed), membership = new MembershipStore(seed);
+    try {
+      operator = actors.resolveHuman(principal).actorId;
+      membership.setActor(operator, "admin", true, "fixture");
+    } finally { membership.close(); actors.close(); }
+  } finally { await seed.close(); }
+  let coreOptions = {};
+  if (topology !== "embedded") {
+    const { startCodexCore } = await import("@opencraft/codex-core/main");
+    const { startCodexAppServer } = await import("../../apps/codex-core/src/app-server.ts");
+    const proxyListener = createServer();
+    await new Promise(done => proxyListener.listen(0, "127.0.0.1", done));
+    cleanup.own(() => new Promise(done => proxyListener.close(done)));
+    const endpoint = join(root, "c", "accounts.sock"), appServerEndpoint = join(root, "r", "control.sock");
+    const authToken = "synthetic-audit-test-token".repeat(2);
+    const options = { endpoint, appServerEndpoint, authToken, proxyListener, executable: process.execPath,
+      runtimeDirectory: root, dataDirectory: poolDir, nativeCodexHomeDirectory: join(dataDirectory, "native-codex") };
+    const core = await startCodexCore(options);
+    cleanup.own(() => core.close());
+    const unixFixture = fileURLToPath(new URL("../fixtures/fake-codex-unix-appserver.mjs", import.meta.url));
+    const runtime = await startCodexAppServer({ ...options, endpoint: appServerEndpoint, coreEndpoint: endpoint,
+      spawnAppServer: ({ args, cwd, env }) => spawn(process.execPath, [unixFixture, args[2].slice("unix://".length)],
+        { cwd, env, stdio: ["pipe", "pipe", "pipe"] }),
+    });
+    cleanup.own(() => runtime.close());
+    coreOptions = { codexCoreEndpoint: endpoint, codexCoreAuthToken: authToken };
+  }
+  let codexAgentBridge;
+  if (topology === "bridge") {
+    const { attachGateway, BridgeHost } = await import("@opencraft/agent-bridge-host");
+    const { localTestBackend } = await import("../agent-bridge/fixtures/local-backend.ts");
+    const host = await BridgeHost.open({ path: join(root, "bridge-host.sqlite"),
+      policy: { id: "account-audit-fixture", capacity: { cpuMillis: 16_000, memoryBytes: 32 * 1024 ** 3 } },
+      backend: localTestBackend(),
+    });
+    cleanup.own(() => host.close());
+    const token = "synthetic-bridge-fixture-token".repeat(2);
+    const attachment = await attachGateway(host, token);
+    cleanup.own(() => attachment.close());
+    codexAgentBridge = { url: attachment.url, token, serverId: "fixture-server", inboxPath: join(root, "bridge-inbox.sqlite") };
+  }
+  const app = await startHeadlessServer({ root, webRoot, dataDirectory, runtimeDirectory: root, port: 0,
+    accessControl: true, accessMemberProviders: [provider], codexExecutable, ...coreOptions, codexAgentBridge,
+    startAgentHost: async () => ({ websocketUrl: "ws://127.0.0.1:1", close: async () => {} }),
+  }, { createIdentity: () => ({
+    providers: [{ authenticate: req => req.headers["x-fixture-human"] === "operator" ? principal : null }],
+    admissionPolicy: { prepare: async () => {}, allows: () => true, allowsBinding: () => true },
+    close() {},
+  }) });
+  cleanup.own(() => app.close());
+  const socket = new WebSocket(app.url.replace("http:", "ws:") + "/apphost", {
+    origin: app.url, headers: { "x-fixture-human": "operator" },
+  });
+  cleanup.own(() => socket.terminate());
+  await once(socket, "open");
+  async function exchange(frame, matches) {
+    const messages = on(socket, "message", { signal: AbortSignal.timeout(5_000) });
+    try {
+      socket.send(JSON.stringify(frame));
+      for await (const [raw] of messages) {
+        const reply = JSON.parse(String(raw));
+        if (matches(reply)) return reply;
+      }
+    } finally { await messages.return(); }
+  }
+  await exchange({ type: "hello", protocolVersion: 2, rendererId: "audit-fixture" }, reply => reply.type === "ready");
+  const hostId = "local-codex", leaseId = "audit-lease";
+  const connected = await exchange({ type: "host/connect", requestId: "connect", hostId, leaseId }, reply => reply.requestId === "connect");
+  assert.equal(connected.ok, true, JSON.stringify(connected));
+  async function rpc(id, method, params = {}) {
+    const reply = await exchange({ type: "host/send", requestId: id, hostId, leaseId, generation: connected.result.generation,
+      frame: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+    }, reply => reply.type === "host/frame" && JSON.parse(reply.frame).id === id || reply.requestId === id && reply.ok === false);
+    assert.equal(reply.type, "host/frame", JSON.stringify(reply));
+    return JSON.parse(reply.frame);
+  }
+  assert.ok((await rpc("init", "initialize", { clientInfo: { name: "audit-fixture", version: "1" } })).result);
+  const method = "opencraft/codex/accounts/setEnabled";
+  assert.equal((await rpc("disable", method, { accountId: "fixture", enabled: false, operator: "spoofed" })).result?.accounts[0].enabled, false);
+  assert.equal((await rpc("enable", method, { accountId: "fixture", enabled: true })).result?.accounts[0].enabled, true);
+  assert.ok((await rpc("missing", method, { accountId: "missing", enabled: false })).error);
+  assert.ok((await rpc("invalid", method, { accountId: "fixture", enabled: "false" })).error);
+
+  const db = new DatabaseSync(join(dataDirectory, "opencraft-server.sqlite"), { readOnly: true });
+  try {
+    const rows = db.prepare("SELECT operator,binding,action FROM access_audit WHERE binding LIKE 'codex-account:%' ORDER BY id").all();
+    const events = rows.map(row => ({ ...row, ...JSON.parse(row.action) }));
+    assert.deepEqual(events.map(event => [event.operator, event.binding, event.targetEnabled, event.outcome]), [
+      [operator, "codex-account:fixture", false, "requested"], [operator, "codex-account:fixture", false, "applied"],
+      [operator, "codex-account:fixture", true, "requested"], [operator, "codex-account:fixture", true, "applied"],
+      [operator, "codex-account:missing", false, "requested"],
+    ]);
+    assert.equal(events[0].operationId, events[1].operationId);
+    assert.equal(events[2].operationId, events[3].operationId);
+    assert.equal(new Set(events.map(event => event.operationId)).size, 3);
+    t.diagnostic("AppHost enable/disable and read-only SQLite audit agree; failed mutation has intent only");
+  } finally { db.close(); }
+});
 
 test("headless Hub target is an explicit nonzero loopback port", async () => {
   assert.equal(parseHeadlessArguments(["--hub-target-port", "18080"], {}).hubTargetPort, 18080);

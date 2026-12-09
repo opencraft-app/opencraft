@@ -529,6 +529,12 @@ bin/node runtime/access-operator.mjs /srv/opencraft-data space member remove SPA
 bin/node runtime/access-operator.mjs /srv/opencraft-data audit
 ```
 
+Audit output also includes local Codex account enable and disable requests
+made through the Gateway. The binding is `codex-account:<accountId>` and the
+operator is the authenticated Actor, or `unattributed` if no Actor was
+available. The `requested` and `applied` entries share an operation ID.
+A request without an `applied` entry has no confirmed outcome in this audit.
+
 The CLI returns after the running Gateway's owner Worker commits the change
 and updates its access projection; no restart is needed for a grant or revoke.
 Changes persist until superseded. Use a stable provider subject or an existing

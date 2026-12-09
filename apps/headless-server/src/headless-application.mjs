@@ -63,7 +63,7 @@ import { RemoteBrowserService } from './remote-browser-service.mjs';
 import { connectBrowserOwner } from './remote-browser-owner.mjs';
 
 import { access, chmod, mkdir, mkdtemp, stat, readFile } from "node:fs/promises";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -580,6 +580,32 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         serverId: ref.serverId, threadId: ref.threadId, action, executor });
       if (!platformAdminAllowed(context)) throw new MaintenanceConflict(403, "platform_admin_required");
     };
+    const runAccountEnable = async (params, context, apply) => {
+      const accountId = typeof params.accountId === "string" ? params.accountId.trim() : "";
+      const { enabled } = params;
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(accountId) || typeof enabled !== "boolean")
+        throw new TypeError("Invalid account enable request");
+      const actor = context.actorContext;
+      const assertCurrent = () => {
+        context.resourceOwner?.assertCurrent();
+        if (actor && (!actorStore.isCurrent(actor) || instanceAccess && !instanceAccess.admitsActor(actor.actorId)))
+          throw new Error("Account operator is no longer authorized");
+        if (configuredModelGatewayPath()) {
+          const role = context.tokenUsageAuthority?.();
+          if (!actor || role?.actorId !== actor.actorId || !role.administrator)
+            throw new Error("Account operator is no longer authorized");
+        }
+      };
+      const audit = { accountId, operator: actor?.actorId ?? "unattributed", operationId: randomUUID(), targetEnabled: enabled };
+      assertCurrent();
+      // The pool and Server audit have distinct owners. Persist an intent before
+      // dispatch so an interruption can never erase all evidence of the request.
+      await serverStorage.call.recordCodexAccountEnable({ ...audit, outcome: "requested" });
+      assertCurrent();
+      const result = await apply(accountId, enabled);
+      await serverStorage.call.recordCodexAccountEnable({ ...audit, outcome: "applied" });
+      return result;
+    };
     if (options.accessOperator === true && !instanceAccess) throw new Error('--access-operator requires instance membership');
     const { assetsStorage, botAdmission, installedBotProvider, workspaceRouting: deliveryRouting, assetsService,
       gitExecutionOwner, humanGitExecution, environmentLaunch, environmentMetadata, codexEnvironmentLaunch } = await workspaceHost.openExecutionDelivery({
@@ -949,6 +975,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
             maintenanceReserves: maintenance?.reserves,
             coreEndpoint: options.codexCoreEndpoint,
             coreAuthToken: options.codexCoreAuthToken,
+            runAccountEnable,
             ...(options.codexRuntime ? { coreRuntime: options.codexRuntime } : {}),
             bridge: lateCodexBridge.get(),
             admission: serverCodexAdmission,
@@ -1128,6 +1155,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
           observationComponent: 'gateway',
           ...createCodexWorkspaceHooks(workspaceRouting ?? composition, hostId),
           nativeCodexHomeDirectory: join(dataDirectory, "native-codex"),
+          runAccountEnable,
           desktop,
         }), lateCodexBridge.get(), serverCodexAdmission, {admissionPaused:()=>codexAdmissionPaused(join(dataDirectory,"codex")),
           prepareReleaseSmokeModel,
@@ -1143,7 +1171,8 @@ export async function startHeadlessServer(options = {}, composition = {}) {
               await mkdir(projectless,{recursive:true,mode:0o700});
               return mkdtemp(join(projectless,'thread-'));
             }}:{})}), clients => [codexTasksService(join(dataDirectory, "codex", "tasks.sqlite"), clients, reportLocalCodexStorage),
-          ...(options.codexCoreEndpoint ? [codexAccountsService(new CodexCoreControlClient(options.codexCoreEndpoint, options.codexCoreAuthToken))] : []),
+          ...(options.codexCoreEndpoint ? [codexAccountsService(
+            new CodexCoreControlClient(options.codexCoreEndpoint, options.codexCoreAuthToken), runAccountEnable)] : []),
           ...(codexReader ? [codexModelsService(codexReader, context => context.actorContext && actorStore.isCurrent(context.actorContext) ? actorStore.get(context.actorContext.actorId)?.id ?? null : null, serverStorage.call.filterGatewayModelCatalog),
             codexPinsService(codexReader, clients, {
               toNative: id => codexRouting?.threadIdentities?.()?.toNative(id),

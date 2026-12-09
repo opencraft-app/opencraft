@@ -97,6 +97,8 @@ opencraft-server storage downgrade --data-dir /path/to/stopped-state --to ledger
 
 比较和降级须使用同一候选、同一数据范围与同一已验证的 Gateway 装配。传入 `--include` 可覆盖有特殊文件名或没有账本的已知平台库，`--exclude-dir` 排除其他 runtime 明确持有的目录。库存只跟踪账本和结构，不是业务数据备份。发布新增或移除整个文件、采用旧私有线性账本、无法匹配的变更、遗留恢复 journal 都不自动降级。降级成功后再用实际旧镜像启动并验收，前滚将重新执行已移除的迁移及其回填。
 
+预测计划的 `unmanaged-unknown-owner` 表示找不到可验证的 owner，仍按 `breaking` 处理；受管库的破坏性迁移在对应的 `steps` 中报告。实测计划标记 `schema-and-ledger-unchanged` 时，结构和迁移账本一致，正常行级写入不影响分类。未纳管库一旦观察到结构或迁移账本变化，仍按 `breaking` 处理。
+
 #### 伴随 Worker 的位置
 
 Node Headless 当前由 `Collaboration` 按数据库文件路径启动 `OrchestrationRuntimeWorker`。文件路径是 Node 拓扑事实，不属于 SQL 端口：`ServerDatabaseSource` 的对象形式以可选 `location` 显式携带它，只有 Node owner 填写。DO 中同一 owner 直接执行这些命令，不存在伴随 Worker。`@opencraft/storage-node/server-repository` 在 `workerd` 导出条件下解析为只接受 owner 句柄的实现（`repository.workerd.ts`），不引入 `node:sqlite` 与文件系统；两种实现共享 `repository-handle.ts` 的借用逻辑。
