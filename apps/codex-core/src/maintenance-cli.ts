@@ -22,11 +22,22 @@ export function validSplitMaintenanceConfiguration(
   receipts: readonly (string | undefined)[] = [],
 ): boolean {
   const appServerEndpoint = options.appServerEndpoint;
-  return typeof appServerEndpoint === "string" && appServerEndpoint !== options.endpoint
-    && typeof options.proxyPort === "number" && Number.isSafeInteger(options.proxyPort)
-    && options.proxyPort >= 0 && options.proxyPort <= 65_535
-    && [options.endpoint, appServerEndpoint, options.dataDirectory, options.runtimeDirectory,
-      options.nativeCodexHomeDirectory, options.executable].every(isAbsolute)
-    && options.authToken.length >= 32
-    && receipts.every(path => path === undefined || isAbsolute(path));
+  return (
+    typeof appServerEndpoint === "string" &&
+    appServerEndpoint !== options.endpoint &&
+    typeof options.proxyPort === "number" &&
+    Number.isSafeInteger(options.proxyPort) &&
+    options.proxyPort >= 0 &&
+    options.proxyPort <= 65_535 &&
+    [
+      options.endpoint,
+      appServerEndpoint,
+      options.dataDirectory,
+      options.runtimeDirectory,
+      options.nativeCodexHomeDirectory,
+      options.executable,
+    ].every(isAbsolute) &&
+    options.authToken.length >= 32 &&
+    receipts.every((path) => path === undefined || isAbsolute(path))
+  );
 }

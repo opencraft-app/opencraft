@@ -32,6 +32,11 @@ export function playwrightOutputPaths(suite, env = process.env) {
     throw new Error("OPENCRAFT_PLAYWRIGHT_OUTPUT_DIR must be an absolute path");
   }
   const runId = playwrightRunId(env);
-  const runRoot = join(override ? resolve(override) : join(repositoryRoot, ".local", "playwright"), suite, "runs", runId);
+  const runRoot = join(
+    override ? resolve(override) : join(repositoryRoot, ".local", "playwright"),
+    suite,
+    "runs",
+    runId,
+  );
   return { runId, runRoot, results: join(runRoot, "results"), report: join(runRoot, "report") };
 }

@@ -22,13 +22,22 @@ test("two concurrent Playwright configs resolve distinct result and report direc
     ["config/playwright.web-updates.live.config.mjs", 1, false],
   ];
   for (const [configPath, reporterIndex, expectReport] of configs) {
-    const read = (runId) => JSON.parse(execFileSync(process.execPath, [
-      "--input-type=module", "-e",
-      `import config from ${JSON.stringify("./" + configPath)};` +
-      `const html = Array.isArray(config.reporter) ? config.reporter[${reporterIndex}] : null;` +
-      "console.log(JSON.stringify({ outputDir: config.outputDir, report: html?.[1]?.outputFolder ?? null }))",
-    ], { cwd: repositoryRoot, encoding: "utf8", env: { ...process.env, OPENCRAFT_PLAYWRIGHT_RUN_ID: runId } }));
-    const first = read("run-a"), second = read("run-b");
+    const read = (runId) =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `import config from ${JSON.stringify("./" + configPath)};` +
+              `const html = Array.isArray(config.reporter) ? config.reporter[${reporterIndex}] : null;` +
+              "console.log(JSON.stringify({ outputDir: config.outputDir, report: html?.[1]?.outputFolder ?? null }))",
+          ],
+          { cwd: repositoryRoot, encoding: "utf8", env: { ...process.env, OPENCRAFT_PLAYWRIGHT_RUN_ID: runId } },
+        ),
+      );
+    const first = read("run-a"),
+      second = read("run-b");
     assert.match(first.outputDir, /\/runs\/run-a\/results$/u, configPath);
     assert.match(second.outputDir, /\/runs\/run-b\/results$/u, configPath);
     assert.notEqual(first.outputDir, second.outputDir, configPath);
@@ -42,11 +51,24 @@ test("two concurrent Playwright configs resolve distinct result and report direc
 });
 
 test("an explicit absolute artifact root keeps concurrent runs separated", () => {
-  const first = playwrightOutputPaths("web-updates", { OPENCRAFT_PLAYWRIGHT_OUTPUT_DIR: "/tmp/playwright-artifacts", OPENCRAFT_PLAYWRIGHT_RUN_ID: "run-a" });
-  const second = playwrightOutputPaths("web-updates", { OPENCRAFT_PLAYWRIGHT_OUTPUT_DIR: "/tmp/playwright-artifacts", OPENCRAFT_PLAYWRIGHT_RUN_ID: "run-b" });
+  const first = playwrightOutputPaths("web-updates", {
+    OPENCRAFT_PLAYWRIGHT_OUTPUT_DIR: "/tmp/playwright-artifacts",
+    OPENCRAFT_PLAYWRIGHT_RUN_ID: "run-a",
+  });
+  const second = playwrightOutputPaths("web-updates", {
+    OPENCRAFT_PLAYWRIGHT_OUTPUT_DIR: "/tmp/playwright-artifacts",
+    OPENCRAFT_PLAYWRIGHT_RUN_ID: "run-b",
+  });
   assert.equal(first.results, "/tmp/playwright-artifacts/web-updates/runs/run-a/results");
   assert.equal(first.report, "/tmp/playwright-artifacts/web-updates/runs/run-a/report");
   assert.notEqual(first.results, second.results);
   assert.notEqual(first.report, second.report);
-  assert.throws(() => playwrightOutputPaths("web-updates", { OPENCRAFT_PLAYWRIGHT_OUTPUT_DIR: "relative", OPENCRAFT_PLAYWRIGHT_RUN_ID: "run-a" }), /absolute/u);
+  assert.throws(
+    () =>
+      playwrightOutputPaths("web-updates", {
+        OPENCRAFT_PLAYWRIGHT_OUTPUT_DIR: "relative",
+        OPENCRAFT_PLAYWRIGHT_RUN_ID: "run-a",
+      }),
+    /absolute/u,
+  );
 });
