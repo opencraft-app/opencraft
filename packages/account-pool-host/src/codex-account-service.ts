@@ -334,7 +334,7 @@ export class CodexAccountService {
       if(this.personalPools.size>=128)throw Error('Personal subscription capacity reached');
       const directory=join(this.options.dataDirectory,'personal-subscriptions',namespace);
       pending=(async()=>{
-        const pool=new CodexAccountService({...this.options,nativeCodexHomeDirectory:join(directory,'native'),proxyPort:undefined,configuredResponses:undefined,modelCredentials:undefined,ownerHandoff:undefined},actor);
+        const pool=new CodexAccountService({...this.options,nativeCodexHomeDirectory:join(directory,'native'),proxyPort:undefined,proxyListener:undefined,configuredResponses:undefined,modelCredentials:undefined,ownerHandoff:undefined},actor);
         try{await pool.login.ready();await pool.activate();this.personalInstances.set(namespace,pool);return pool;}catch(error){await pool.close();throw error;}
       })();
       this.personalPools.set(namespace,pending);

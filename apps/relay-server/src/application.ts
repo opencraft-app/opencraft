@@ -92,6 +92,9 @@ export function parseRelayConfiguration(value: unknown): RelayConfiguration {
     publicOrigin(gateway.origin);
   }
   if (value.clusterFile !== undefined && (!file(value.clusterFile) || !value.hubNetwork)) throw new Error('Redis relay requires a private cluster file and initial Hub identity');
+  // A Redis cluster advertises its public port before the main listener binds,
+  // so an ephemeral port cannot be published safely.
+  if (value.port === 0 && value.clusterFile !== undefined) throw new Error('Ephemeral Relay ports require a single-node Hub');
   if (value.serverSelection !== undefined && typeof value.serverSelection !== 'boolean') throw new Error('Invalid server selection policy');
   if (value.serverSelectionDefaultsFile !== undefined && (value.serverSelection !== true || !file(value.serverSelectionDefaultsFile))) throw new Error('Invalid selection defaults configuration');
   if (value.serverPresentationFile !== undefined && (value.serverSelection !== true || !file(value.serverPresentationFile))) throw new Error('Invalid server presentation configuration');
