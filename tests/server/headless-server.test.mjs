@@ -1349,7 +1349,7 @@ test('incompatible independent Core does not prevent HTTP startup or another Hos
 });
 
 
-for (const splitCore of [false, true]) test(`headless Codex account changes are audited with the admitted operator (split Core: ${splitCore})`, { skip: process.platform === "win32", timeout: 30_000 }, async (t) => {
+for (const topology of ["embedded", "split", "bridge"]) test(`headless Codex account changes are audited with the admitted operator (${topology})`, { skip: process.platform === "win32", timeout: 30_000 }, async (t) => {
   const cleanup = ownedCleanup(t);
   const root = await mkdtemp(join(tmpdir(), "oc-account-audit-"));
   cleanup.last(() => rm(root, { recursive: true, force: true }));
@@ -1389,7 +1389,7 @@ for (const splitCore of [false, true]) test(`headless Codex account changes are 
     } finally { membership.close(); actors.close(); }
   } finally { await seed.close(); }
   let coreOptions = {};
-  if (splitCore) {
+  if (topology !== "embedded") {
     const { startCodexCore } = await import("@opencraft/codex-core/main");
     const { startCodexAppServer } = await import("../../apps/codex-core/src/app-server.ts");
     const proxyListener = createServer();
@@ -1409,8 +1409,22 @@ for (const splitCore of [false, true]) test(`headless Codex account changes are 
     cleanup.own(() => runtime.close());
     coreOptions = { codexCoreEndpoint: endpoint, codexCoreAuthToken: authToken };
   }
+  let codexAgentBridge;
+  if (topology === "bridge") {
+    const { attachGateway, BridgeHost } = await import("@opencraft/agent-bridge-host");
+    const { localTestBackend } = await import("../agent-bridge/fixtures/local-backend.ts");
+    const host = await BridgeHost.open({ path: join(root, "bridge-host.sqlite"),
+      policy: { id: "account-audit-fixture", capacity: { cpuMillis: 16_000, memoryBytes: 32 * 1024 ** 3 } },
+      backend: localTestBackend(),
+    });
+    cleanup.own(() => host.close());
+    const token = "synthetic-bridge-fixture-token".repeat(2);
+    const attachment = await attachGateway(host, token);
+    cleanup.own(() => attachment.close());
+    codexAgentBridge = { url: attachment.url, token, serverId: "fixture-server", inboxPath: join(root, "bridge-inbox.sqlite") };
+  }
   const app = await startHeadlessServer({ root, webRoot, dataDirectory, runtimeDirectory: root, port: 0,
-    accessControl: true, accessMemberProviders: [provider], codexExecutable, ...coreOptions,
+    accessControl: true, accessMemberProviders: [provider], codexExecutable, ...coreOptions, codexAgentBridge,
     startAgentHost: async () => ({ websocketUrl: "ws://127.0.0.1:1", close: async () => {} }),
   }, { createIdentity: () => ({
     providers: [{ authenticate: req => req.headers["x-fixture-human"] === "operator" ? principal : null }],

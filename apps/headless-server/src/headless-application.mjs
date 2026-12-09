@@ -975,6 +975,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
             maintenanceReserves: maintenance?.reserves,
             coreEndpoint: options.codexCoreEndpoint,
             coreAuthToken: options.codexCoreAuthToken,
+            runAccountEnable,
             ...(options.codexRuntime ? { coreRuntime: options.codexRuntime } : {}),
             bridge: lateCodexBridge.get(),
             admission: serverCodexAdmission,

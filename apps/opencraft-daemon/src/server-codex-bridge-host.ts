@@ -44,6 +44,7 @@ import {
   codexTitlesService,
   type CodexHostService,
   type CodexHostServiceClients,
+  type RunAccountEnable,
 } from "./codex-host-services.js";
 import { codexLegacyHandoffService } from "./codex-legacy-handoff.js";
 import { codexAdmissionPaused } from "./codex-maintenance.js";
@@ -89,6 +90,7 @@ export interface ServerCodexBridgeHostOptions {
   readonly coreEndpoint: string;
   readonly coreAuthToken: string;
   readonly coreRuntime?: CodexRuntimeEndpoints;
+  readonly runAccountEnable?: RunAccountEnable;
   readonly bridge: BridgeGatewayOptions;
   readonly admission: BridgeExecutionAdmissionPort;
   readonly codexDataDirectory: string;
@@ -835,7 +837,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
 
       const services: CodexHostService[] = [
         codexTasksService(join(directory, "tasks.sqlite"), clients, reportStorage),
-        codexAccountsService(control),
+        codexAccountsService(control, options.runAccountEnable),
         codexModelsService(reader, options.modelViewer, options.filterGatewayModelCatalog),
         codexPinsService(reader, clients, identities),
         titles,
