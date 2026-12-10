@@ -56,6 +56,7 @@ export function confineWorkspaceCommands(
     // Product terminal and filesystem calls have their own Hands owners.
     if (
       ["command/", "process/", "fs/"].some((prefix) => method.startsWith(prefix)) ||
+      method === "environment/add" ||
       method === "fuzzyFileSearch" ||
       method.startsWith("fuzzyFileSearch/")
     )
@@ -72,7 +73,8 @@ export function confineWorkspaceCommands(
       throw new ExecutionPreparationError("workspace-binding-conflict");
 
     let cwd = params.cwd;
-    if (method === "turn/start" || ((restores || settings) && cwd != null)) {
+    let rejoin = false;
+    if (method === "turn/start" || restores || (settings && cwd != null)) {
       if (typeof params.threadId !== "string" || !params.threadId)
         throw new ExecutionPreparationError("missing-thread-id");
       let snapshot: Record<string, unknown>;
@@ -84,6 +86,10 @@ export function confineWorkspaceCommands(
       if (!validPath(snapshot.cwd) || (cwd != null && cwd !== snapshot.cwd))
         throw new ExecutionPreparationError("workspace-binding-conflict");
       cwd = snapshot.cwd;
+      // An existing running loop must be rejoined without a settings change.
+      // A cold restore or a new fork must not reload historic workspace grants.
+      const status = record(snapshot.status).type;
+      rejoin = method === "thread/resume" && (status === "idle" || status === "active" || status === "systemError");
     }
     if (cwd != null) await checkWorkspace(cwd);
     const mode =
@@ -105,6 +111,7 @@ export function confineWorkspaceCommands(
       sandbox: _sandbox,
       sandboxPolicy: _policy,
       runtimeWorkspaceRoots: _roots,
+      environments: _environments,
       permissions: _permissions,
       config,
       ...rest
@@ -149,9 +156,10 @@ export function confineWorkspaceCommands(
     // Some clients echo the rollout path after discovery. The retained thread
     // ID is the only accepted restore source, regardless of the echoed path.
     if (restores) delete rest.path;
+    if (rejoin) delete rest.cwd;
     const prepared = await base(method, {
       ...rest,
-      ...(cwd == null ? {} : { cwd, runtimeWorkspaceRoots: [cwd] }),
+      ...(cwd == null || rejoin ? {} : { cwd, runtimeWorkspaceRoots: [cwd] }),
       ...(selectedMode ? { permissions: CODEX_WORKSPACE_PERMISSIONS[selectedMode] } : {}),
     });
     if (method === "thread/start" || method === "turn/start") {
