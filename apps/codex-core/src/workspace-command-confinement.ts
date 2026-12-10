@@ -1,0 +1,71 @@
+import { isAbsolute, resolve } from "node:path";
+import { CODEX_WORKSPACE_PERMISSIONS, codexPermissionMode } from "@opencraft/appserver-protocol";
+import { ExecutionPreparationError } from "./execution-preparation.js";
+
+type RequestPolicy = (method: unknown, params: Record<string, unknown>) => Promise<Record<string, unknown>>;
+const record = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const validPath = (path: unknown): path is string => typeof path === "string" && isAbsolute(path) &&
+  resolve(path) === path && path !== "/" && !path.includes("\0");
+
+/** A declared confinement mode must never boot against a missing Native policy. */
+export function verifyWorkspaceCommandProfiles(list: unknown) {
+  const profiles = record(list).data;
+  const allowed = Array.isArray(profiles) ? profiles.map(record).filter(row => row.allowed === true).map(row => row.id) : [];
+  const expected = Object.values(CODEX_WORKSPACE_PERMISSIONS);
+  if (allowed.length !== expected.length || !expected.every(id => allowed.includes(id)))
+    throw Error("Native workspace command permission catalog is not confined");
+}
+
+/** The retained conversation owns the cwd. Native applies system-managed
+ * filesystem permissions to the single runtime root before a Hands command. */
+export function confineWorkspaceCommands(base: RequestPolicy, readThread: (threadId: string) => Promise<unknown>): RequestPolicy {
+  return async (method, params) => {
+    if (typeof method !== "string") return base(method, params);
+    // These Native APIs do not carry a conversation's workspace admission.
+    // Product terminal and filesystem calls have their own Hands owners.
+    if (["command/", "process/", "fs/"].some(prefix => method.startsWith(prefix)) ||
+        method === "fuzzyFileSearch" || method.startsWith("fuzzyFileSearch/"))
+      throw new ExecutionPreparationError("workspace-binding-unavailable");
+    if (!["thread/start", "thread/resume", "thread/fork", "turn/start"].includes(method)) return base(method, params);
+    const restores = method === "thread/resume" || method === "thread/fork";
+    if (restores && (params.history != null ||
+        (params.path != null && params.path !== "" && (typeof params.threadId !== "string" || !params.threadId))))
+      throw new ExecutionPreparationError("workspace-binding-conflict");
+
+    let cwd = params.cwd;
+    if (method === "turn/start" || ((method === "thread/resume" || method === "thread/fork") && cwd != null)) {
+      if (typeof params.threadId !== "string" || !params.threadId) throw new ExecutionPreparationError("missing-thread-id");
+      let snapshot: Record<string, unknown>;
+      try { snapshot = record(record(await readThread(params.threadId)).thread); }
+      catch { throw new ExecutionPreparationError("thread-read-failed"); }
+      if (!validPath(snapshot.cwd) || (cwd != null && cwd !== snapshot.cwd))
+        throw new ExecutionPreparationError("workspace-binding-conflict");
+      cwd = snapshot.cwd;
+    }
+    if (cwd != null && !validPath(cwd)) throw new ExecutionPreparationError("invalid-workspace");
+    const mode = typeof params.permissions === "string" ? codexPermissionMode(params.permissions) : null;
+    const sandbox = record(params.sandboxPolicy);
+    const legacyMode = params.sandbox === "read-only" || sandbox.type === "readOnly" ? "read-only"
+      : params.sandbox === "workspace-write" || sandbox.type === "workspaceWrite" ? "accept-edits"
+      : params.sandbox === "danger-full-access" || sandbox.type === "dangerFullAccess" ? "full" : null;
+    const selectedMode = mode === "auto" ? legacyMode : mode ?? legacyMode;
+    const { sandbox: _sandbox, sandboxPolicy: _policy, runtimeWorkspaceRoots: _roots, ...rest } = params;
+    // Some clients echo the rollout path after discovery. The retained thread
+    // ID is the only accepted restore source, regardless of the echoed path.
+    if (restores) delete rest.path;
+    const prepared = await base(method, {
+      ...rest, ...(cwd == null ? {} : { cwd, runtimeWorkspaceRoots: [cwd] }),
+      ...(selectedMode ? { permissions: CODEX_WORKSPACE_PERMISSIONS[selectedMode] } : {}),
+    });
+    if (method === "thread/start" || method === "turn/start") {
+      if (!validPath(prepared.cwd)) throw new ExecutionPreparationError("missing-workspace");
+      return {
+        ...prepared,
+        runtimeWorkspaceRoots: [prepared.cwd],
+        environments: [{ environmentId: "opencraft", cwd: prepared.cwd }],
+      };
+    }
+    return prepared;
+  };
+}

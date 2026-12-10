@@ -151,8 +151,10 @@ export async function resolveCodexPermissions(
   native: { request(method: string, params: Value): Promise<unknown> },
   selection: string,
   cwd: unknown,
+  workspaceScoped = false,
 ): Promise<Value> {
-  const mode = parsePermissionModeProfileId(selection);
+  // Held inputs may still carry a formerly selected built-in ID.
+  const mode = parsePermissionModeProfileId(selection) ?? (workspaceScoped ? codexPermissionMode(selection) : null);
   if (mode === null) return { permissions: selection };
   let cursor: string | null = null;
   for (let page = 0; page < 10; page++) {
@@ -165,7 +167,7 @@ export async function resolveCodexPermissions(
     );
     if (!Array.isArray(result.data)) throw new Error("Codex permission catalog is unavailable");
     for (const entry of result.data.map(object)) {
-      if (codexPermissionMode(String(entry.id ?? "")) !== mode) continue;
+      if (codexPermissionMode(String(entry.id ?? ""), workspaceScoped) !== mode) continue;
       if (entry.allowed !== true) throw new Error(`Permission mode is disabled by Codex requirements: ${mode}`);
       return { permissions: entry.id, approvalPolicy: mode === "full" ? "never" : "on-request" };
     }

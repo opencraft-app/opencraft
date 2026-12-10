@@ -1,4 +1,5 @@
 import { startGoalMaintenance } from "./goal-maintenance.js";
+import { confineWorkspaceCommands, verifyWorkspaceCommandProfiles } from "./workspace-command-confinement.js";
 import { privateWorkspaceExecutionPolicy } from "./workspace-execution-policy.js";
 import { configureCodexExecutionSandbox, codexSandboxRequestPolicy, type CodexExecutionSandbox, type CodexWorkspaceResolver } from "./execution-sandbox.js";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -35,6 +36,7 @@ export interface CodexAppServerOptions {
   readonly executable: string;
   readonly executionSandbox?: CodexExecutionSandbox;
   readonly projectlessWorkspaceDirectory?: string;
+  readonly workspaceScopedPermissions?: boolean;
   /** Trusted owner composition only; never deserialized from launch configuration. */
   readonly resolveWorkspace?: CodexWorkspaceResolver;
   /** Private Gateway authority. Matching Gateway admission is mandatory when enabled. */
@@ -62,6 +64,8 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
     || Buffer.byteLength(options.workspaceAuthoritySocket) > 103))
     throw new Error("Invalid private workspace authority configuration");
   if (options.resolveWorkspace && !options.executionSandbox) throw new Error("Workspace routing requires execution sandbox policy");
+  if (options.workspaceScopedPermissions && (!options.executionSandbox || options.workspaceAuthoritySocket || options.resolveWorkspace))
+    throw Error("Workspace command confinement requires a fixed Hands owner");
   const launch = options.environmentLaunch;
   if (launch !== undefined && (!launch || typeof launch.issuer !== "string" || !launch.issuer || typeof launch.instance !== "string"
     || !/^[\x21-\x7e]{1,256}$/u.test(launch.instance) || ![launch.admissionWorkerFile, launch.directory].every(path => typeof path === "string" && isAbsolute(path))))
@@ -178,7 +182,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
     await mkdir(runtimeRoot, { recursive: true, mode: 0o700 });
     if (options.runtimeDataDirectory && await realpath(runtimeRoot) !== runtimeRoot) throw new Error("Generation HOME must not alias another directory");
     await executionLifecycle?.initialize();
-    if (options.executionSandbox) await configureCodexExecutionSandbox(runtimeRoot, options.executable, options.executionSandbox);
+    if (options.executionSandbox) await configureCodexExecutionSandbox(runtimeRoot, options.executable, options.executionSandbox, options.workspaceScopedPermissions);
     let tokenFile: string | undefined;
     if (nativeListener.startsWith("ws://")) {
       const token = randomBytes(32).toString("base64url");
@@ -223,7 +227,10 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
         },
       });
     }
-    const requestPolicy = options.executionSandbox ? options.workspaceAuthoritySocket ? privateWorkspaceExecutionPolicy({
+    const readThread = (threadId: string) => nativeOwnerRequest(authSocket!, "thread/read", { threadId, includeTurns: false });
+    if (options.workspaceScopedPermissions)
+      verifyWorkspaceCommandProfiles(await nativeOwnerRequest(authSocket, "permissionProfile/list", { limit: 100 }));
+    const baseRequestPolicy = options.executionSandbox ? options.workspaceAuthoritySocket ? privateWorkspaceExecutionPolicy({
         socketPath: options.workspaceAuthoritySocket, token: options.authToken,
         readThread: threadId => nativeOwnerRequest(authSocket!, "thread/read", { threadId, includeTurns: false }),
         projectlessRoot: options.projectlessWorkspaceDirectory ?? join(dataDirectory, "projectless-workspaces"),
@@ -235,6 +242,8 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
         (method, params) => nativeOwnerRequest(authSocket!, method, params, 50_000),
         async () => { if (!await executable()) throw new Error("Execution environment unavailable"); },
       ) : undefined;
+    const requestPolicy = options.workspaceScopedPermissions
+      ? confineWorkspaceCommands(baseRequestPolicy!, readThread) : baseRequestPolicy;
     relay = await startOrchestrationCallbackRelay(nativeSocket, nativeListener, {
       history: { home: runtimeRoot, directory: dataDirectory },
       ...(environment ? { environment } : {}),

@@ -21,6 +21,7 @@ import {
   OPENCRAFT_THREAD_PINS_CAPABILITY,
   OPENCRAFT_THREAD_PINS_EXTENSION,
   projectPermissionProfileCatalog,
+  permissionModeLabel,
   type OpenCraftPermissionProfile,
 } from "@opencraft/appserver-protocol";
 import { CodexThreadPins } from "./codex-thread-pins.js";
@@ -422,6 +423,7 @@ export function codexModelsService(
   native: CodexNativeRequests,
   viewer: (context: TransportSubmissionContext) => string | null = () => null,
   filterGatewayModelCatalog?: (path: string, actorId: string | null, models: unknown[]) => Promise<unknown[]>,
+  workspaceScoped = false,
 ): CodexHostService {
   return {
     handles: (method) => method === "model/list" || method === "permissionProfile/list",
@@ -435,7 +437,8 @@ export function codexModelsService(
           data: Array.isArray(result.data)
             ? projectPermissionProfileCatalog(
                 result.data.map((entry) => object(entry) as unknown as OpenCraftPermissionProfile),
-                (profile) => codexPermissionMode(text(profile.id)),
+                (profile) => codexPermissionMode(text(profile.id), workspaceScoped),
+                (mode) => workspaceScoped && mode === "full" ? "Workspace without approvals" : permissionModeLabel(mode),
               )
             : result.data,
         };

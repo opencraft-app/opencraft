@@ -92,6 +92,7 @@ export interface ServerCodexBridgeHostOptions {
   readonly coreRuntime?: CodexRuntimeEndpoints;
   readonly runAccountEnable?: RunAccountEnable;
   readonly bridge: BridgeGatewayOptions;
+  readonly workspaceScopedPermissions?: boolean;
   readonly admission: BridgeExecutionAdmissionPort;
   readonly codexDataDirectory: string;
   readonly artifactDirectory?: string;
@@ -549,7 +550,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     readNativeHistory: (method, params) => readTranscript(method, params),
     readUnbridgedForkSource: threadId => readTranscript("thread/read", { threadId, includeTurns: false }),
     admissionPaused: paused,
-    resolvePermissions: (selection, cwd) => resolveCodexPermissions(reader, selection, cwd),
+    resolvePermissions: (selection, cwd) => resolveCodexPermissions(reader, selection, cwd, options.workspaceScopedPermissions),
     allocatePrivateWorkspace: options.allocatePrivateWorkspace,
     authorizePrivateWorkspace: options.authorizePrivateWorkspace,
     projectlessWorkspace: async () => {
@@ -692,7 +693,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
                   : undefined;
                 const scheduled = options.collaboration?.scheduledInputPermissions?.(publicThreadId, inputId);
                 const permissions = scheduled ?? (selection
-                  ? await resolveCodexPermissions(reader, selection, object(read?.thread).cwd)
+                  ? await resolveCodexPermissions(reader, selection, object(read?.thread).cwd, options.workspaceScopedPermissions)
                   : codexClearedPermissionStart());
                 return {
                   ...prepared, sessionMcp, permissions,
@@ -838,7 +839,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       const services: CodexHostService[] = [
         codexTasksService(join(directory, "tasks.sqlite"), clients, reportStorage),
         codexAccountsService(control, options.runAccountEnable),
-        codexModelsService(reader, options.modelViewer, options.filterGatewayModelCatalog),
+        codexModelsService(reader, options.modelViewer, options.filterGatewayModelCatalog, options.workspaceScopedPermissions),
         codexPinsService(reader, clients, identities),
         titles,
         attachments,

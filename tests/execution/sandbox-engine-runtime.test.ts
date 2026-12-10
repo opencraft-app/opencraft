@@ -7,6 +7,8 @@ import { PassThrough } from "node:stream";
 import { createSandboxPool, type SandboxBackend, type SandboxCommand } from "@opencraft/sandbox";
 import { configuredSandboxPool, parseSandboxRuntimeConfiguration, sandboxPayloadEnvironment } from "@opencraft/sandbox-node/runtime";
 import { prepareSandboxInvocation, readSandboxInvocation, forwardSandboxCommand, sandboxMessage } from "@opencraft/sandbox-node/command";
+import { CODEX_WORKSPACE_PERMISSIONS } from "@opencraft/appserver-protocol";
+import { confineWorkspaceCommands, verifyWorkspaceCommandProfiles } from "../../apps/codex-core/src/workspace-command-confinement.js";
 import { configureCodexExecutionSandbox, codexSandboxRequestPolicy } from "../../apps/codex-core/src/execution-sandbox.js";
 
 const selected = { schemaVersion: 1, backend: { id: "remote-test", options: {} }, pool: { idPrefix: "engines" }, environment: { mode: "selected", names: ["PATH", "THREAD"] } };
@@ -271,4 +273,42 @@ test('executor availability fences every mutating method before workspace resolu
   const params = { threadId: 'history-only' };
   assert.equal(await policy('thread/read', params), params);
   assert.equal(checks, 7);
+});
+
+test("a scoped turn gets only its retained workspace even with legacy execution overrides", async () => {
+  const read = async () => ({ thread: { cwd: "/workspace/session" } });
+  const policy = confineWorkspaceCommands(codexSandboxRequestPolicy(read), read);
+  const turn = await policy("turn/start", {
+    threadId: "session",
+    runtimeWorkspaceRoots: ["/outside"],
+    environments: [{ environmentId: "local", cwd: "/outside" }],
+    sandboxPolicy: { type: "dangerFullAccess" },
+    approvalPolicy: "never",
+  });
+  assert.deepEqual(turn, {
+    threadId: "session", cwd: "/workspace/session", runtimeWorkspaceRoots: ["/workspace/session"],
+    environments: [{ environmentId: "opencraft", cwd: "/workspace/session" }],
+    permissions: CODEX_WORKSPACE_PERMISSIONS.full, approvalPolicy: "never",
+  });
+  await assert.rejects(policy("turn/start", { threadId: "session", cwd: "/outside" }), /workspace-binding-conflict/);
+  assert.deepEqual(await policy("thread/resume", { threadId: "session", path: "/outside" }), { threadId: "session" });
+  await assert.rejects(policy("thread/resume", { path: "/outside" }), /workspace-binding-conflict/);
+  await assert.rejects(policy("thread/start", { cwd: "/workspace/.." }), /invalid-workspace/);
+});
+
+test("threadless Native operations cannot use the confined AppServer as a local command or search owner", async () => {
+  const called: unknown[] = [];
+  const policy = confineWorkspaceCommands(async (method, params) => { called.push(method); return params; }, async () => ({}));
+  for (const method of ["command/exec", "process/spawn", "fs/readFile", "fuzzyFileSearch", "fuzzyFileSearch/sessionStart"])
+    await assert.rejects(policy(method, {}), /workspace-binding-unavailable/);
+  await policy("thread/read", { threadId: "session" });
+  assert.deepEqual(called, ["thread/read"]);
+});
+
+test("a confined owner only starts with the system-managed Native profiles as allowed choices", () => {
+  const scoped = Object.values(CODEX_WORKSPACE_PERMISSIONS).map(id => ({ id, allowed: true }));
+  verifyWorkspaceCommandProfiles({ data: [...scoped, { id: ":danger-full-access", allowed: false }] });
+  assert.throws(() => verifyWorkspaceCommandProfiles({ data: [...scoped, { id: ":danger-full-access", allowed: true }] }),
+    /not confined/);
+  assert.throws(() => verifyWorkspaceCommandProfiles({ data: scoped.slice(1) }), /not confined/);
 });

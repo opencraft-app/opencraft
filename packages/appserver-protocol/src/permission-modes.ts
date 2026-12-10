@@ -39,8 +39,19 @@ export function permissionModeLabel(mode: OpenCraftPermissionMode): string {
   return MODE_LABELS[mode];
 }
 
-/** Only these built-in Codex IDs have a stable, known policy binding. */
-export function codexPermissionMode(id: string): OpenCraftPermissionMode | null {
+/** The container deployment binds these IDs in system-owned Native requirements. */
+export const CODEX_WORKSPACE_PERMISSIONS = Object.freeze({
+  'read-only': 'opencraft-workspace-read',
+  'accept-edits': 'opencraft-workspace-write',
+  full: 'opencraft-workspace-unattended',
+});
+
+export function codexPermissionMode(id: string, workspaceScoped = false): OpenCraftPermissionMode | null {
+  if (workspaceScoped) {
+    for (const mode of ['read-only', 'accept-edits', 'full'] as const)
+      if (CODEX_WORKSPACE_PERMISSIONS[mode] === id) return mode;
+    return null;
+  }
   switch (id) {
     case ":read-only": return "read-only";
     case ":workspace":
@@ -68,6 +79,7 @@ export function dshPermissionMode(value: unknown): OpenCraftPermissionMode | nul
 export function projectPermissionProfileCatalog(
   profiles: readonly OpenCraftPermissionProfile[],
   classify: (profile: OpenCraftPermissionProfile) => OpenCraftPermissionMode | null,
+  label: (mode: OpenCraftPermissionMode) => string = permissionModeLabel,
 ): OpenCraftPermissionProfile[] {
   const bound = new Set<OpenCraftPermissionMode>();
   return profiles.map((profile) => {
@@ -78,7 +90,7 @@ export function projectPermissionProfileCatalog(
       ...profile,
       id: permissionModeProfileId(mode),
       openCraftMode: mode,
-      openCraftLabel: permissionModeLabel(mode),
+      openCraftLabel: label(mode),
       openCraftNativeProfileId: profile.id,
     };
   });

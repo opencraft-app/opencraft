@@ -972,6 +972,7 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         if (usesCodexBridgeHost()) {
           return anonymousDriver(new McpAppsTransport(new MachineIdentityTransport(machineIdentity, "Codex", () => codexMaintenanceHost = createServerCodexBridgeHost({
             legacyConversationSchedules: false,
+            workspaceScopedPermissions: process.env.OPENCRAFT_CODEX_WORKSPACE_PERMISSIONS === "1",
             maintenanceReserves: maintenance?.reserves,
             coreEndpoint: options.codexCoreEndpoint,
             coreAuthToken: options.codexCoreAuthToken,

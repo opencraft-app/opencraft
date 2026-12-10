@@ -183,7 +183,8 @@ function allowedByRequirements(requirements, profileId, mode, approvalPolicy) {
   if (requirements === null) return true;
   if (requirements === undefined) return null;
   const { allowedApprovalPolicies, allowedSandboxModes, allowedPermissionProfiles } = requirements;
-  const sandbox = mode === 'full' ? 'danger-full-access' : mode === 'accept-edits' ? 'workspace-write' : 'read-only';
+  const scoped = process.env.OPENCRAFT_CODEX_WORKSPACE_PERMISSIONS === '1';
+  const sandbox = mode === 'read-only' ? 'read-only' : mode === 'accept-edits' || scoped ? 'workspace-write' : 'danger-full-access';
   if (allowedApprovalPolicies != null && (!Array.isArray(allowedApprovalPolicies) || allowedApprovalPolicies.length > 100)
     || allowedSandboxModes != null && (!Array.isArray(allowedSandboxModes) || allowedSandboxModes.length > 100)
     || allowedPermissionProfiles != null && (typeof allowedPermissionProfiles !== 'object' || Array.isArray(allowedPermissionProfiles))) {
@@ -209,7 +210,7 @@ async function readPermissionProfiles(invoke, cwd) {
       const profileId = valueString(row?.id), nativeProfileId = row?.openCraftNativeProfileId === undefined
         ? profileId : valueString(row.openCraftNativeProfileId);
       if (!profileId || !nativeProfileId || typeof row.allowed !== 'boolean') throw fault(503, 'discovery_unavailable');
-      const mode = codexPermissionMode(nativeProfileId);
+      const mode = codexPermissionMode(nativeProfileId, process.env.OPENCRAFT_CODEX_WORKSPACE_PERMISSIONS === '1');
       if (mode && (!row.openCraftMode || row.openCraftMode === mode) && !rows.has(mode)) {
         rows.set(mode, { mode, nativeProfileId, approvalPolicy: mode === 'full' ? 'never' : 'on-request', allowed: row.allowed });
       }

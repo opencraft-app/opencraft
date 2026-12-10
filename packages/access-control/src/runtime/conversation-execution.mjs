@@ -190,10 +190,12 @@ export async function readConversationAutomationMode(appHost, binding, submissio
     return sandbox === 'dangerFullAccess' && profile === permissionModeProfileId('full') && settings.approvalPolicy === 'never'
       ? 'full' : undefined;
   if (engine !== 'codex') return undefined;
-  const mode = typeof profile === 'string' ? codexPermissionMode(profile) : undefined;
+  const scoped = process.env.OPENCRAFT_CODEX_WORKSPACE_PERMISSIONS === '1';
+  const mode = typeof profile === 'string' ? codexPermissionMode(profile, scoped) : undefined;
   if (sandbox === 'readOnly' && (mode === 'read-only' || profile == null)) return 'read-only';
   if (sandbox === 'workspaceWrite' && (mode === 'accept-edits' || profile == null) && settings.approvalPolicy === 'on-request') return 'accept-edits';
-  if (sandbox === 'dangerFullAccess' && (mode === 'full' || profile == null) && settings.approvalPolicy === 'never') return 'full';
+  if (settings.approvalPolicy === 'never' &&
+      (scoped ? mode === 'full' && sandbox === 'workspaceWrite' : sandbox === 'dangerFullAccess' && (mode === 'full' || profile == null))) return 'full';
   return undefined;
 }
 const fault = (status, code) => Object.assign(new Error(code === 'model_catalog_unavailable'

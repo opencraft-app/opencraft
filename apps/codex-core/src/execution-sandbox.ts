@@ -7,9 +7,10 @@ import { ExecutionPreparationError } from "./execution-preparation.js";
 export interface CodexExecutionSandbox { configuration: string; runner: string }
 /** The official exec-server owns native filesystem/network sandbox enforcement.
  * OpenCraft only supplies its bounded execution transport. No local fallback. */
-export async function configureCodexExecutionSandbox(home: string, executable: string, selection: CodexExecutionSandbox) {
+export async function configureCodexExecutionSandbox(home: string, executable: string, selection: CodexExecutionSandbox, requireHands = false) {
   if (![home, executable, selection.configuration, selection.runner].every(isAbsolute)) throw new Error("Execution sandbox paths must be absolute");
   const policy = await readSandboxRuntimeConfiguration(selection.configuration);
+  if (requireHands && policy.backend.id !== "hands-unix") throw Error("Workspace command confinement requires Hands execution");
   const boundedLocal = await verifySystemdExecutionOwner(policy);
   const path = join(home, "environments.toml"), marker = "# OpenCraft managed execution sandbox v1\n";
   try { if (!(await readFile(path, "utf8")).startsWith(marker)) throw new Error("Existing Codex execution environment requires explicit migration"); }
