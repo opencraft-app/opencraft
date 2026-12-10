@@ -10,6 +10,7 @@ import { removeStaleSocket } from './native-process.js';
 import { ExecutionPreparationError, reportExecutionPreparationFailure } from './execution-preparation.js';
 import { projectNativeModelCatalog } from './native-model-catalog.js';
 import { createOrchestrationHistoryRelay } from './orchestration-history-relay.js';
+import { HistorySearchUnavailable } from './history-search-admission.js';
 import { CODEX_HISTORY_MAX_BYTES, isIsolatedCoreRead } from '@opencraft/account-pool-host/codex-core-read-isolation';
 
 const object = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -29,6 +30,7 @@ export interface CallbackRelayLimits {
   requestTimeoutMs?: number;
   maxPendingRequests?: number;
   idleLaneMs?: number;
+  historySearch?: (params: Record<string, unknown>) => Promise<unknown>;
 }
 interface ExecutionPreparation { cancelled: boolean }
 export type NativeRequestPolicy = (method: unknown, params: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -199,6 +201,21 @@ class CallbackLane {
     if (method === 'thread/resume' || method === 'thread/fork') {
       params.excludeTurns = true;
       delete params.initialTurnsPage;
+    }
+    if (method === 'thread/search' && message.id !== undefined && this.limits.historySearch) {
+      if (!this.ready) {
+        send(socket, { id: message.id, error: { code: -32000, message: 'Native connection is not initialized' } });
+        return;
+      }
+      try {
+        const result = this.publication.project(method, await this.limits.historySearch(params));
+        send(socket, { id: message.id, result });
+      } catch (error) {
+        send(socket, { id: message.id, error: { code: -32073,
+          message: error instanceof HistorySearchUnavailable ? error.message : 'History search unavailable',
+          data: { code: 'HISTORY_READ_UNAVAILABLE', retryable: true } } });
+      }
+      return;
     }
     if (this.history && isIsolatedCoreRead(message)) { await this.history.forward(socket, message); return; }
     const executionThread = typeof params.threadId === 'string' ? params.threadId : '';

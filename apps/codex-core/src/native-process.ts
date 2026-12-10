@@ -107,7 +107,7 @@ export async function makeNativeFamilyKillable(rootPid: number): Promise<void> {
 }
 
 /** A bounded read/initialization request on the existing authenticated owner lane. */
-export function nativeOwnerRequest(socket: WebSocket, method: string, params: unknown, timeoutMs = 10_000): Promise<unknown> {
+export function nativeOwnerRequest(socket: WebSocket, method: string, params: unknown, timeoutMs: number | null = 10_000): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const id = "sandbox-owner:" + randomUUID();
     const cleanup = () => { clearTimeout(timer); socket.off("message", message); socket.off("close", unavailable); socket.off("error", unavailable); };
@@ -118,7 +118,7 @@ export function nativeOwnerRequest(socket: WebSocket, method: string, params: un
       if (value.id !== id) return;
       cleanup(); value.error ? reject(new Error("Native execution environment rejected")) : resolve(value.result);
     };
-    const timer = setTimeout(unavailable, timeoutMs);
+    const timer = timeoutMs === null ? undefined : setTimeout(unavailable, timeoutMs);
     socket.on("message", message); socket.once("close", unavailable); socket.once("error", unavailable);
     if (socket.readyState !== WebSocket.OPEN) { unavailable(); return; }
     socket.send(JSON.stringify({ id, method, params }), error => { if (error) unavailable(); });

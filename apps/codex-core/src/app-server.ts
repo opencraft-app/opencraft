@@ -1,4 +1,5 @@
 import { startGoalMaintenance } from "./goal-maintenance.js";
+import { createHistorySearchAdmission } from "./history-search-admission.js";
 import { privateWorkspaceExecutionPolicy } from "./workspace-execution-policy.js";
 import { configureCodexExecutionSandbox, codexSandboxRequestPolicy, type CodexExecutionSandbox, type CodexWorkspaceResolver } from "./execution-sandbox.js";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -188,6 +189,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
     }
     const args = ["app-server", ...codexNativeListenArgs(nativeListener, tokenFile), ...launch.args];
     const env = { ...process.env, ...launch.env, CODEX_HOME: runtimeRoot,
+      OPENCRAFT_LIMIT_NATIVE_HISTORY_SEARCH: "1",
       OPENAI_API_KEY: undefined, CODEX_API_KEY: undefined, CODEX_ACCESS_TOKEN: undefined };
     child = options.spawnAppServer?.({ args, cwd: options.runtimeDirectory, env })
       ?? spawn(options.executable, args, { cwd: options.runtimeDirectory, env, stdio: ["pipe", "pipe", "pipe"] });
@@ -237,6 +239,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
       ) : undefined;
     relay = await startOrchestrationCallbackRelay(nativeSocket, nativeListener, {
       history: { home: runtimeRoot, directory: dataDirectory },
+      historySearch: createHistorySearchAdmission(params => nativeOwnerRequest(authSocket!, "thread/search", params, null)),
       ...(environment ? { environment } : {}),
       ...(requestPolicy ? { requestPolicy } : {}),
     });
