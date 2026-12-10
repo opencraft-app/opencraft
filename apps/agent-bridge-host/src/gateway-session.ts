@@ -789,6 +789,20 @@ export class BridgeGatewaySession {
     if (!entry) throw Object.assign(Error("Target turn is no longer active"), { code: -32002, kind: "stale-target" });
     return entry[0];
   }
+  /** Accept a native ID already exposed by a history read before recovery. */
+  async controlTurn(threadId: string, turnId: unknown): Promise<string> {
+    if (typeof turnId === "string" && turnId && turnId.length <= 512) {
+      const known = [...(this.turns.get(threadId) ?? [])].find(([, canonical]) => canonical === turnId);
+      if (known) return known[0];
+      const snapshot = await this.rpc<{ state: { activeTurnId?: string; activeNativeTurnId?: string } }>(
+        `/thread?serverId=${encodeURIComponent(this.ports.serverId)}&threadId=${encodeURIComponent(threadId)}`,
+      );
+      const { activeTurnId, activeNativeTurnId } = snapshot.state;
+      if (activeTurnId && activeNativeTurnId && (turnId === activeTurnId || turnId === activeNativeTurnId))
+        return activeNativeTurnId;
+    }
+    return this.nativeTurn(threadId, turnId);
+  }
   private async historyIdentities(
     threadId: string,
     { baseline, selection }: { baseline?: HistoryIdentitySnapshot; selection?: BridgeHistorySelection } = {},

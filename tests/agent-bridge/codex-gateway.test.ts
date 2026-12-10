@@ -652,6 +652,8 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
   const gitAdmissions: unknown[] = [], gitSettlements: unknown[] = [];
   const gitEvents: [string, unknown, unknown][] = [];
   const nativeTurn = () => starts === 1 ? 'native-turn' : 'native-turn-' + starts;
+  let missedStartTurn: string | undefined;
+  const nativeInterrupts: string[] = [];
   let loaded=true,nativeActive=false,issued=0,revoked=0,blockRetirement=cli==='timeout';const nativeConfigurations:any[]=[];
   const lifecycleCalls:any[]=[];const nativeStartInputs:unknown[]=[];const settingsCalls:any[]=[];const titleCalls:any[]=[];const oldStarts:any[]=[];const releaseCalls:string[]=[];let releaseAnswer=false;
   let holdFullHistory: ((reply: () => void) => void) | undefined;
@@ -703,9 +705,17 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
         reply({ turn: { id: nativeTurn(), status: 'inProgress', items: [] } });
       }
       if (f.method === 'turn/steer') {
-        steers++; assert.equal(f.params.expectedTurnId, 'native-turn');
-        event('item/started', { threadId: 'native-new', turnId: 'native-turn', item: { type: 'userMessage', id: 'steer-item', clientId: f.params.clientUserMessageId, content: f.params.input } });
-        reply({ turnId: 'native-turn' });
+        steers++; assert.equal(f.params.expectedTurnId, missedStartTurn ?? 'native-turn');
+        event('item/started', { threadId: 'native-new', turnId: f.params.expectedTurnId, item: { type: 'userMessage', id: missedStartTurn ? missedStartTurn + '-steer-item' : 'steer-item', clientId: f.params.clientUserMessageId, content: f.params.input } });
+        reply({ turnId: f.params.expectedTurnId });
+      }
+      if (f.method === 'turn/interrupt') {
+        assert.equal(f.params.threadId, 'native-new');
+        assert.equal(f.params.turnId, missedStartTurn);
+        nativeInterrupts.push(f.params.turnId);
+        nativeActive = false;
+        event('turn/completed', { threadId: 'native-new', turn: { id: missedStartTurn, status: 'interrupted' } });
+        reply({});
       }
       if (f.method === 'thread/read' && f.params.includeTurns && !hasRollout) {
         if (git) {
@@ -765,7 +775,7 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
           return;
         }
         assert.deepEqual(f.params, { threadId: 'native-new', limit: 1, cursor: null, ...(refuseHistory ? {} : { sortDirection: 'desc' }), itemsView: 'notLoaded' });
-        reply({ data: [{ id: 'native-turn', status: nativeActive ? 'inProgress' : 'completed', items: [] }], nextCursor: 'older-turn' });
+        reply({ data: [{ id: missedStartTurn ?? 'native-turn', status: nativeActive ? 'inProgress' : 'completed', items: [] }], nextCursor: 'older-turn' });
       }
       if(f.method==='thread/unsubscribe'){if(!blockRetirement)loaded=false;reply({});}
       if(f.method==='thread/settings/update'){settingsCalls.push(f.params);reply({});}
@@ -774,7 +784,7 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
         return;
       }
       if(f.method==='thread/resume'&&!hasRollout){socket.send(JSON.stringify({id:f.id,error:{code:-32600,message:'no rollout found'}}));return;}
-      if (f.method === 'thread/resume') {resumeRequests.push(f.params);loaded=true;if(f.params.config)nativeConfigurations.push(f.params);reply({sandbox:{type:'readOnly'},approvalPolicy:'never',thread: { id: 'native-new', turns: [] }});}
+      if (f.method === 'thread/resume') {resumeRequests.push(f.params);loaded=true;if(f.params.config)nativeConfigurations.push(f.params);reply({sandbox:{type:'readOnly'},approvalPolicy:'never',thread: { id: 'native-new', ...(missedStartTurn ? { status: { type: nativeActive ? 'active' : 'idle' } } : {}), turns: [] }});}
     });
   });
   await new Promise<void>(r => native.listen(join(root, 'native.sock'), r));
@@ -1433,6 +1443,44 @@ for(const cli of [false,true,'timeout','initial','contradiction','closed-contrad
   if(cli===false)assert.equal(read.projected,'thread/read','history reads carry recorded attachments');
   assert.deepEqual(read.thread.turns[0].items[0].commandActions, [{ type: 'business-data', threadId: 'business-thread', id: 'native-turn' }]);
   const list = await request('thread/list'); assert.deepEqual(list.data.map((t: any) => t.id), ['native-old', 'bridge:codex:public-new']);
+  if (cli === false) await t.test('an active Codex turn with a missing start event stays controllable', async () => {
+    const threadId = created.thread.id;
+    await request('initialize', { capabilities: { extensions: { 'opencraft/steer-evidence': { version: 1 } } } });
+    await request('thread/resume', { threadId });
+    const readLatest = () => request('thread/turns/list', { threadId, limit: 1, sortDirection: 'desc', itemsView: 'notLoaded' });
+    for (const reopen of [true, false]) {
+      const nativeId = reopen ? 'native-goal-continuation' : 'native-next-continuation';
+      missedStartTurn = nativeId;
+      nativeActive = true;
+      const offset = frames.length;
+      // Status and paged native history know the turn. The Bridge never sees turn/started.
+      nativePeer!.send(JSON.stringify({ method: 'thread/status/changed', params: {
+        threadId: 'native-new', status: { type: 'active', activeFlags: [] },
+      } }));
+      await until(() => frames.slice(offset).some(frame => frame.method === 'thread/status/changed'
+        && frame.params.threadId === threadId && frame.params.status.type === 'active'), Boolean);
+      if (reopen) await request('thread/resume', { threadId });
+      else await until(() => frames.slice(offset).some(frame => frame.method === 'turn/started'
+        && frame.params.threadId === threadId), Boolean);
+      const { data: [running] } = await readLatest();
+      assert.equal(running.status, 'inProgress');
+      const stops = nativeInterrupts.length;
+      await assert.rejects(request('turn/interrupt', { threadId, turnId }), { code: -32002 });
+      assert.equal(nativeInterrupts.length, stops, 'an old Stop cannot stop the new turn');
+      const input = [{ type: 'text', text: 'update while running' }];
+      const steer = await request('turn/steer', {
+        threadId, expectedTurnId: reopen ? running.id : nativeId, clientUserMessageId: nativeId + '-input', input,
+      }).then(() => 'accepted', error => error.code);
+      const stop = await request('turn/interrupt', { threadId, turnId: running.id })
+        .then(() => 'accepted', error => error.code);
+      assert.deepEqual({ steer, stop }, { steer: 'accepted', stop: 'accepted' });
+      await until(() => frames.slice(offset).some(frame => frame.method === 'turn/completed'
+        && frame.params.turn.id === running.id && frame.params.turn.status === 'interrupted'), Boolean);
+      assert.deepEqual(nativeInterrupts.slice(stops), [nativeId]);
+      assert.equal(starts, 1, 'recovering a live turn must not start or replay work');
+    }
+    missedStartTurn = undefined;
+  });
   const unknownId = ++sequence;
   await transport.send(JSON.stringify({ id: unknownId, method: 'turn/start', params: { threadId: 'bridge:codex:public-new', clientUserMessageId: 'unknown-start', input: [{ type: 'text', text: 'unknown' }] }, [LOGICAL_CLIENT_FIELD]: 'client' }));
   assert.equal(frames.find(f => f.id === unknownId)?.error?.data?.submissionOutcome, 'unknown');

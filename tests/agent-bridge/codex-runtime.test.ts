@@ -107,6 +107,37 @@ test('Codex recovery subscribes to the active native turn without starting it ag
   assert.deepEqual(calls, ['thread/read', 'thread/read', 'thread/resume', 'thread/turns/list']);
 });
 
+test('a late recovery read cannot reopen a turn that completed during resume', async () => {
+  const frames: any[] = [];
+  const calls: string[] = [];
+  const reading = Promise.withResolvers<void>();
+  const history = Promise.withResolvers<unknown>();
+  const runtime = new CodexBridgeRuntime({
+    async request(method) {
+      calls.push(method);
+      assert.equal(method, 'thread/resume');
+      return { thread: { id: 'native', status: { type: 'active' } } };
+    },
+    async readHistory() {
+      reading.resolve();
+      return history.promise;
+    },
+    resolve() {},
+  }, frame => frames.push(frame));
+  await runtime.handle({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
+  runtime.adapter.bind('public', 'native');
+  const resume = runtime.handle({ jsonrpc: '2.0', id: 'resume', method: 'session/resume', params: { threadId: 'public' } });
+  await reading.promise;
+  runtime.notification('turn/completed', { threadId: 'native', turn: { id: 'finished', status: 'completed' } });
+  history.resolve({ data: [{ id: 'finished', status: 'inProgress' }], nextCursor: null });
+  await resume;
+  const deltas = frames.flatMap(frame => frame.method === 'thread/delta' ? frame.params.deltas : []);
+  assert.ok(!deltas.some(delta => delta.op === 'turn.open'));
+  await runtime.handle({ jsonrpc: '2.0', id: 'stop', method: 'turn/stop', params: { threadId: 'public', expectedTurnId: 'finished' } });
+  assert.equal(frames.at(-1).error.kind, 'stale-target');
+  assert.deepEqual(calls, ['thread/resume']);
+});
+
 test('history preserves bounded latest-turn queries for browser admission in multi-turn sessions', async () => {
   const calls: any[] = [], frames: any[] = [];
   const runtime = new CodexBridgeRuntime({ async request(method, params) {
