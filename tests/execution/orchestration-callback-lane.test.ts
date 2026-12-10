@@ -10,6 +10,7 @@ import WebSocket,{WebSocketServer} from 'ws';
 import {CodexNativeCoreTransport} from '../../apps/opencraft-daemon/src/codex-native-core-transport';
 import { startOrchestrationCallbackRelay, type CallbackRelayLimits } from '../../apps/codex-core/src/orchestration-callback-lane';
 import { createHistorySearchAdmission } from '../../apps/codex-core/src/history-search-admission';
+import { createNativeHistorySearchConnection } from '../../apps/codex-core/src/native-process';
 import { codexSandboxRequestPolicy } from '../../apps/codex-core/src/execution-sandbox';
 async function until(condition:()=>boolean) {const deadline=Date.now()+3000;while(!condition()){if(Date.now()>deadline)throw Error('Timed out');await delay(5);}}
 async function fixture(t:any,windowMs=1000,requestPolicy?: (method:unknown,params:Record<string,unknown>)=>Promise<Record<string,unknown>>,limits: CallbackRelayLimits & {transcriptHistory?:boolean}={}) {
@@ -31,7 +32,7 @@ async function fixture(t:any,windowMs=1000,requestPolicy?: (method:unknown,param
   await until(()=>messages.some(m=>m.id==='init'));socket.send(JSON.stringify({method:'initialized'}));
   return {socket,messages,send(value:unknown){socket.send(JSON.stringify(value));}};
  }
- return {relay,nativeSockets,requests,connect,proxy,root};
+ return {relay,nativeSockets,requests,connect,proxy,root,nativePath};
 }
 const callback={id:'native-call',method:'item/tool/call',params:{threadId:'child',turnId:'turn',callId:'call',tool:'thread_tell',arguments:{threadId:'parent',message:'Done'}}};
 test('full-text search owns one slot across lanes and leaves turns and history reads alone', async t => {
@@ -87,6 +88,28 @@ test('the bundled ripgrep deadline wraps only Native rollout searches', { skip: 
   assert.equal(run(args), 'wrapped');
   assert.equal(run(['fixture', join(root, 'workspace')]), 'ordinary');
   assert.equal(run(args, { ...env, OPENCRAFT_LIMIT_NATIVE_HISTORY_SEARCH: '0' }), 'ordinary');
+});
+
+test('Native search has its own connection and does not replace an uncertain search on disconnect', async t => {
+  const f = await fixture(t);
+  const neighbor = await f.connect();
+  const search = createNativeHistorySearchConnection(f.nativePath);
+  t.after(() => search.close());
+  const first = search.request({ searchTerm: 'fixture' });
+  const failure = assert.rejects(first, /unavailable/);
+  await until(() => f.requests.some(message => message.method === 'thread/search'));
+  assert.equal(f.nativeSockets.length, 2);
+  neighbor.send({ id: 'turn', method: 'turn/start', params: { threadId: 'neighbor' } });
+  await until(() => f.requests.some(message => message.method === 'turn/start'));
+  const turn = f.requests.find(message => message.method === 'turn/start');
+  f.nativeSockets[0]!.send(JSON.stringify({ id: turn.id, result: { turn: { id: 'neighbor-turn' } } }));
+  await until(() => neighbor.messages.some(message => message.id === 'turn'));
+  assert.equal(neighbor.messages.find(message => message.id === 'turn').result.turn.id, 'neighbor-turn');
+  f.nativeSockets[1]!.terminate();
+  await failure;
+  await assert.rejects(search.request({ searchTerm: 'no replacement' }), /unavailable/);
+  assert.equal(f.requests.filter(message => message.method === 'thread/search').length, 1);
+  assert.equal(f.nativeSockets.length, 2);
 });
 test('Resume and Fork keep mutation receipts body-free even when callers request full history', async t => {
  const f=await fixture(t),g=await f.connect();

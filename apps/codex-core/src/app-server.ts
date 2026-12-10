@@ -11,7 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { acquireCodexWriter, CODEX_CORE_PROTOCOL_VERSION, CodexCoreControlClient, CodexCoreUnavailableError, codexNativeListenArgs, codexNativeListener, codexNativeSocket, isNamedPipe, rememberCodexNativeToken, type CodexAppServerHealth } from "@opencraft/account-pool-host";
 import type { CodexCoreOptions } from "./main.js";
 import { startControlServer } from "./control-server.js";
-import { makeNativeFamilyKillable, nativeReady, nativeOwnerRequest, removeStaleSocket } from "./native-process.js";
+import { createNativeHistorySearchConnection, makeNativeFamilyKillable, nativeReady, nativeOwnerRequest, removeStaleSocket } from "./native-process.js";
 import { startOrchestrationCallbackRelay } from "./orchestration-callback-lane.js";
 import { ExecutionLifecycleObserver } from "./execution-lifecycle-observer.js";
 import { sandboxLifecycleLogger } from "@opencraft/sandbox-node/lifecycle";
@@ -83,6 +83,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
   const nativeListener = options.privateDirectory !== undefined
     ? join(options.privateDirectory, "native-internal.sock")
     : codexNativeListener(options.endpoint, isNamedPipe(options.endpoint) ? await loopbackPort() : undefined);
+  const historyReader = createNativeHistorySearchConnection(nativeListener);
   let relay: Awaited<ReturnType<typeof startOrchestrationCallbackRelay>> | undefined;
   let child: ChildProcessWithoutNullStreams | undefined;
   let control: Awaited<ReturnType<typeof startControlServer>> | undefined;
@@ -115,6 +116,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
   };
   const close = () => closing ??= (async () => {
     ready = false; clearInterval(healthTimer);
+    historyReader.close();
     lifecycle?.({event: "owner-stop", reason: "owner-close"});
     try {
       const closingGoals = goals?.close();
@@ -239,7 +241,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
       ) : undefined;
     relay = await startOrchestrationCallbackRelay(nativeSocket, nativeListener, {
       history: { home: runtimeRoot, directory: dataDirectory },
-      historySearch: createHistorySearchAdmission(params => nativeOwnerRequest(authSocket!, "thread/search", params, null)),
+      historySearch: createHistorySearchAdmission(historyReader.request),
       ...(environment ? { environment } : {}),
       ...(requestPolicy ? { requestPolicy } : {}),
     });
