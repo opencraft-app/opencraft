@@ -1,3 +1,4 @@
+import { realpath } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { CODEX_WORKSPACE_PERMISSIONS, codexPermissionMode } from "@opencraft/appserver-protocol";
 import { ExecutionPreparationError } from "./execution-preparation.js";
@@ -19,7 +20,24 @@ export function verifyWorkspaceCommandProfiles(list: unknown) {
 
 /** The retained conversation owns the cwd. Native applies system-managed
  * filesystem permissions to the single runtime root before a Hands command. */
-export function confineWorkspaceCommands(base: RequestPolicy, readThread: (threadId: string) => Promise<unknown>): RequestPolicy {
+export function confineWorkspaceCommands(
+  base: RequestPolicy,
+  readThread: (threadId: string) => Promise<unknown>,
+  roots: readonly string[],
+  canonicalPath: (path: string) => Promise<string> = realpath,
+  privateProjectlessRoot?: string,
+): RequestPolicy {
+  if (!roots.length || roots.some(path => !validPath(path))) throw Error("Invalid workspace command roots");
+  const checkWorkspace = async (candidate: unknown) => {
+    const inside = (path: string) => roots.some(root => path === root || path.startsWith(root + "/"));
+    if (!validPath(candidate) || !inside(candidate) ||
+        (privateProjectlessRoot && (candidate === privateProjectlessRoot || privateProjectlessRoot.startsWith(candidate + "/"))))
+      throw new ExecutionPreparationError("invalid-workspace");
+    let canonical: string;
+    try { canonical = await canonicalPath(candidate); }
+    catch { throw new ExecutionPreparationError("invalid-workspace"); }
+    if (canonical !== candidate || !inside(canonical)) throw new ExecutionPreparationError("invalid-workspace");
+  };
   return async (method, params) => {
     if (typeof method !== "string") return base(method, params);
     // These Native APIs do not carry a conversation's workspace admission.
@@ -43,7 +61,7 @@ export function confineWorkspaceCommands(base: RequestPolicy, readThread: (threa
         throw new ExecutionPreparationError("workspace-binding-conflict");
       cwd = snapshot.cwd;
     }
-    if (cwd != null && !validPath(cwd)) throw new ExecutionPreparationError("invalid-workspace");
+    if (cwd != null) await checkWorkspace(cwd);
     const mode = typeof params.permissions === "string" ? codexPermissionMode(params.permissions) : null;
     const sandbox = record(params.sandboxPolicy);
     const legacyMode = params.sandbox === "read-only" || sandbox.type === "readOnly" ? "read-only"
@@ -59,7 +77,7 @@ export function confineWorkspaceCommands(base: RequestPolicy, readThread: (threa
       ...(selectedMode ? { permissions: CODEX_WORKSPACE_PERMISSIONS[selectedMode] } : {}),
     });
     if (method === "thread/start" || method === "turn/start") {
-      if (!validPath(prepared.cwd)) throw new ExecutionPreparationError("missing-workspace");
+      if (prepared.cwd !== cwd) await checkWorkspace(prepared.cwd);
       return {
         ...prepared,
         runtimeWorkspaceRoots: [prepared.cwd],

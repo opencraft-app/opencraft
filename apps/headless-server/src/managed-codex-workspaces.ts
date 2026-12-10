@@ -90,6 +90,27 @@ export async function authorizeManagedCodexSelection(
     }
 }
 
+/** A private projectless directory is allocated later by the execution
+ * owner. A caller cannot select a sibling or a root containing them. */
+export async function authorizeProjectlessCodexSelection(
+  root: string,
+  input: Record<string, unknown>,
+  readRetainedCwd?: () => Promise<string | undefined>,
+) {
+  const within = (parent: string, path: string) => path === parent || path.startsWith(parent + "/");
+  const check = async (value: unknown) => {
+    if (typeof value !== "string" || !isAbsolute(value)) return;
+    const requested = resolve(value);
+    const canonical = await realpath(requested).catch(() => requested);
+    if (![requested, canonical].some(path => within(root, path) || within(path, root) || path === "/")) return;
+    if (canonical === value && canonical !== root && within(root, canonical) && canonical === await readRetainedCwd?.()) return;
+    throw Error("Projectless Codex workspaces can only be selected by the allocation owner");
+  };
+  await check(input.cwd);
+  if (Array.isArray(input.runtimeWorkspaceRoots))
+    for (const value of input.runtimeWorkspaceRoots) await check(value);
+}
+
 function isPrivateOwnerEntry(info: Stats, mode: number) {
   return info.uid === 0 && info.gid === 0 && (info.mode & 0o7777) === mode;
 }

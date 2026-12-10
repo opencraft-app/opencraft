@@ -277,7 +277,7 @@ test('executor availability fences every mutating method before workspace resolu
 
 test("a scoped turn gets only its retained workspace even with legacy execution overrides", async () => {
   const read = async () => ({ thread: { cwd: "/workspace/session" } });
-  const policy = confineWorkspaceCommands(codexSandboxRequestPolicy(read), read);
+  const policy = confineWorkspaceCommands(codexSandboxRequestPolicy(read), read, ["/workspace"], async value => value);
   const turn = await policy("turn/start", {
     threadId: "session",
     runtimeWorkspaceRoots: ["/outside"],
@@ -294,11 +294,14 @@ test("a scoped turn gets only its retained workspace even with legacy execution 
   assert.deepEqual(await policy("thread/resume", { threadId: "session", path: "/outside" }), { threadId: "session" });
   await assert.rejects(policy("thread/resume", { path: "/outside" }), /workspace-binding-conflict/);
   await assert.rejects(policy("thread/start", { cwd: "/workspace/.." }), /invalid-workspace/);
+  await assert.rejects(policy("thread/start", { cwd: "/private-control" }), /invalid-workspace/);
+  const alias = confineWorkspaceCommands(codexSandboxRequestPolicy(read), read, ["/workspace"], async () => "/private-control");
+  await assert.rejects(alias("thread/start", { cwd: "/workspace/alias" }), /invalid-workspace/);
 });
 
 test("threadless Native operations cannot use the confined AppServer as a local command or search owner", async () => {
   const called: unknown[] = [];
-  const policy = confineWorkspaceCommands(async (method, params) => { called.push(method); return params; }, async () => ({}));
+  const policy = confineWorkspaceCommands(async (method, params) => { called.push(method); return params; }, async () => ({}), ["/workspace"], async value => value);
   for (const method of ["command/exec", "process/spawn", "fs/readFile", "fuzzyFileSearch", "fuzzyFileSearch/sessionStart"])
     await assert.rejects(policy(method, {}), /workspace-binding-unavailable/);
   await policy("thread/read", { threadId: "session" });

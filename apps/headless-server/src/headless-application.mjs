@@ -50,7 +50,7 @@ import { EnvironmentMetadataTransport } from './environment-metadata-transport.t
 import { codexExecutionGit } from './codex-environment-launch.ts';
 import { composeHostTerminalSelector, createHandsTerminalService, HostTerminalSession, HostTerminalTransport } from './host-terminal-transport.js';
 import { createHostFileSystem } from './host-filesystem.js';
-import { authorizeManagedCodexSelection } from './managed-codex-workspaces.js';
+import { authorizeProjectlessCodexSelection, authorizeManagedCodexSelection } from './managed-codex-workspaces.js';
 import { composeHostFileSelector, HostFileSystemSession, HostFileSystemTransport } from './host-filesystem-transport.js';
 import { HeadlessConnectors } from "@opencraft/connector-host/headless";
 import { codexBridgeCapabilityRoute } from "./capability-execution-context.ts";
@@ -425,8 +425,13 @@ export async function startHeadlessServer(options = {}, composition = {}) {
   const fileSystem = options.fileSystemOwner ? createHostFileSystem(options.fileSystemOwner) : null;
   const allocatePrivateWorkspace = options.managedCodexRoot === undefined ? undefined : key =>
     fileSystem.allocateCodexWorkspace(options.managedCodexRoot, createHash('sha256').update(key).digest('hex'));
-  const authorizePrivateWorkspace = options.managedCodexRoot === undefined ? undefined : (input, receipt, readRetainedCwd) =>
-    authorizeManagedCodexSelection(options.managedCodexRoot, input, receipt, readRetainedCwd);
+  const workspaceScopedPermissions = process.env.OPENCRAFT_CODEX_WORKSPACE_PERMISSIONS === "1";
+  const authorizePrivateWorkspace = options.managedCodexRoot === undefined && !options.codexScopedProjectlessRoot
+    ? undefined : async (input, receipt, readRetainedCwd) => {
+        if (options.managedCodexRoot) await authorizeManagedCodexSelection(options.managedCodexRoot, input, receipt, readRetainedCwd);
+        if (options.codexScopedProjectlessRoot)
+          await authorizeProjectlessCodexSelection(options.codexScopedProjectlessRoot, input, readRetainedCwd);
+      };
   let personalAssistantHost;
   const capabilities = new SessionCapabilities();
   let capabilitiesReadyResolve;
@@ -972,7 +977,8 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         if (usesCodexBridgeHost()) {
           return anonymousDriver(new McpAppsTransport(new MachineIdentityTransport(machineIdentity, "Codex", () => codexMaintenanceHost = createServerCodexBridgeHost({
             legacyConversationSchedules: false,
-            workspaceScopedPermissions: process.env.OPENCRAFT_CODEX_WORKSPACE_PERMISSIONS === "1",
+            workspaceScopedPermissions,
+            projectlessWorkspaceDirectory: options.codexScopedProjectlessRoot,
             maintenanceReserves: maintenance?.reserves,
             coreEndpoint: options.codexCoreEndpoint,
             coreAuthToken: options.codexCoreAuthToken,

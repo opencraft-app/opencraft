@@ -37,6 +37,7 @@ export interface CodexAppServerOptions {
   readonly executionSandbox?: CodexExecutionSandbox;
   readonly projectlessWorkspaceDirectory?: string;
   readonly workspaceScopedPermissions?: boolean;
+  readonly workspaceScopedRoots?: readonly string[];
   /** Trusted owner composition only; never deserialized from launch configuration. */
   readonly resolveWorkspace?: CodexWorkspaceResolver;
   /** Private Gateway authority. Matching Gateway admission is mandatory when enabled. */
@@ -242,8 +243,13 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
         (method, params) => nativeOwnerRequest(authSocket!, method, params, 50_000),
         async () => { if (!await executable()) throw new Error("Execution environment unavailable"); },
       ) : undefined;
+    const projectlessRoot = options.projectlessWorkspaceDirectory ?? join(dataDirectory, "projectless-workspaces");
     const requestPolicy = options.workspaceScopedPermissions
-      ? confineWorkspaceCommands(baseRequestPolicy!, readThread) : baseRequestPolicy;
+      ? confineWorkspaceCommands(baseRequestPolicy!, readThread, [
+          options.runtimeDirectory,
+          projectlessRoot,
+          ...(options.workspaceScopedRoots ?? []),
+        ], realpath, projectlessRoot) : baseRequestPolicy;
     relay = await startOrchestrationCallbackRelay(nativeSocket, nativeListener, {
       history: { home: runtimeRoot, directory: dataDirectory },
       ...(environment ? { environment } : {}),

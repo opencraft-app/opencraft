@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, mkdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { authorizeManagedCodexSelection } from "../../apps/headless-server/src/managed-codex-workspaces.ts";
+import { authorizeManagedCodexSelection, authorizeProjectlessCodexSelection } from "../../apps/headless-server/src/managed-codex-workspaces.ts";
 import { parseNewConversationTarget } from "../../packages/access-control/src/automation.ts";
 import { createConversationExecution } from "../../packages/access-control/src/runtime/conversation-execution.mjs";
 
@@ -194,4 +194,15 @@ test("caller-selected cwd, aliases and writable roots cannot claim the dedicated
       /allocation owner/u,
     );
   }
+});
+
+test("a new session cannot select a retained projectless sibling or its parent", async () => {
+  const root = "/workspace/sessions/codex";
+  const retained = root + "/thread-existing";
+  await authorizeProjectlessCodexSelection(root, { cwd: "/workspace/project" });
+  await assert.rejects(authorizeProjectlessCodexSelection(root, { cwd: retained }), /allocation owner/u);
+  await assert.rejects(authorizeProjectlessCodexSelection(root, { cwd: "/workspace" }), /allocation owner/u);
+  await assert.rejects(authorizeProjectlessCodexSelection(root,
+    { cwd: "/workspace/project", runtimeWorkspaceRoots: [root] }), /allocation owner/u);
+  await authorizeProjectlessCodexSelection(root, { cwd: retained, runtimeWorkspaceRoots: [retained] }, async () => retained);
 });
