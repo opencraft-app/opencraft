@@ -1605,7 +1605,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
           );
         if (!requestKey) throw Error("Stable client input identity required");
         const steerInput = await prepare(p.input, String(requestKey)),
-          expectedTurnId = this.gateway.nativeTurn(threadId, p.expectedTurnId);
+          expectedTurnId = await this.gateway.controlTurn(threadId, p.expectedTurnId);
         result = await this.withUsage(
           threadId,
           String(requestKey),
@@ -1623,7 +1623,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         // Existing consumers cannot represent admission-only injection as success.
         result = { ...object(result), disposition: "steered" };
       } else if (method === "turn/interrupt")
-        result = await command("turn/stop", { expectedTurnId: this.gateway.nativeTurn(threadId, p.turnId) });
+        result = await command("turn/stop", { expectedTurnId: await this.gateway.controlTurn(threadId, p.turnId) });
       else if (method === "thread/resume")
         result = await command(
           "session/resume",

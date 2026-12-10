@@ -107,6 +107,95 @@ test('Codex recovery subscribes to the active native turn without starting it ag
   assert.deepEqual(calls, ['thread/read', 'thread/read', 'thread/resume', 'thread/turns/list']);
 });
 
+test('a late recovery read cannot reopen a turn that completed during resume', async () => {
+  const frames: any[] = [];
+  const calls: string[] = [];
+  const reading = Promise.withResolvers<void>();
+  const history = Promise.withResolvers<unknown>();
+  const runtime = new CodexBridgeRuntime({
+    async request(method) {
+      calls.push(method);
+      assert.equal(method, 'thread/resume');
+      return { thread: { id: 'native', status: { type: 'active' } } };
+    },
+    async readHistory() {
+      reading.resolve();
+      return history.promise;
+    },
+    resolve() {},
+  }, frame => frames.push(frame));
+  await runtime.handle({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
+  runtime.adapter.bind('public', 'native');
+  const resume = runtime.handle({ jsonrpc: '2.0', id: 'resume', method: 'session/resume', params: { threadId: 'public' } });
+  await reading.promise;
+  runtime.notification('turn/completed', { threadId: 'native', turn: { id: 'finished', status: 'completed' } });
+  history.resolve({ data: [{ id: 'finished', status: 'inProgress' }], nextCursor: null });
+  await resume;
+  const deltas = frames.flatMap(frame => frame.method === 'thread/delta' ? frame.params.deltas : []);
+  assert.ok(!deltas.some(delta => delta.op === 'turn.open'));
+  await runtime.handle({ jsonrpc: '2.0', id: 'stop', method: 'turn/stop', params: { threadId: 'public', expectedTurnId: 'finished' } });
+  assert.equal(frames.at(-1).error.kind, 'stale-target');
+  assert.deepEqual(calls, ['thread/resume']);
+});
+
+for (const arrival of ['before read', 'during read', 'after read']) test(`native activity retries an empty recovery read (${arrival})`, { timeout: 4000 }, async () => {
+  const frames: any[] = [];
+  const firstRead = Promise.withResolvers<void>();
+  const releaseRead = Promise.withResolvers<void>();
+  const opened = Promise.withResolvers<void>();
+  let reads = 0;
+  const runtime = new CodexBridgeRuntime({
+    async request(method, params) {
+      assert.equal(method, 'turn/interrupt');
+      assert.deepEqual(params, { threadId: 'native', turnId: 'running' });
+      return {};
+    },
+    async readHistory() {
+      if (++reads === 1) {
+        firstRead.resolve();
+        if (arrival === 'during read') await releaseRead.promise;
+        return { data: [], nextCursor: null };
+      }
+      return { data: [{ id: 'running', status: 'inProgress' }], nextCursor: null };
+    },
+    resolve() {},
+  }, frame => {
+    frames.push(frame);
+    if (frames.some(frame => frame.method === 'thread/delta'
+      && frame.params.deltas.some((delta: { op: string }) => delta.op === 'turn.open'))) opened.resolve();
+  });
+  await runtime.handle({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
+  runtime.adapter.bind('public', 'native');
+  runtime.notification('thread/status/changed', { threadId: 'native', status: { type: 'active', activeFlags: [] } });
+  if (arrival !== 'before read') {
+    await firstRead.promise;
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const usage = () => {
+    const tokens = { totalTokens: 2, inputTokens: 1, cachedInputTokens: 0,
+      cacheWriteInputTokens: 0, outputTokens: 1, reasoningOutputTokens: 0 };
+    runtime.notification('thread/tokenUsage/updated', {
+      threadId: 'native', turnId: 'running', tokenUsage: { total: tokens, last: tokens },
+    });
+  };
+  if (arrival === 'after read') usage();
+  else {
+    runtime.notification('item/started', {
+      threadId: 'native', turnId: 'running', item: { id: 'answer', type: 'agentMessage', text: '' },
+    });
+  }
+  releaseRead.resolve();
+  await opened.promise;
+  await runtime.handle({ jsonrpc: '2.0', id: 'stop', method: 'turn/stop', params: { threadId: 'public', expectedTurnId: 'running' } });
+  assert.deepEqual(frames.at(-1).result, {});
+  if (arrival === 'after read') {
+    runtime.notification('turn/completed', { threadId: 'native', turn: { id: 'running', status: 'interrupted' } });
+    usage();
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(reads, 2, 'late usage for an ended turn must not trigger another recovery');
+});
+
 test('history preserves bounded latest-turn queries for browser admission in multi-turn sessions', async () => {
   const calls: any[] = [], frames: any[] = [];
   const runtime = new CodexBridgeRuntime({ async request(method, params) {

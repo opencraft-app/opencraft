@@ -256,6 +256,9 @@ delete are available (see below).
 The bridge maps native turn, message, shell/tool, usage and approval facts into
 P1a semantic deltas. Host assembly/inbox projection owns the public item and turn
 IDs; native history bodies remain authoritative and receive the same ID mapping.
+If an attached native session is active without a known start, the adapter checks
+its latest turn without loading items and projects a start only for a still-running
+turn. It never starts or replays work to recover the identity.
 Native `turn/steer` always carries `expectedTurnId`; a stale target rejects without
 redirecting to a newer turn. Its reply is admission only. A separate native
 `userMessage.clientId` event can join that input and upgrade its evidence. Text

@@ -113,6 +113,9 @@ interface Session {
   nativeId: string;
   starting?: boolean;
   activeTurn?: string;
+  recoveringActive?: Promise<void>;
+  activeProbeRequested?: boolean;
+  lastActiveProbeAt?: number;
   uncertainStart?: boolean;
   endedTurns: Set<string>;
   openedTurns: Set<string>;
@@ -187,6 +190,45 @@ export class CodexBridge {
     await this.owner.request("thread/unsubscribe", { threadId: session.nativeId });
     this.sessions.delete(threadId);
   }
+  /** Reconcile a native turn whose start was missed by this subscription. */
+  recoverActiveTurn(threadId: string, defer = false): Promise<void> {
+    const session = this.sessions.get(threadId);
+    if (!session || session.activeTurn) return Promise.resolve();
+    if (session.recoveringActive) {
+      if (defer) session.activeProbeRequested = true;
+      return session.recoveringActive;
+    }
+    const recover = async () => {
+      if (defer) {
+        // Give normal starts time to arrive. Coalesce native activity that
+        // arrives during the interval into a trailing read instead of dropping it.
+        const wait = Math.max(50, (session.lastActiveProbeAt ?? -Infinity) + 1000 - performance.now());
+        await new Promise<void>(resolve => setTimeout(resolve, wait));
+      }
+      if (this.sessions.get(threadId) !== session || session.activeTurn) return;
+      session.lastActiveProbeAt = performance.now();
+      const params = {
+        threadId: session.nativeId, limit: 1, cursor: null, sortDirection: "desc", itemsView: "notLoaded",
+      };
+      const result = record(await (this.owner.readHistory?.("thread/turns/list", params)
+        ?? this.owner.request("thread/turns/list", params)));
+      if (!Array.isArray(result.data) || result.data.length === 0) return;
+      const latest = record(result.data[0]);
+      if (this.sessions.get(threadId) !== session || session.activeTurn || latest.status !== "inProgress"
+        || typeof latest.id !== "string" || !latest.id || latest.id.length > 512) return;
+      // The regular recovery path fences a completion received during the read
+      // and emits the same canonical start as the normal notification path.
+      this.recovered(threadId, [{ nativeTurnId: latest.id, status: "inProgress" }]);
+    };
+    session.recoveringActive = recover().finally(() => {
+      delete session.recoveringActive;
+      if (session.activeProbeRequested && this.sessions.get(threadId) === session) {
+        delete session.activeProbeRequested;
+        void this.recoverActiveTurn(threadId, true).catch(() => {});
+      }
+    });
+    return session.recoveringActive;
+  }
   /** Reconcile retained turns and join the still-running native turn. */
   recovered(threadId: string, turns: readonly { nativeTurnId: string; status: string }[]): void {
     const session = this.session(threadId),
@@ -196,6 +238,7 @@ export class CodexBridge {
       if (session.endedTurns.has(nativeTurnId)) continue;
       if (status === "inProgress") {
         if (session.activeTurn && session.activeTurn !== nativeTurnId) continue;
+        session.uncertainStart = false;
         session.activeTurn = nativeTurnId;
         if (!session.openedTurns.has(nativeTurnId)) {
           session.openedTurns.add(nativeTurnId);
@@ -393,6 +436,7 @@ export class CodexBridge {
       if (entry && method === "thread/status/changed") {
         const status = threadCatalogStatus(p.status);
         if (status) this.forward(entry[0], method, { threadId: entry[0], status });
+        if (status?.type === "active") void this.recoverActiveTurn(entry[0], true).catch(() => {});
       } else if (entry && (method !== "item/commandExecution/terminalInteraction" || isTerminalInteraction(p))) {
         this.forward(entry[0], method, { ...p, threadId: entry[0] });
       }
@@ -419,6 +463,7 @@ export class CodexBridge {
     if (method === "turn/started") {
       const nativeTurnId = id(record(p.turn).id);
       if (session.endedTurns.has(nativeTurnId)) return;
+      delete session.lastActiveProbeAt;
       session.uncertainStart = false;
       session.activeTurn = nativeTurnId;
       if (!session.openedTurns.has(nativeTurnId)) {
@@ -430,6 +475,7 @@ export class CodexBridge {
         nativeTurnId = id(turn.id);
       session.endedTurns.add(nativeTurnId);
       if (session.activeTurn === nativeTurnId) session.activeTurn = undefined;
+      delete session.lastActiveProbeAt;
       const status = turn.status === "failed" ? "failed" : turn.status === "interrupted" ? "interrupted" : "completed";
       // Native completed the turn; a stream it never completed (a response abandoned for a steer) ends with it.
       const abandoned: BridgeDelta[] = [];
@@ -459,6 +505,10 @@ export class CodexBridge {
         nativeKey = id(item.id),
         nativeTurnId = id(p.turnId);
       if (method === "item/completed") session.streams?.delete(nativeKey);
+      // An early status probe may precede history projection. Later native
+      // activity gives us another chance to verify which turn is running.
+      if (method === "item/started" && !session.endedTurns.has(nativeTurnId))
+        void this.recoverActiveTurn(threadId, true).catch(() => {});
       let shape: ItemShape;
       if (item.type === "agentMessage" && typeof item.text === "string") {
         const questions = isAgentMessageQuestions(item.questions) ? item.questions : undefined;
@@ -566,6 +616,8 @@ export class CodexBridge {
       }
       this.emit(threadId, [delta]);
     } else if (method === "thread/tokenUsage/updated") {
+      const nativeTurnId = id(p.turnId);
+      if (!session.endedTurns.has(nativeTurnId)) void this.recoverActiveTurn(threadId, true).catch(() => {});
       const usage = record(p.tokenUsage);
       const tokens = (raw: unknown) => {
         const value = record(raw);
@@ -587,7 +639,7 @@ export class CodexBridge {
         {
           op: "usage",
           scope,
-          nativeTurnId: id(p.turnId),
+          nativeTurnId,
           total: tokens(usage.total),
           last: tokens(usage.last),
           modelContextWindow: typeof usage.modelContextWindow === "number" ? usage.modelContextWindow : null,

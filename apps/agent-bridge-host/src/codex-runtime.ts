@@ -542,7 +542,11 @@ export class CodexBridgeRuntime {
         const overrides = Object.fromEntries(Object.entries(native).filter(([key]) =>
           ["model", "modelProvider", "serviceTier", "approvalPolicy", "approvalsReviewer", "permissions", "sandbox"].includes(key),
         ));
-        return this.owner.request("thread/resume", { ...overrides, threadId: nativeId, excludeTurns: p.excludeTurns ?? true });
+        const result = await this.owner.request("thread/resume", { ...overrides, threadId: nativeId, excludeTurns: p.excludeTurns ?? true });
+        const thread = (result as { thread?: { id?: unknown; status?: { type?: unknown } } } | null)?.thread;
+        if (thread?.id === nativeId && thread.status?.type === "active")
+          await this.adapter.recoverActiveTurn(threadId).catch(() => {});
+        return result;
       }
       case "session/close":
       case "session/release": {
