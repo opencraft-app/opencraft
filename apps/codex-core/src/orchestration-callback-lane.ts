@@ -29,6 +29,7 @@ export interface CallbackRelayLimits {
   requestTimeoutMs?: number;
   maxPendingRequests?: number;
   idleLaneMs?: number;
+  historySearch?: (params: Record<string, unknown>) => Promise<unknown>;
 }
 interface ExecutionPreparation { cancelled: boolean }
 export type NativeRequestPolicy = (method: unknown, params: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -199,6 +200,20 @@ class CallbackLane {
     if (method === 'thread/resume' || method === 'thread/fork') {
       params.excludeTurns = true;
       delete params.initialTurnsPage;
+    }
+    if (method === 'thread/search' && message.id !== undefined && this.limits.historySearch) {
+      try {
+        const result = this.publication.project(method, await this.limits.historySearch(params));
+        const reply = { id: message.id, result };
+        if (Buffer.byteLength(JSON.stringify(reply)) > CODEX_HISTORY_MAX_BYTES) {
+          send(socket, { id: message.id, error: { code: -32072, message: 'History page exceeds byte budget' } });
+        } else send(socket, reply);
+      } catch (error) {
+        const code = object(error).code;
+        send(socket, { id: message.id, error: { code: code === -32601 || code === -32602 ? code : -32073,
+          message: code === -32601 ? 'Method not supported' : code === -32602 ? 'Invalid history content search' : 'History content search is busy or unavailable' } });
+      }
+      return;
     }
     if (this.history && isIsolatedCoreRead(message)) { await this.history.forward(socket, message); return; }
     const executionThread = typeof params.threadId === 'string' ? params.threadId : '';

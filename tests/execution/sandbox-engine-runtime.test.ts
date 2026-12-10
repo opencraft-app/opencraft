@@ -9,6 +9,7 @@ import { configuredSandboxPool, parseSandboxRuntimeConfiguration, sandboxPayload
 import { prepareSandboxInvocation, readSandboxInvocation, forwardSandboxCommand, sandboxMessage } from "@opencraft/sandbox-node/command";
 import { CODEX_WORKSPACE_PERMISSIONS } from "@opencraft/appserver-protocol";
 import { confineWorkspaceCommands, verifyWorkspaceCommandProfiles } from "../../apps/codex-core/src/workspace-command-confinement.js";
+import { createHistorySearchAdmission } from "../../apps/codex-core/src/history-search-admission.js";
 import { configureCodexExecutionSandbox, codexSandboxRequestPolicy } from "../../apps/codex-core/src/execution-sandbox.js";
 
 const selected = { schemaVersion: 1, backend: { id: "remote-test", options: {} }, pool: { idPrefix: "engines" }, environment: { mode: "selected", names: ["PATH", "THREAD"] } };
@@ -306,6 +307,52 @@ test("threadless Native operations cannot use the confined AppServer as a local 
     await assert.rejects(policy(method, {}), /workspace-binding-unavailable/);
   await policy("thread/read", { threadId: "session" });
   assert.deepEqual(called, ["thread/read"]);
+});
+
+test("scoped settings keep the retained workspace and approved permission mode", async () => {
+  const read = async () => ({ thread: { cwd: "/workspace/session" } });
+  const policy = confineWorkspaceCommands(codexSandboxRequestPolicy(read), read, ["/workspace"], async value => value);
+  await assert.rejects(policy("thread/settings/update", { threadId: "session", cwd: "/workspace/other" }), /workspace-binding-conflict/);
+  await assert.rejects(policy("thread/settings/update", { threadId: "session", permissions: "custom-profile" }), /workspace-binding-conflict/);
+  assert.deepEqual(await policy("thread/settings/update", {
+    threadId: "session", cwd: "/workspace/session", sandboxPolicy: { type: "dangerFullAccess" }, model: "model-a",
+  }), { threadId: "session", model: "model-a", permissions: CODEX_WORKSPACE_PERMISSIONS.full });
+});
+
+test("scoped thread configuration keeps model effort without forwarding workspace settings", async () => {
+  const read = async () => ({ thread: { cwd: "/workspace/session" } });
+  const policy = confineWorkspaceCommands(codexSandboxRequestPolicy(read), read, ["/workspace"], async value => value);
+  for (const method of ["thread/start", "thread/resume", "thread/fork"]) {
+    const result = await policy(method, {
+      ...(method === "thread/start" ? { cwd: "/workspace/session" } : { threadId: "session" }),
+      config: { model_reasoning_effort: "high", sandbox_workspace_write: { writable_roots: ["/outside"] }, sandbox_mode: "danger-full-access",
+        "mcp_servers.opencraft_session": { url: "http://127.0.0.1:12345/mcp", http_headers: { Authorization: "synthetic" }, command: "/does-not-exist" },
+        "shell_environment_policy.set": { TEST_FIXTURE: "synthetic" } },
+    });
+    assert.deepEqual(result.config, { model_reasoning_effort: "high",
+      "mcp_servers.opencraft_session": { url: "http://127.0.0.1:12345/mcp", http_headers: { Authorization: "synthetic" } },
+      "shell_environment_policy.set": { TEST_FIXTURE: "synthetic" } });
+  }
+});
+
+test("one history search owns Native until reply, even after the client deadline", async () => {
+  let finish!: (value: unknown) => void;
+  let calls = 0;
+  const admission = createHistorySearchAdmission(async params => {
+    calls++;
+    assert.equal(params.limit, 30);
+    return calls === 1 ? await new Promise(resolve => { finish = resolve; }) : { data: [] };
+  }, { timeoutMs: 10 });
+  const first = admission({ searchTerm: "synthetic" });
+  await assert.rejects(admission({ searchTerm: "second" }), /busy/);
+  await assert.rejects(first, /timed out/);
+  await assert.rejects(admission({ searchTerm: "still busy" }), /busy/);
+  assert.equal(calls, 1);
+  finish({ data: [] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(await admission({ searchTerm: "now allowed" }), { data: [] });
+  await assert.rejects(admission({ searchTerm: "x".repeat(513) }), /Invalid/);
+  await assert.rejects(createHistorySearchAdmission(async () => {}, { disabled: true })({ searchTerm: "one" }), { code: -32601 });
 });
 
 test("a confined owner only starts with the system-managed Native profiles as allowed choices", () => {

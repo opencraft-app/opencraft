@@ -1,9 +1,11 @@
 import { startGoalMaintenance } from "./goal-maintenance.js";
 import { confineWorkspaceCommands, verifyWorkspaceCommandProfiles } from "./workspace-command-confinement.js";
+import { createHistorySearchAdmission } from "./history-search-admission.js";
 import { privateWorkspaceExecutionPolicy } from "./workspace-execution-policy.js";
 import { configureCodexExecutionSandbox, codexSandboxRequestPolicy, type CodexExecutionSandbox, type CodexWorkspaceResolver } from "./execution-sandbox.js";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { chmod, mkdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, chmod, mkdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { createServer as createNetServer } from "node:net";
 import { dirname, isAbsolute, join } from "node:path";
@@ -38,6 +40,8 @@ export interface CodexAppServerOptions {
   readonly projectlessWorkspaceDirectory?: string;
   readonly workspaceScopedPermissions?: boolean;
   readonly workspaceScopedRoots?: readonly string[];
+  readonly gitMetadataBin?: string;
+  readonly historySearchDisabled?: boolean;
   /** Trusted owner composition only; never deserialized from launch configuration. */
   readonly resolveWorkspace?: CodexWorkspaceResolver;
   /** Private Gateway authority. Matching Gateway admission is mandatory when enabled. */
@@ -184,6 +188,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
     if (options.runtimeDataDirectory && await realpath(runtimeRoot) !== runtimeRoot) throw new Error("Generation HOME must not alias another directory");
     await executionLifecycle?.initialize();
     if (options.executionSandbox) await configureCodexExecutionSandbox(runtimeRoot, options.executable, options.executionSandbox, options.workspaceScopedPermissions);
+    if (options.gitMetadataBin) await access(join(options.gitMetadataBin, "git"), constants.X_OK);
     let tokenFile: string | undefined;
     if (nativeListener.startsWith("ws://")) {
       const token = randomBytes(32).toString("base64url");
@@ -193,6 +198,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
     }
     const args = ["app-server", ...codexNativeListenArgs(nativeListener, tokenFile), ...launch.args];
     const env = { ...process.env, ...launch.env, CODEX_HOME: runtimeRoot,
+      ...(options.gitMetadataBin ? { PATH: `${options.gitMetadataBin}:${process.env.PATH ?? "/usr/bin:/bin"}` } : {}),
       OPENAI_API_KEY: undefined, CODEX_API_KEY: undefined, CODEX_ACCESS_TOKEN: undefined };
     child = options.spawnAppServer?.({ args, cwd: options.runtimeDirectory, env })
       ?? spawn(options.executable, args, { cwd: options.runtimeDirectory, env, stdio: ["pipe", "pipe", "pipe"] });
@@ -252,6 +258,12 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
         ], realpath, projectlessRoot) : baseRequestPolicy;
     relay = await startOrchestrationCallbackRelay(nativeSocket, nativeListener, {
       history: { home: runtimeRoot, directory: dataDirectory },
+      ...(options.workspaceScopedPermissions || options.historySearchDisabled ? {
+        historySearch: createHistorySearchAdmission(
+          params => nativeOwnerRequest(authSocket!, "thread/search", params, null),
+          { disabled: options.historySearchDisabled },
+        ),
+      } : {}),
       ...(environment ? { environment } : {}),
       ...(requestPolicy ? { requestPolicy } : {}),
     });

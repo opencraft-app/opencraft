@@ -33,6 +33,8 @@ async function main() {
     // paired Gateway admission must be installed before enabling strict APP mode.
     workspaceAuthoritySocket: process.env.OPENCRAFT_WORKSPACE_AUTHORITY_SOCKET,
     workspaceScopedPermissions, workspaceScopedRoots,
+    gitMetadataBin: workspaceScopedPermissions ? join(dirname(ownFile), "codex-metadata-bin") : undefined,
+    historySearchDisabled: process.env.OPENCRAFT_CODEX_HISTORY_SEARCH === "off",
     projectlessWorkspaceDirectory: process.env.OPENCRAFT_CODEX_PROJECTLESS_DIR,
     endpoint: argument("--endpoint"), coreEndpoint: argument("--core-endpoint"),
     authToken: (await readFile(argument("--token-file"), "utf8")).trim(),

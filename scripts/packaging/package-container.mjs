@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { access, cp, mkdir, readFile, writeFile, readdir, chmod } from 'node:fs/promises';
+import { access, cp, mkdir, readFile, writeFile, readdir, chmod, rename } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -17,6 +17,17 @@ await mkdir(output, { recursive: true });
 console.log('Building the verified Headless tree and native runtimes');
 // Staged in place: the image copies this directory, so no archive is needed.
 const root = await packageHeadlessLinux({ architecture: process.arch === 'arm64' ? 'arm64' : 'amd64', stageInto: output, includeBrowser: !process.argv.slice(3).includes('--without-browser') });
+const nativeVendor = join(root, 'runtime/codex/node_modules/@openai', `codex-linux-${process.arch}`, 'vendor');
+const nativeTargets = await readdir(nativeVendor);
+if (nativeTargets.length !== 1) throw Error('Expected a single bundled Codex runtime');
+const bundledRg = join(nativeVendor, nativeTargets[0], 'codex-path/rg');
+await rename(bundledRg, bundledRg + '.native');
+await cp(join(repository, 'scripts/packaging/container-codex-history-rg.sh'), bundledRg);
+await chmod(bundledRg, 0o755);
+const metadataBin = join(root, 'runtime/codex-metadata-bin');
+await mkdir(metadataBin, { recursive: true });
+execFileSync('cc', ['-O2', '-Wall', '-Wextra', '-Werror', join(repository, 'scripts/packaging/container-codex-git.c'),
+  '-o', join(metadataBin, 'git')], { stdio: 'inherit' });
 console.log('Preparing container Gateway, Brain and Hands owner entries');
 for (const [source, target] of [
   [process.env.OPENCRAFT_CONTAINER_GATEWAY_ENTRY || 'scripts/container-deployment/gateway.mjs', 'container-gateway.mjs'],

@@ -60,7 +60,9 @@ export function confineWorkspaceCommands(
       method.startsWith("fuzzyFileSearch/")
     )
       throw new ExecutionPreparationError("workspace-binding-unavailable");
-    if (!["thread/start", "thread/resume", "thread/fork", "turn/start"].includes(method)) return base(method, params);
+    const settings = method === "thread/settings/update";
+    if (!settings && !["thread/start", "thread/resume", "thread/fork", "turn/start"].includes(method))
+      return base(method, params);
     const restores = method === "thread/resume" || method === "thread/fork";
     if (
       restores &&
@@ -70,7 +72,7 @@ export function confineWorkspaceCommands(
       throw new ExecutionPreparationError("workspace-binding-conflict");
 
     let cwd = params.cwd;
-    if (method === "turn/start" || ((method === "thread/resume" || method === "thread/fork") && cwd != null)) {
+    if (method === "turn/start" || ((restores || settings) && cwd != null)) {
       if (typeof params.threadId !== "string" || !params.threadId)
         throw new ExecutionPreparationError("missing-thread-id");
       let snapshot: Record<string, unknown>;
@@ -84,7 +86,11 @@ export function confineWorkspaceCommands(
       cwd = snapshot.cwd;
     }
     if (cwd != null) await checkWorkspace(cwd);
-    const mode = typeof params.permissions === "string" ? codexPermissionMode(params.permissions) : null;
+    const mode =
+      typeof params.permissions === "string"
+        ? (codexPermissionMode(params.permissions, true) ?? codexPermissionMode(params.permissions))
+        : null;
+    if (params.permissions != null && mode === null) throw new ExecutionPreparationError("workspace-binding-conflict");
     const sandbox = record(params.sandboxPolicy);
     const legacyMode =
       params.sandbox === "read-only" || sandbox.type === "readOnly"
@@ -95,7 +101,51 @@ export function confineWorkspaceCommands(
             ? "full"
             : null;
     const selectedMode = mode === "auto" ? legacyMode : (mode ?? legacyMode);
-    const { sandbox: _sandbox, sandboxPolicy: _policy, runtimeWorkspaceRoots: _roots, ...rest } = params;
+    const {
+      sandbox: _sandbox,
+      sandboxPolicy: _policy,
+      runtimeWorkspaceRoots: _roots,
+      permissions: _permissions,
+      config,
+      ...rest
+    } = params;
+    // Only explicitly supported presentation/model settings may travel in
+    // Native's open-ended per-thread configuration map. User-supplied config
+    // does not own execution, managed plugins, or system permission profiles.
+    const supplied = record(config);
+    const accepted: Record<string, unknown> = {};
+    if (typeof supplied.model_reasoning_effort === "string")
+      accepted.model_reasoning_effort = supplied.model_reasoning_effort;
+    const env = supplied["shell_environment_policy.set"];
+    // This is the adapter's user-scoped execution environment, not the
+    // launcher environment or a local Brain process. System policy pins Hands.
+    if (
+      env &&
+      typeof env === "object" &&
+      !Array.isArray(env) &&
+      Object.values(env).every((value) => typeof value === "string")
+    )
+      accepted["shell_environment_policy.set"] = env;
+    const mcp = record(supplied["mcp_servers.opencraft_session"]);
+    if (typeof mcp.url === "string" && /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/mcp$/u.test(mcp.url)) {
+      // Preserve the product HTTP capability, never a stdio command or an
+      // executable header provider. Native requirements enforce this too.
+      const { url, enabled, http_headers, tools } = mcp;
+      accepted["mcp_servers.opencraft_session"] = {
+        url,
+        ...(typeof enabled === "boolean" ? { enabled } : {}),
+        ...(http_headers ? { http_headers } : {}),
+        ...(tools ? { tools } : {}),
+      };
+    }
+    if (Object.keys(accepted).length) rest.config = accepted;
+    if (settings) {
+      delete rest.cwd;
+      return base(method, {
+        ...rest,
+        ...(selectedMode ? { permissions: CODEX_WORKSPACE_PERMISSIONS[selectedMode] } : {}),
+      });
+    }
     // Some clients echo the rollout path after discovery. The retained thread
     // ID is the only accepted restore source, regardless of the echoed path.
     if (restores) delete rest.path;
