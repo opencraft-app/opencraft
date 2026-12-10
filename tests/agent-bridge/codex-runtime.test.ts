@@ -138,6 +138,47 @@ test('a late recovery read cannot reopen a turn that completed during resume', a
   assert.deepEqual(calls, ['thread/resume']);
 });
 
+for (const inFlight of [true, false]) test(`native activity retries an empty recovery read (in flight=${inFlight})`, { timeout: 4000 }, async () => {
+  const frames: any[] = [];
+  const firstRead = Promise.withResolvers<void>();
+  const releaseRead = Promise.withResolvers<void>();
+  const opened = Promise.withResolvers<void>();
+  let reads = 0;
+  const runtime = new CodexBridgeRuntime({
+    async request(method, params) {
+      assert.equal(method, 'turn/interrupt');
+      assert.deepEqual(params, { threadId: 'native', turnId: 'running' });
+      return {};
+    },
+    async readHistory() {
+      if (++reads === 1) {
+        firstRead.resolve();
+        if (inFlight) await releaseRead.promise;
+        return { data: [], nextCursor: null };
+      }
+      return { data: [{ id: 'running', status: 'inProgress' }], nextCursor: null };
+    },
+    resolve() {},
+  }, frame => {
+    frames.push(frame);
+    if (frames.some(frame => frame.method === 'thread/delta'
+      && frame.params.deltas.some((delta: { op: string }) => delta.op === 'turn.open'))) opened.resolve();
+  });
+  await runtime.handle({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
+  runtime.adapter.bind('public', 'native');
+  runtime.notification('thread/status/changed', { threadId: 'native', status: { type: 'active', activeFlags: [] } });
+  await firstRead.promise;
+  await new Promise(resolve => setImmediate(resolve));
+  runtime.notification('item/started', {
+    threadId: 'native', turnId: 'running', item: { id: 'answer', type: 'agentMessage', text: '' },
+  });
+  releaseRead.resolve();
+  await opened.promise;
+  await runtime.handle({ jsonrpc: '2.0', id: 'stop', method: 'turn/stop', params: { threadId: 'public', expectedTurnId: 'running' } });
+  assert.deepEqual(frames.at(-1).result, {});
+  assert.equal(reads, 2);
+});
+
 test('history preserves bounded latest-turn queries for browser admission in multi-turn sessions', async () => {
   const calls: any[] = [], frames: any[] = [];
   const runtime = new CodexBridgeRuntime({ async request(method, params) {

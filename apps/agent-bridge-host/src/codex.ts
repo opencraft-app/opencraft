@@ -114,6 +114,7 @@ interface Session {
   starting?: boolean;
   activeTurn?: string;
   recoveringActive?: Promise<void>;
+  activeProbeRequested?: boolean;
   lastActiveProbeAt?: number;
   uncertainStart?: boolean;
   endedTurns: Set<string>;
@@ -193,15 +194,19 @@ export class CodexBridge {
   recoverActiveTurn(threadId: string, defer = false): Promise<void> {
     const session = this.sessions.get(threadId);
     if (!session || session.activeTurn) return Promise.resolve();
-    if (session.recoveringActive) return session.recoveringActive;
-    if (defer && session.lastActiveProbeAt !== undefined && performance.now() - session.lastActiveProbeAt < 1000)
-      return Promise.resolve();
+    if (session.recoveringActive) {
+      if (defer) session.activeProbeRequested = true;
+      return session.recoveringActive;
+    }
     const recover = async () => {
       if (defer) {
-        // The status event normally arrives just before the native start frame.
-        await new Promise<void>(resolve => setTimeout(resolve, 50));
+        // Give normal starts time to arrive. Coalesce native activity that
+        // arrives during the interval into a trailing read instead of dropping it.
+        const wait = Math.max(50, (session.lastActiveProbeAt ?? -Infinity) + 1000 - performance.now());
+        await new Promise<void>(resolve => setTimeout(resolve, wait));
       }
       if (this.sessions.get(threadId) !== session || session.activeTurn) return;
+      delete session.activeProbeRequested;
       session.lastActiveProbeAt = performance.now();
       const params = {
         threadId: session.nativeId, limit: 1, cursor: null, sortDirection: "desc", itemsView: "notLoaded",
@@ -216,7 +221,13 @@ export class CodexBridge {
       // and emits the same canonical start as the normal notification path.
       this.recovered(threadId, [{ nativeTurnId: latest.id, status: "inProgress" }]);
     };
-    session.recoveringActive = recover().finally(() => { delete session.recoveringActive; });
+    session.recoveringActive = recover().finally(() => {
+      delete session.recoveringActive;
+      if (session.activeProbeRequested && this.sessions.get(threadId) === session) {
+        delete session.activeProbeRequested;
+        void this.recoverActiveTurn(threadId, true).catch(() => {});
+      }
+    });
     return session.recoveringActive;
   }
   /** Reconcile retained turns and join the still-running native turn. */
@@ -606,6 +617,8 @@ export class CodexBridge {
       }
       this.emit(threadId, [delta]);
     } else if (method === "thread/tokenUsage/updated") {
+      const nativeTurnId = id(p.turnId);
+      if (!session.endedTurns.has(nativeTurnId)) void this.recoverActiveTurn(threadId, true).catch(() => {});
       const usage = record(p.tokenUsage);
       const tokens = (raw: unknown) => {
         const value = record(raw);
@@ -627,7 +640,7 @@ export class CodexBridge {
         {
           op: "usage",
           scope,
-          nativeTurnId: id(p.turnId),
+          nativeTurnId,
           total: tokens(usage.total),
           last: tokens(usage.last),
           modelContextWindow: typeof usage.modelContextWindow === "number" ? usage.modelContextWindow : null,
