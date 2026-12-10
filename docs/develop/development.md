@@ -46,6 +46,12 @@ Ctrl+C.
 or script needs an isolated instance, then read the URL Vite prints after it
 listens. Without an explicit endpoint or saved connection, it offers local-start
 instructions and an existing server address.
+
+For split Core / account-proxy tests and harnesses, `proxyPort: 0` is only valid
+when the runtime restarts together with Core. Whenever a native engine or
+AppServer survives across a Core restart, preserve a stable launch URL (via a
+handed-off listening socket or a stable direct-bind port) so the successor Core
+matches the surviving runtime's proxy endpoint.
 Opening a server takes you to that server's own website and sign-in flow.
 Explicit `VITE_APPSERVER_HOSTS_JSON`, `VITE_APPSERVER_WS_URL`, and website deployment
 configuration remain supported; a temporary connection failure never clears them.
