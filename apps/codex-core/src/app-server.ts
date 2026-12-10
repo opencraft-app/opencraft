@@ -1,3 +1,4 @@
+import { HISTORY_SEARCH_EXECUTION_TIMEOUT_MS } from "@opencraft/appserver-protocol";
 import { startGoalMaintenance } from "./goal-maintenance.js";
 import { createHistorySearchAdmission } from "./history-search-admission.js";
 import { privateWorkspaceExecutionPolicy } from "./workspace-execution-policy.js";
@@ -191,7 +192,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
     }
     const args = ["app-server", ...codexNativeListenArgs(nativeListener, tokenFile), ...launch.args];
     const env = { ...process.env, ...launch.env, CODEX_HOME: runtimeRoot,
-      OPENCRAFT_LIMIT_NATIVE_HISTORY_SEARCH: "1",
+      OPENCRAFT_NATIVE_HISTORY_RG_TIMEOUT_SECONDS: String(HISTORY_SEARCH_EXECUTION_TIMEOUT_MS / 1_000 - 5),
       OPENAI_API_KEY: undefined, CODEX_API_KEY: undefined, CODEX_ACCESS_TOKEN: undefined };
     child = options.spawnAppServer?.({ args, cwd: options.runtimeDirectory, env })
       ?? spawn(options.executable, args, { cwd: options.runtimeDirectory, env, stdio: ["pipe", "pipe", "pipe"] });

@@ -35,14 +35,14 @@ async function fixture(t:any,windowMs=1000,requestPolicy?: (method:unknown,param
  return {relay,nativeSockets,requests,connect,proxy,root,nativePath};
 }
 const callback={id:'native-call',method:'item/tool/call',params:{threadId:'child',turnId:'turn',callId:'call',tool:'thread_tell',arguments:{threadId:'parent',message:'Done'}}};
-test('full-text search owns one slot across lanes and leaves turns and history reads alone', async t => {
+test('full-text searches queue across lanes and leave turns and history reads alone', async t => {
   let finish!: (value: unknown) => void;
   const queries: unknown[] = [];
   const match = { thread: { id: 'fixture-thread' }, snippet: 'synthetic match' };
   const search = createHistorySearchAdmission(async (query: Record<string, unknown>) => {
     queries.push(query);
     return queries.length === 1 ? await new Promise(resolve => { finish = resolve; }) : { data: [match], nextCursor: 'synthetic-cursor' };
-  }, 100);
+  }, { executionMs: 110, queueMs: 1000 });
   const f = await fixture(t, 1000, undefined, { historySearch: search });
   const first = await f.connect('first'), second = await f.connect('second');
   first.send({ id: 'held', method: 'thread/search', params: { searchTerm: 'synthetic' } });
@@ -55,24 +55,40 @@ test('full-text search owns one slot across lanes and leaves turns and history r
   const read = f.requests.find(message => message.method === 'thread/read');
   f.nativeSockets[1]!.send(JSON.stringify({ id: turn.id, result: { turn: { id: 'neighbor-turn' } } }));
   f.nativeSockets[1]!.send(JSON.stringify({ id: read.id, result: { thread: { id: 'neighbor' } } }));
-  await until(() => ['overlap', 'turn', 'read'].every(id => second.messages.some(message => message.id === id)));
-  assert.match(second.messages.find(message => message.id === 'overlap').error.message, /Another history search/);
+  await until(() => ['turn', 'read'].every(id => second.messages.some(message => message.id === id)));
+  assert.equal(second.messages.some(message => message.id === 'overlap'), false);
   assert.equal(second.messages.find(message => message.id === 'turn').result.turn.id, 'neighbor-turn');
   assert.equal(second.messages.find(message => message.id === 'read').result.thread.id, 'neighbor');
   await until(() => first.messages.some(message => message.id === 'held'));
-  assert.match(first.messages.find(message => message.id === 'held').error.message, /timed out/);
+  assert.equal(first.messages.find(message => message.id === 'held').error.code, -32073);
   first.socket.close();
-  second.send({ id: 'still-held', method: 'thread/search', params: { searchTerm: 'third' } });
-  await until(() => second.messages.some(message => message.id === 'still-held'));
-  assert.equal(queries.length, 1);
-  assert.equal(second.messages.find(message => message.id === 'still-held').error.code, -32073);
+  assert.equal(queries.length, 1, 'a timed-out search still owns the Native slot');
+  assert.equal(second.messages.some(message => message.id === 'overlap'), false);
   finish({ data: [] });
-  await new Promise(resolve => setImmediate(resolve));
-  second.send({ id: 'accepted', method: 'thread/search', params: { searchTerm: 'synthetic', cursor: 'page', limit: 4 } });
-  await until(() => second.messages.some(message => message.id === 'accepted'));
-  assert.deepEqual(queries[1], { searchTerm: 'synthetic', cursor: 'page', limit: 4 });
-  assert.deepEqual(second.messages.find(message => message.id === 'accepted').result, { data: [match], nextCursor: 'synthetic-cursor' });
+  await until(() => second.messages.some(message => message.id === 'overlap'));
+  assert.deepEqual(queries[1], { searchTerm: 'second' });
+  assert.deepEqual(second.messages.find(message => message.id === 'overlap').result, { data: [match], nextCursor: 'synthetic-cursor' });
   assert.equal(f.requests.some(message => message.method === 'thread/search'), false);
+});
+
+test('disconnected or expired searches do not run; surviving searches run in FIFO order', async t => {
+  let finish!: (value: unknown) => void;
+  const submitted: string[] = [];
+  const search = createHistorySearchAdmission(async (term: string) => {
+    submitted.push(term);
+    return term === 'running' ? new Promise(resolve => { finish = resolve; }) : term;
+  }, { executionMs: 1000, queueMs: 40 });
+  const running = search('running');
+  t.after(() => finish?.('finished'));
+  const departed = new AbortController();
+  const gone = assert.rejects(search('departed', departed.signal), { name: 'AbortError' });
+  const expired = assert.rejects(search('expired'), /waiting for its turn/);
+  departed.abort();
+  await Promise.all([gone, expired]);
+  const next = search('next'), last = search('last');
+  finish('finished');
+  assert.deepEqual(await Promise.all([running, next, last]), ['finished', 'next', 'last']);
+  assert.deepEqual(submitted, ['running', 'next', 'last']);
 });
 
 test('the bundled ripgrep deadline wraps only Native rollout searches', { skip: process.platform !== 'linux' }, async t => {
@@ -83,11 +99,11 @@ test('the bundled ripgrep deadline wraps only Native rollout searches', { skip: 
   await chmod(entry, 0o755);
   await writeFile(entry + '.native', '#!/bin/sh\nread -r parent < "/proc/$PPID/comm"\nif [ "$parent" = timeout ]; then printf "wrapped"; else printf "ordinary"; fi\n', { mode: 0o755 });
   const args = ['-l', '--fixed-strings', '--ignore-case', '--no-ignore', '--glob', '*.jsonl', '--', 'fixture', join(root, 'sessions')];
-  const env = { ...process.env, CODEX_HOME: root, OPENCRAFT_LIMIT_NATIVE_HISTORY_SEARCH: '1' };
+  const env = { ...process.env, CODEX_HOME: root, OPENCRAFT_NATIVE_HISTORY_RG_TIMEOUT_SECONDS: '85' };
   const run = (args: string[], overrides = env) => execFileSync(entry, args, { env: overrides, encoding: 'utf8' });
   assert.equal(run(args), 'wrapped');
   assert.equal(run(['fixture', join(root, 'workspace')]), 'ordinary');
-  assert.equal(run(args, { ...env, OPENCRAFT_LIMIT_NATIVE_HISTORY_SEARCH: '0' }), 'ordinary');
+  assert.equal(run(args, { ...env, OPENCRAFT_NATIVE_HISTORY_RG_TIMEOUT_SECONDS: '' }), 'ordinary');
 });
 
 test('Native search has its own connection and does not replace an uncertain search on disconnect', async t => {
