@@ -138,7 +138,7 @@ test('a late recovery read cannot reopen a turn that completed during resume', a
   assert.deepEqual(calls, ['thread/resume']);
 });
 
-for (const inFlight of [true, false]) test(`native activity retries an empty recovery read (in flight=${inFlight})`, { timeout: 4000 }, async () => {
+for (const arrival of ['before read', 'during read', 'after read']) test(`native activity retries an empty recovery read (${arrival})`, { timeout: 4000 }, async () => {
   const frames: any[] = [];
   const firstRead = Promise.withResolvers<void>();
   const releaseRead = Promise.withResolvers<void>();
@@ -153,7 +153,7 @@ for (const inFlight of [true, false]) test(`native activity retries an empty rec
     async readHistory() {
       if (++reads === 1) {
         firstRead.resolve();
-        if (inFlight) await releaseRead.promise;
+        if (arrival === 'during read') await releaseRead.promise;
         return { data: [], nextCursor: null };
       }
       return { data: [{ id: 'running', status: 'inProgress' }], nextCursor: null };
@@ -167,16 +167,33 @@ for (const inFlight of [true, false]) test(`native activity retries an empty rec
   await runtime.handle({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: 1, grammarRange: { min: 1, max: 1 } } });
   runtime.adapter.bind('public', 'native');
   runtime.notification('thread/status/changed', { threadId: 'native', status: { type: 'active', activeFlags: [] } });
-  await firstRead.promise;
-  await new Promise(resolve => setImmediate(resolve));
-  runtime.notification('item/started', {
-    threadId: 'native', turnId: 'running', item: { id: 'answer', type: 'agentMessage', text: '' },
-  });
+  if (arrival !== 'before read') {
+    await firstRead.promise;
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const usage = () => {
+    const tokens = { totalTokens: 2, inputTokens: 1, cachedInputTokens: 0,
+      cacheWriteInputTokens: 0, outputTokens: 1, reasoningOutputTokens: 0 };
+    runtime.notification('thread/tokenUsage/updated', {
+      threadId: 'native', turnId: 'running', tokenUsage: { total: tokens, last: tokens },
+    });
+  };
+  if (arrival === 'after read') usage();
+  else {
+    runtime.notification('item/started', {
+      threadId: 'native', turnId: 'running', item: { id: 'answer', type: 'agentMessage', text: '' },
+    });
+  }
   releaseRead.resolve();
   await opened.promise;
   await runtime.handle({ jsonrpc: '2.0', id: 'stop', method: 'turn/stop', params: { threadId: 'public', expectedTurnId: 'running' } });
   assert.deepEqual(frames.at(-1).result, {});
-  assert.equal(reads, 2);
+  if (arrival === 'after read') {
+    runtime.notification('turn/completed', { threadId: 'native', turn: { id: 'running', status: 'interrupted' } });
+    usage();
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(reads, 2, 'late usage for an ended turn must not trigger another recovery');
 });
 
 test('history preserves bounded latest-turn queries for browser admission in multi-turn sessions', async () => {

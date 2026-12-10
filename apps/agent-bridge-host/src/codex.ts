@@ -206,7 +206,6 @@ export class CodexBridge {
         await new Promise<void>(resolve => setTimeout(resolve, wait));
       }
       if (this.sessions.get(threadId) !== session || session.activeTurn) return;
-      delete session.activeProbeRequested;
       session.lastActiveProbeAt = performance.now();
       const params = {
         threadId: session.nativeId, limit: 1, cursor: null, sortDirection: "desc", itemsView: "notLoaded",
