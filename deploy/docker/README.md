@@ -721,7 +721,12 @@ docker compose -f compose.yaml -f compose.workspaces.yaml up -d
 
 When replacing a Gateway, stop the old Gateway before starting the new one
 against the same data directory. Versions that use different browser writer
-socket names cannot coordinate writes to the same browser state.
+socket names cannot coordinate writes to the same browser state. Current
+versions scope the host-network browser writer abstract socket by the backing
+directory's `dev:ino`: a different `COMPOSE_PROJECT_NAME` alone does not isolate
+host-network sockets, while distinct host volumes mounted at the same container
+path can coexist and the same backing volume remains mutually exclusive even if
+mounted at different container paths.
 
 If the candidate retires Host schedules, follow the [offline automation cutover](../../docs/operations/legacy-automation-cutover.md) before switching images.
 

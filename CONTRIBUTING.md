@@ -68,7 +68,8 @@ Choose checks for the change instead of running every platform for every PR:
 | Cross-package contract or dependency boundary | Both consumers' typechecks/tests and `npm run check:boundaries` |
 | Web presentation or build integration | `npm run typecheck --workspace @opencraft/workbench-web` and `npm run matrix:build -- web-browser`, plus the actual affected interaction |
 | CI selection or aggregate gate | `node --test tests/tooling/ci-plan.test.mjs tests/tooling/ci-workflows.test.mjs` |
-| New source files | `npm run format:changed` and `npm run lint:changed` (Prettier and ESLint on added files only; existing files are left as they are) |
+| New source files | `npm run format:changed -- --base origin/main` and `npm run lint:changed -- --base origin/main` (Prettier and ESLint on added files only; pass `--base origin/main` for multi-commit PRs so files added in earlier commits are checked just like CI) |
+| Test suite manifests (`tests/suites/*.txt`) | Keep entries strictly sorted lexicographically and run `node --test tests/tooling/test-suites.test.mjs`; register pure-Node browser state regressions in `tests/suites/headless-server.txt` (not `browser-service.txt`) so `core-tests` runs them in CI |
 
 Every product PR also runs the full `npm run typecheck`, `npm run check:boundaries`
 and each suite in `npm test` in CI (`core-tests`). Import another workspace package
