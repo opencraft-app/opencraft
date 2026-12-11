@@ -108,6 +108,14 @@ test('the authorized release automation can run now while ordinary work is pause
   assert.ok(result);
   await f.flush();
   assert.equal(f.calls(), 1);
+  const ordinary = await f.create(undefined, 'ordinary-during-release');
+  const ordinaryOccurrence = 'employee-run';
+  await assert.rejects(f.service.command(f.caller, 'run', {
+    id: ordinary.id, occurrenceId: ordinaryOccurrence,
+    runKey: automationRunKey(ordinary.id, ordinary.revision, ordinaryOccurrence),
+  }, 'ordinary-run'), { code: 'site_maintenance' });
+  await f.flush();
+  assert.equal(f.calls(), 1);
 });
 
 test('three consecutive definite failures pause; unknown immediately fences following ticks',async t=>{
