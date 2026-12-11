@@ -31,6 +31,7 @@
     "src/access-operator.ts",
     "src/maintenance-continuation.ts",
     "src/release-maintenance-window.ts",
+    "src/release-maintenance-inbox.ts",
     "src/environment-launch-admission.ts",
     "src/codex-environment-launch.ts",
     "src/release-smoke-routing.ts",
