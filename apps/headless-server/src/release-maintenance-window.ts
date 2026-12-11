@@ -98,6 +98,7 @@ export function releaseMaintenanceControl(
   window: ReturnType<typeof releaseMaintenanceWindow>,
   pauseAutomations: (paused: boolean, window: ReleaseWindow) => Promise<void> | undefined,
   pauseGoals: (id: string, paused: boolean) => Promise<void>,
+  recoverInputs?: (window: ReleaseWindow) => Promise<void>,
 ) {
   let tail: Promise<unknown> = Promise.resolve();
   const serial = (change: () => Promise<ReleaseWindow>, assertCurrent: () => void) => {
@@ -127,6 +128,7 @@ export function releaseMaintenanceControl(
         return previous;
       }
       const recovering = await window.advance(id, "recovering");
+      await recoverInputs?.(recovering);
       await pauseGoals(id, false);
       await pauseAutomations(false, recovering);
       return window.advance(id, "finished");

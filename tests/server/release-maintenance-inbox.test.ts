@@ -80,3 +80,50 @@ test("a lost transfer reply is reconciled without replay or overtaking the first
   assert.deepEqual(sends, ["first", "second"]);
   assert.deepEqual(await b.receipt(input("first")), { sequence: 1, status: "delivered", queueId: "first" });
 });
+
+test("a release with unresolved intake keeps its recovery fence across restart", async t => {
+  const { releaseMaintenanceControl, releaseMaintenanceWindow } = await import("../../apps/headless-server/src/release-maintenance-window.js");
+  const directory = await mkdtemp(join(tmpdir(), "release-inbox-recovery-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const id = "b".repeat(32);
+  const store = fileStateDocumentStore(directory);
+  const plan = { id, version: "candidate", startedAtMs: Date.now(), expectedDurationMs: 60000 };
+  let canObserve = false;
+  const operations: string[] = [];
+  const received = new Map<string, ReleaseInputReceipt>();
+  const controller = () => {
+    const state = releaseMaintenanceWindow(fileStateDocumentStore(directory), "instance");
+    const inbox = releaseMaintenanceInbox(fileStateDocumentStore(directory), "instance", id);
+    return {
+      inbox,
+      control: releaseMaintenanceControl(state, async paused => { operations.push(paused ? "automation-pause" : "automation-resume"); },
+        async (_id, paused) => { operations.push(paused ? "goal-pause" : "goal-resume"); },
+        async () => {
+          await inbox.seal();
+          const result = await inbox.drain({
+            async receipt(row) { return canObserve ? received.get(row.clientInputId) ?? "absent" : "unconfirmed"; },
+            async transfer(row) {
+              const receipt = accepted(row.clientInputId);
+              operations.push(row.clientInputId);
+              received.set(row.clientInputId, receipt);
+              if (!canObserve) throw new Error("queue reply lost");
+              return receipt;
+            },
+          });
+          if (result !== "drained") throw new Error("release_intake_unsettled");
+        }),
+    };
+  };
+  const first = controller();
+  await first.control.begin(plan, () => {});
+  await first.inbox.hold(input("held-first"));
+  await first.inbox.hold(input("held-second"));
+  await assert.rejects(first.control.end(id, () => {}), /queue reply lost/);
+  const restarted = controller();
+  await assert.rejects(restarted.control.end(id, () => {}), /release_intake_unsettled/);
+  assert.equal((await releaseMaintenanceWindow(store, "instance").read())?.phase, "recovering");
+  assert.deepEqual(operations, ["automation-pause", "goal-pause", "held-first"]);
+  canObserve = true;
+  assert.equal((await restarted.control.end(id, () => {})).phase, "finished");
+  assert.deepEqual(operations, ["automation-pause", "goal-pause", "held-first", "held-second", "goal-resume", "automation-resume"]);
+});
