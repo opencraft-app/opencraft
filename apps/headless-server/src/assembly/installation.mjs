@@ -375,8 +375,10 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
         actorCollaboration,
         codexBridge(),
         execution.scriptBridge,
+        execution.allowsMaintenanceProbe,
       );
       const actorCollaborationApi = new CollaborationHttpApi(actorCollaboration, actorAccess, projectAutomations);
+      await projectAutomations.setMaintenancePaused(execution.maintenancePaused === true);
       await projectAutomations.start();
       actorCollaboration.start();
       threadOrchestration.start();
@@ -419,7 +421,7 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
       return mcpApps;
     },
     /** Server information over the given document store: admitted Humans read it, administrators manage it. */
-    openServerInformation(documents) {
+    openServerInformation(documents, readMaintenance) {
       serverInformation = new ServerInformationStore(documents);
       const serverInformationService = serverInformationHttp(serverInformation, (request) => {
         const context = actorAccess.authenticate(request);
@@ -439,7 +441,7 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
             instanceAccess.role(principal) === "admin",
           origin: actorAccess.options.trustedOrigin?.(request) ?? null,
         };
-      });
+      }, readMaintenance);
       return { serverInformation, serverInformationService };
     },
     /** Personal defaults and receipts, plus SSH key management when the composition supplies its SSH setting. */
@@ -520,6 +522,7 @@ export function assembleInstallation({ serverStorage, identityFence, isHuman, ow
     // Shutdown step 5, after the runtime plugins.
     closePersonalSshKeys: () => personalSshKeys?.close(),
     // Shutdown step 7, one at a time, before the personal assistant host and the App Host.
+    setAutomationMaintenance: (paused) => projectAutomations?.setMaintenancePaused(paused),
     closeProjectAutomations: () => projectAutomations?.close(),
     // Shutdown steps 7 and 9; the broker's close is idempotent.
     closeThreadOrchestration: () => threadOrchestration?.close(),

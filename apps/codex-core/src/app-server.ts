@@ -9,7 +9,8 @@ import { dirname, isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { acquireCodexWriter, CODEX_CORE_PROTOCOL_VERSION, CodexCoreControlClient, CodexCoreUnavailableError, codexNativeListenArgs, codexNativeListener, codexNativeSocket, isNamedPipe, rememberCodexNativeToken, type CodexAppServerHealth } from "@opencraft/account-pool-host";
 import type { CodexCoreOptions } from "./main.js";
-import { startControlServer } from "./control-server.js";
+import { openReleaseGoalFence } from "./release-goal-fence.js";
+import { readControlJson, startControlServer } from "./control-server.js";
 import { makeNativeFamilyKillable, nativeReady, nativeOwnerRequest, removeStaleSocket } from "./native-process.js";
 import { startOrchestrationCallbackRelay } from "./orchestration-callback-lane.js";
 import { ExecutionLifecycleObserver } from "./execution-lifecycle-observer.js";
@@ -149,7 +150,17 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
     if (!baseSetting) throw new Error("Codex proxy URL is missing");
     const proxyBaseUrl: string = JSON.parse(baseSetting.slice(baseSetting.indexOf("=") + 1));
     // startControlServer validates the private parent before spawning the native listener.
+    const releaseGoalFence = await openReleaseGoalFence(runtimeOwnerRoot);
     control = await startControlServer(options.endpoint, options.controlToken ?? options.authToken, async request => {
+      if (request.url === "/release-goal-fence") {
+        if (!goals || !ready || failed) return { status: 503, value: { error: "Goal owner unavailable" } };
+        if (request.method === "GET") return { status: 200, value: { schemaVersion: 1 } };
+        if (request.method === "POST") {
+          const { id, paused } = await readControlJson(request, 1024);
+          return { status: 200, value: await releaseGoalFence.set(id, paused, goals.reconcileNow) };
+        }
+        return { status: 405, value: { error: "Method not allowed" } };
+      }
       const nativeOnly = request.url === "/native-health";
       let healthy = request.method === "GET" && (request.url === "/health" || nativeOnly) && !failed && ready && (nativeOnly || await executable());
       // The native child's incarnation is attested here, in this owner's PID namespace, and
@@ -246,7 +257,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
     goals = startGoalMaintenance(dataDirectory, async (method, params) => {
       const prepared = method === "thread/resume" && requestPolicy ? await requestPolicy(method, params) : params;
       return nativeOwnerRequest(authSocket!, method, prepared);
-    }, { journalDirectory: runtimeOwnerRoot, restoreRuntime: !options.workspaceAuthoritySocket });
+    }, { journalDirectory: runtimeOwnerRoot, restoreRuntime: !options.workspaceAuthoritySocket, releasePaused: releaseGoalFence.paused });
     ready = true;
     if (options.executionSandbox) {
       await executable();

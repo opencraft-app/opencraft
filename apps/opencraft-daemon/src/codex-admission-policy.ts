@@ -32,3 +32,29 @@ export function isCodexAdmission(method: unknown, params?: unknown): boolean {
     return false;
   return typeof method === "string" && admissions.has(method);
 }
+
+export type ReleaseWorkAdmission = {
+  releaseWorkPaused?: () => boolean;
+  allowsReleaseSmoke?: (
+    actor: import("@opencraft/appserver-client/transport").TransportSubmissionContext["actorContext"],
+    threadId: string,
+    cwd: unknown,
+  ) => boolean;
+};
+
+export function releaseWorkBlocked(
+  release: ReleaseWorkAdmission | undefined,
+  method: unknown,
+  params: Record<string, unknown>,
+  context: import("@opencraft/appserver-client/transport").TransportSubmissionContext,
+): boolean {
+  return release?.releaseWorkPaused?.() === true && method !== COLLABORATION_METHOD
+    && (isCodexAdmission(method, params) || method === "turn/steer" || method === "thread/queue/start")
+    && !context.maintenanceTurnId
+    && !release.allowsReleaseSmoke?.(context.actorContext, typeof params.threadId === "string" ? params.threadId : "", params.cwd);
+}
+export const releaseWorkError = () => ({
+  code: -32000,
+  message: "Site maintenance is in progress",
+  data: { code: "site_maintenance", retryable: true, submissionOutcome: "rejected" },
+});

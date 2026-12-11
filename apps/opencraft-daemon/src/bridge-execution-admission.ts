@@ -1,3 +1,4 @@
+import { releaseWorkBlocked, releaseWorkError, type ReleaseWorkAdmission } from './codex-admission-policy.js';
 import { bridgeOwnerPolicy, bridgeOwnersOf } from './codex-bridge-owners.js';
 import { lstat,readFile } from 'node:fs/promises';
 import { CodexProviderBridge } from './codex-provider-bridge.js';
@@ -51,13 +52,14 @@ export class BridgeExecutionAdmissionTransport implements DuplexTransport {
   private closed=false;
   private readonly listeners=new Set<(frame:string)=>void>();
   private readonly inputs=new Map<string,{inputId:string;turnId?:string}>();
+  private readonly pendingReleaseAdmissions = new Set<Promise<void>>();
   private readonly preparingCreations=new Set<string>();
   private readonly creations=new Map<string,PreparedBridgeMcp>();
   private readonly requests=new Map<string,{threadId:string;inputId:string;ownsInput:boolean}>();
   private readonly stopObservingEvents?:()=>void;
   /** The wrapped bridge's Thread identities, for Host services. */
   threadIdentities(){return (this.inner as Partial<CodexProviderBridge>).threadIdentities?.();}
-  constructor(private readonly inner:DuplexTransport & Partial<Pick<CodexProviderBridge,'observeEvents'>>,private readonly port:BridgeExecutionAdmissionPort,private readonly ownsNewThreads=false) {
+  constructor(private readonly inner:DuplexTransport & Partial<Pick<CodexProviderBridge,'observeEvents'>>,private readonly port:BridgeExecutionAdmissionPort,private readonly ownsNewThreads=false,private readonly release?:ReleaseWorkAdmission) {
     // Admission belongs to the execution owner even if the sender disconnects.
     this.stopObservingEvents=inner.observeEvents?.((method,params)=>this.observeTurn(method,params));
     inner.subscribeMessage(raw=>{
@@ -106,9 +108,31 @@ export class BridgeExecutionAdmissionTransport implements DuplexTransport {
   subscribeMessage(listener:(frame:string)=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
   async close(){this.closed=true;this.stopObservingEvents?.();for(const creation of this.creations.values())creation.settle?.('unknown');this.creations.clear();this.inputs.clear();this.requests.clear();this.port.close?.();await this.inner.close();}
   send(raw:string,signal?:AbortSignal){return this.sendWithContext(raw,{sender:null},signal);}
-  async sendWithContext(raw:string,context:TransportSubmissionContext,signal?:AbortSignal){
+  async waitForReleaseAdmissions(): Promise<void> {
+    await Promise.allSettled([...this.pendingReleaseAdmissions]);
+  }
+  sendWithContext(raw:string,context:TransportSubmissionContext,signal?:AbortSignal): Promise<void> {
+    const frame = JSON.parse(raw);
+    const method = frame.method;
+    const work = this.dispatch(raw, context, signal);
+    if (this.release && typeof method === "string" && (method.startsWith("turn/") || method.startsWith("thread/")
+      || method === "command/exec" || method === "process/spawn")) {
+      this.pendingReleaseAdmissions.add(work);
+      void work.finally(() => this.pendingReleaseAdmissions.delete(work)).catch(() => {});
+    }
+    return work;
+  }
+  private async dispatch(raw:string,context:TransportSubmissionContext,signal?:AbortSignal){
     if(this.closed)throw Error('Bridge admission owner is closed');
     const frame=JSON.parse(raw);
+    if (releaseWorkBlocked(this.release, frame.method, frame.params ?? {}, context)) {
+      if (frame.id !== undefined) {
+        const reply = JSON.stringify({ id: frame.id, [LOGICAL_CLIENT_FIELD]: frame[LOGICAL_CLIENT_FIELD],
+          error: releaseWorkError() });
+        for (const listener of this.listeners) listener(reply);
+      }
+      return;
+    }
     if(this.ownsNewThreads&&frame.method==='thread/start'&&frame.id!==undefined&&frame.params?.agentBridge===undefined) {
       frame.params={...frame.params,agentBridge:{threadId:randomUUID(),clientRequestId:`implicit:${randomUUID()}`}};
       raw=JSON.stringify(frame);

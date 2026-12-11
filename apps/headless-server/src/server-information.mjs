@@ -65,7 +65,7 @@ export class ServerInformationStore {
  * Runtime-neutral exchange handler (`@opencraft/http-exchange`); resolves null
  * for other routes. `authority` receives the transport's request view.
  */
-export function serverInformationHttp(store, authority) {
+export function serverInformationHttp(store, authority, readMaintenance) {
   return async (exchange) => {
     if (requestUrl(exchange).pathname !== SERVER_INFORMATION_PATH) return null;
     const request = exchange.identity;
@@ -79,8 +79,11 @@ export function serverInformationHttp(store, authority) {
         return latest;
       };
       if (exchange.method === 'GET') {
-        const value = await store.read(), latest = current();
-        return send(200, { ...value, actorId: latest.actorId, canManage: latest.administrator });
+        const value = await store.read();
+        const maintenance = await readMaintenance?.();
+        const latest = current();
+        return send(200, { ...value, actorId: latest.actorId, canManage: latest.administrator,
+          ...(maintenance == null ? {} : { maintenance }) });
       }
       if (exchange.method !== 'POST') return send(405, { error: 'method_not_allowed' });
       if (!access.administrator) return send(403, { error: 'administrator_required' });

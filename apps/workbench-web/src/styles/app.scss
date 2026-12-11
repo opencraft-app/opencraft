@@ -610,6 +610,15 @@ html[data-window-host="browser"][data-window-edge-strategy="legacy-overlay-reque
   margin-top: calc(var(--app-shell-main-content-frame-top-offset) - 1px);
 }
 
+.release-maintenance-notice {
+  flex: none;
+  padding: var(--spacing) var(--padding-sidebar-content-inline);
+  border-block-end: 1px solid var(--color-border-subtle);
+  color: var(--color-text-warning);
+  background: var(--color-background-elevated-primary-opaque);
+  overflow-wrap: anywhere;
+}
+
 .main-content-frame__inner {
   position: relative;
   display: flex;

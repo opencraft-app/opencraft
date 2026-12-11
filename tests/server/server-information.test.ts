@@ -66,6 +66,22 @@ test('HTTP settings preserve human/admin authority, same-origin writes, account/
   assert.equal(isHeadlessBackendPath(SERVER_INFORMATION_PATH), true, 'standard Web proxy forwards the settings API to Headless');
   authority = null; assert.equal((await fetch(url)).status, 401);
 });
+test('only an active maintenance window appears in the admitted member’s server information', async t => {
+  const f = await fixture(t);
+  const announcement = { version: 'candidate', startedAtMs: 1000, expectedDurationMs: 120000 };
+  let active = false;
+  const handle = serverInformationHttp(informationStore(f.root),
+    () => ({ actorId: 'member', administrator: false, origin: null }), async () => active ? announcement : null);
+  const server = createServer((req, res) => void serveNodeHttpExchange(req, res, handle));
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }));
+  const read = async () => (await fetch('http://127.0.0.1:' + (server.address() as any).port + SERVER_INFORMATION_PATH)).json();
+  assert.equal(Object.hasOwn(await read(), 'maintenance'), false);
+  active = true;
+  assert.deepEqual((await read()).maintenance, announcement);
+  active = false;
+  assert.equal(Object.hasOwn(await read(), 'maintenance'), false);
+});
 test('revocation after asynchronous settings read cannot disclose authenticated information', async t => {
   const f = await fixture(t); let authority: any = { actorId: 'admin', administrator: true, origin: 'https://public.example' };
   const store = informationStore(f.root), read = store.read.bind(store); store.read = async () => { const value = await read(); authority = null; return value; };

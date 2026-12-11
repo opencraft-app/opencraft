@@ -451,7 +451,7 @@ export function createAppServerConversationCommandPort(
           // A structured rejection proves the original input never reached the
           // engine. Only the existing outbox may transfer it to the Host queue.
           if (rpcData.submissionOutcome === "rejected" && rpcData.retryable === true
-            && ["SESSION_TOOLS_UNAVAILABLE", "SESSION_TOOLS_RECOVERING", "QUEUE_NOT_READY"].includes(String(rpcData.code)))
+            && ["SESSION_TOOLS_UNAVAILABLE", "SESSION_TOOLS_RECOVERING", "QUEUE_NOT_READY", "site_maintenance"].includes(String(rpcData.code)))
             throw new SubmissionNotDispatchedError(1_000, { cause });
         }
         if (cause instanceof AppServerClientError && cause.code === "NOT_DISPATCHED") {

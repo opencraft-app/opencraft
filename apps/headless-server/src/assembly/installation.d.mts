@@ -195,6 +195,8 @@ export interface InstallationAssembly {
     engines: readonly string[];
     codexBridge(): { readonly url: string; readonly token: string } | undefined;
     scriptBridge?: { readonly url: string; readonly token: string };
+    maintenancePaused?: boolean;
+    allowsMaintenanceProbe?: import("@opencraft/access-control/automation-runtime").AutomationExecution["allowsMaintenanceProbe"];
     assistantRootScope?: ThreadOrchestrationBroker["assistantRootScope"];
   }): Promise<{
     actorCollaboration: Collaboration;
@@ -220,7 +222,11 @@ export interface InstallationAssembly {
   /** MCP apps; the root's factory opens their store. */
   openMcpApps<Apps extends InstallationClosable>(open: () => Apps): Apps;
   /** Server information over the given document store. */
-  openServerInformation(documents: StateDocumentStore): {
+  openServerInformation(documents: StateDocumentStore, readMaintenance?: () => Promise<{
+    version: string;
+    startedAtMs: number;
+    expectedDurationMs: number;
+  } | null>): {
     serverInformation: InstallationServerInformation;
     serverInformationService: ActorHttpService;
   };
@@ -246,6 +252,7 @@ export interface InstallationAssembly {
   /** Shutdown step 5, after the runtime plugins. */
   closePersonalSshKeys(): unknown;
   /** Shutdown step 7, one at a time, before the personal assistant host and the App Host. */
+  setAutomationMaintenance(paused: boolean): Promise<void> | undefined;
   closeProjectAutomations(): unknown;
   /** Shutdown steps 7 and 9; idempotent. */
   closeThreadOrchestration(): unknown;

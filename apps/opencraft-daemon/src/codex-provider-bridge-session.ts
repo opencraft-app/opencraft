@@ -26,7 +26,7 @@ import {
   isHumanInteraction,
   type InputCompletion,
 } from "@opencraft/appserver-protocol";
-import { CODEX_MAINTENANCE_READ, codexMaintenanceError, isCodexAdmission } from "./codex-admission-policy.js";
+import { CODEX_MAINTENANCE_READ, codexMaintenanceError, isCodexAdmission, releaseWorkBlocked, releaseWorkError, type ReleaseWorkAdmission } from "./codex-admission-policy.js";
 import { queueDiscardOrigin } from "./queue-discard-origin.js";
 import { CollaborationQueueRefusal } from "./codex-bridge-owners.js";
 import { readQueuedInputCompletion } from "./input-completion.js";
@@ -148,7 +148,7 @@ export class CodexProviderBridgeSession implements DuplexTransport {
   constructor(
     private legacy: DuplexTransport,
     createGateway: (publish: BridgeGatewayEventHandler) => BridgeGatewaySession,
-    private readonly policy: {
+    private readonly policy: ReleaseWorkAdmission & {
       admissionPaused?: () => boolean;
       /** Stage attachments and record a new submission unless editing an existing queue item. */
       prepareInput?: (
@@ -423,6 +423,15 @@ export class CodexProviderBridgeSession implements DuplexTransport {
   >();
   /** One environment dispatch at a time per public Thread. */
   private readonly environmentQueues = new Map<string, Promise<void>>();
+  private readonly releaseHeldQueues = new Set<string>();
+  async waitForReleaseQueues(): Promise<void> {
+    await Promise.all([...this.environmentQueues.values()]);
+  }
+  releaseHeldEnvironmentQueues() {
+    const queues = [...this.releaseHeldQueues];
+    this.releaseHeldQueues.clear();
+    for (const threadId of queues) this.scheduleEnvironmentQueue(threadId);
+  }
   /** The native turn behind a canonical turn ID; a command result may already name the native turn. */
   private nativeTurnOf(threadId: string, turnId: unknown): string | undefined {
     if (typeof turnId !== "string" || !turnId) return undefined;
@@ -526,6 +535,11 @@ export class CodexProviderBridgeSession implements DuplexTransport {
         });
         caller?.resourceOwner?.assertCurrent();
         preparation.assertCurrent?.();
+      }
+      if (this.policy.releaseWorkPaused?.() && !preparedReleaseSmokeModel && !caller?.maintenanceTurnId) {
+        preparation.settle("rejected");
+        this.releaseHeldQueues.add(threadId);
+        return {};
       }
       const started = object(await this.gateway.startQueued(threadId, {
         queuedSubmissionId: id,
@@ -1339,6 +1353,10 @@ export class CodexProviderBridgeSession implements DuplexTransport {
     // Maintenance pauses new work on bridge threads exactly as on legacy ones;
     // steering, reads and approvals of admitted work continue.
     const admission = (optIn || this.gateway.owns(threadId)) && isCodexAdmission(method, p);
+    if (releaseWorkBlocked(this.policy, method, p, context)) {
+      if (frame.id !== undefined) this.emit({ id: frame.id, error: releaseWorkError() }, client);
+      return;
+    }
     if (admission && this.policy.admissionPaused?.()) {
       this.rejectedAdmissions++;
       console.warn(

@@ -74,6 +74,50 @@ test('durable occurrence executes once across duplicate tick and restart; mutati
   assert.equal(next.items.length,1);assert.notEqual(next.items[0].id,page.items[0].id);assert.equal(next.nextCursor,null);
 });
 
+test('maintenance pauses run admission and preserves pre-existing pauses', async t => {
+  const f = await fixture(t);
+  const active = await f.create();
+  const paused = await f.create(undefined, 'create-paused');
+  await f.service.command(f.caller, 'pause', { id: paused.id }, 'pause-one');
+  await f.service.setMaintenancePaused(true);
+  await f.service.tick();
+  await f.flush();
+  assert.equal(f.calls(), 0);
+  await assert.rejects(f.service.command(f.caller, 'run', {
+    id: active.id, occurrenceId: 'manual', runKey: automationRunKey(active.id, active.revision, 'manual'),
+  }, 'manual-during-maintenance'), { code: 'site_maintenance' });
+  await f.service.setMaintenancePaused(false);
+  f.advance(60_000);
+  await f.service.tick();
+  await f.flush();
+  assert.equal(f.calls(), 1);
+  const { items } = await f.service.command(f.caller, 'runs', { id: paused.id }) as { items: unknown[] };
+  assert.equal(items.length, 0);
+});
+
+test('the authorized release automation can run now while ordinary work is paused', async t => {
+  let probeId: string | undefined;
+  const f = await fixture(t, { allowsMaintenanceProbe: automation => automation.id === probeId });
+  await f.service.setMaintenancePaused(true);
+  const probe = await f.create();
+  probeId = probe.id;
+  const occurrenceId = 'release-smoke';
+  const result = await f.service.command(f.caller, 'run', {
+    id: probe.id, occurrenceId, runKey: automationRunKey(probe.id, probe.revision, occurrenceId),
+  }, 'authorized-release-probe');
+  assert.ok(result);
+  await f.flush();
+  assert.equal(f.calls(), 1);
+  const ordinary = await f.create(undefined, 'ordinary-during-release');
+  const ordinaryOccurrence = 'employee-run';
+  await assert.rejects(f.service.command(f.caller, 'run', {
+    id: ordinary.id, occurrenceId: ordinaryOccurrence,
+    runKey: automationRunKey(ordinary.id, ordinary.revision, ordinaryOccurrence),
+  }, 'ordinary-run'), { code: 'site_maintenance' });
+  await f.flush();
+  assert.equal(f.calls(), 1);
+});
+
 test('three consecutive definite failures pause; unknown immediately fences following ticks',async t=>{
   const f=await fixture(t,{async dispatch(){return {state:'failed'};}}),automation=await f.create();
   for(let n=0;n<3;n++){await f.service.tick();await f.flush();f.advance(60_000);}

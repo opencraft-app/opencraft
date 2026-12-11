@@ -16,6 +16,8 @@ export type AutomationInspection = {
   observedDelivery?: true;
 };
 export interface AutomationExecution {
+  /** Release harness only: authorize an isolated fixture automation under maintenance. */
+  allowsMaintenanceProbe?(automation: Automation): boolean;
   admitsMember?(actorId: string): boolean;
   allowsScriptEdit?(context: ActorContext): boolean;
   executorContext?(actorId: string): ActorContext | undefined;
@@ -43,6 +45,23 @@ export class ProjectAutomations {
   private started?:Promise<void>;
   private readonly active = new Map<string,AutomationRun>();
   private readonly dispatches = new Set<Promise<unknown>>();
+  private maintenancePaused = false;
+  private readonly launches = new Set<Promise<unknown>>();
+
+  /** Stop new work without changing the enabled state of any automation. */
+  async setMaintenancePaused(paused: boolean): Promise<void> {
+    this.maintenancePaused = paused;
+    if (!paused) return;
+    // Claims admitted before the fence may still be preparing execution.
+    await Promise.allSettled([...this.launches]);
+    await Promise.allSettled([...this.dispatches]);
+  }
+
+  private track<T>(set: Set<Promise<unknown>>, task: Promise<T>): Promise<T> {
+    set.add(task);
+    void task.finally(() => set.delete(task)).catch(() => {});
+    return task;
+  }
   constructor(private readonly storage: AutomationStorage, private readonly execution: AutomationExecution, private readonly now=Date.now) {}
   private call<O extends AutomationOperation>(operation: O, input: AutomationInput<O>): Promise<AutomationResult<O>> {return this.storage.automation(operation,input,this.now());}
   start(): Promise<void> {
@@ -78,6 +97,7 @@ export class ProjectAutomations {
     if(this.closing)throw new AutomationError('automation_closed',503);
     const body = automationRecord(input);
     let scope: AutomationTargetScope | undefined;
+    let runDefinition: Automation | undefined;
     if (['update', 'access.take-over', 'create'].includes(command) && this.execution.allowsScriptEdit)
       caller = { ...caller, scriptEditAllowed: this.execution.allowsScriptEdit(caller.context) };
     if (command === 'targets') {
@@ -148,6 +168,7 @@ export class ProjectAutomations {
       const value = await this.command(caller, 'show', { id: body.id }) as Automation;
       if (value.effectiveRole === 'viewer') throw new AutomationError('automation_role_denied', 403);
       if (await this.noteUnavailableExecutor(value)) throw new AutomationError('executor_unavailable', 409);
+      if (command === 'run') runDefinition = value;
     }
     if (command === 'create' && body.target !== undefined) {
       const kind = automationRecord(body.target).kind;
@@ -184,6 +205,8 @@ export class ProjectAutomations {
       else throw new AutomationError('unsupported_capability', 409);
     }
     assertCurrent();
+    if (runDefinition && this.maintenancePaused && !this.execution.allowsMaintenanceProbe?.(runDefinition))
+      throw new AutomationError('site_maintenance', 503);
     const result = await this.call('command', { caller, command, body, key, scope });
     if (command === 'revoke') this.execution.revoke?.((result as Automation).grantId);
     if (['revoke', 'review', 'delete', 'update', 'access.take-over'].includes(command)) await this.refreshProjection();
@@ -207,12 +230,16 @@ export class ProjectAutomations {
     await this.call('pauseExecutor', { id: value.id, revision: value.revision });
     return true;
   }
-  private async launch(automation: Automation, occurrenceId: string): Promise<AutomationRun> {
+  private launch(automation: Automation, occurrenceId: string): Promise<AutomationRun> {
+    if (this.maintenancePaused && !this.execution.allowsMaintenanceProbe?.(automation))
+      return Promise.reject(new AutomationError('site_maintenance', 503));
+    return this.track(this.launches, this.claimAndDispatch(automation, occurrenceId));
+  }
+  private async claimAndDispatch(automation: Automation, occurrenceId: string): Promise<AutomationRun> {
     const claim=await this.call('claim',{id:automation.id,revision:automation.revision,occurrenceId});
     if(!claim.fresh)return claim.run;
     // A fresh claim carries the definition and the fixed occurrence identity.
-    const task=this.dispatch(claim.automation!,claim.run,claim.grant!);
-    this.dispatches.add(task);void task.finally(()=>this.dispatches.delete(task)).catch(()=>{});
+    this.track(this.dispatches, this.dispatch(claim.automation!, claim.run, claim.grant!));
     return claim.run;
   }
   private async dispatch(automation: Automation, run: AutomationRun, grant: AutomationRunExecution): Promise<void> {
@@ -288,14 +315,15 @@ export class ProjectAutomations {
       }
       const now=this.now(),values=await this.call('eligible',{});
       for(const value of values) {
-        if(this.closing)break;
+        if (this.closing) break;
+        if (this.maintenancePaused && !this.execution.allowsMaintenanceProbe?.(value)) continue;
         if (await this.noteUnavailableExecutor(value)) continue;
         const occurrence = value.schedule.kind === 'imported'
           ? importedOccurrence(value, now) : automationOccurrence(value.schedule, now, value.scheduledAfter);
         if (occurrence) {
           try { await this.launch(value, occurrence); }
           catch (error) {
-            if (!(error instanceof AutomationError && ['automation_unavailable', 'automation_revision_conflict'].includes(error.code))) throw error;
+            if (!(error instanceof AutomationError && ['automation_unavailable', 'automation_revision_conflict', 'site_maintenance'].includes(error.code))) throw error;
           }
         }
       }
@@ -319,8 +347,8 @@ export class ProjectAutomations {
   private async reconcileRun(run: AutomationRun, resumeDelivery = false): Promise<AutomationRun> {
     if (!run.grantId && !run.execution && run.result && typeof run.result === 'object' && 'legacy' in run.result) return run;
     const outcome = await this.execution.inspect(run).catch(() => null);
-    if (outcome?.observedAllocation && resumeDelivery && !this.closing && this.execution.resumeNewConversation) {
-      const resumed = await this.execution.resumeNewConversation(run, outcome.observedAllocation);
+    if (outcome?.observedAllocation && resumeDelivery && !this.closing && !this.maintenancePaused && this.execution.resumeNewConversation) {
+      const resumed = await this.track(this.dispatches, this.execution.resumeNewConversation(run, outcome.observedAllocation));
       if (resumed) {
         const settled = await this.call('settle', { key: run.key, state: resumed.state, result: resumed.result,
           proof: resumed.state === 'failed' ? 'allocation-inspection' : undefined });

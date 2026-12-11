@@ -1,3 +1,4 @@
+import { ReleaseMaintenanceNotice } from "./release-maintenance-notice";
 import { usePersistedRightPanelWidth } from "./use-persisted-right-panel-width";
 import { PanelComposerChromeProvider } from './panel-composer-chrome';
 import { suspendSceneChrome } from './scene-chrome-inert';
@@ -1107,6 +1108,7 @@ function AppShellView({
                   style={{ width: mainFrameWidth }}
                   data-app-shell-thread-edge-divider={threadEdgeDivider}
                 >
+                  <ReleaseMaintenanceNotice />
                   <div className="main-content-frame__inner">
                     <div
                       className="main-content-top-fade"

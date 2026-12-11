@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { AutomationError, ProjectAutomations } from '@opencraft/access-control/automation-runtime';
 
 /** Assembly only. Server Worker stores runs, Broker owns agent operations, Host owns scripts. */
-export function createProjectAutomations(storage, broker, collaboration, legacyBridge, scriptBridge) {
+export function createProjectAutomations(storage, broker, collaboration, legacyBridge, scriptBridge, allowsMaintenanceProbe) {
   // Task-scoped script grants use the explicit attachment. A legacy grant
   // keeps the Host attachment it used before SSH script creation was added.
   const bridgeFor = (grant) => grant.taskId ? scriptBridge : legacyBridge;
@@ -53,6 +53,7 @@ export function createProjectAutomations(storage, broker, collaboration, legacyB
     return { state, result: { kind: 'script', key, receipt } };
   }
   const runtime=new ProjectAutomations(storage,{
+    allowsMaintenanceProbe,
     projection:values=>{projection.clear();for(const value of values)projection.set(value.authorityId,value);},
     revoke:grantId=>{for(const value of projection.values())if(value.grantId===grantId)value.valid=false;},
     admitsMember: actorId => collaboration.admittedActor(actorId),
