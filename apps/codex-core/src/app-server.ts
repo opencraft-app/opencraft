@@ -1,4 +1,6 @@
+import { HISTORY_SEARCH_EXECUTION_TIMEOUT_MS } from "@opencraft/appserver-protocol";
 import { startGoalMaintenance } from "./goal-maintenance.js";
+import { createHistorySearchAdmission } from "./history-search-admission.js";
 import { privateWorkspaceExecutionPolicy } from "./workspace-execution-policy.js";
 import { configureCodexExecutionSandbox, codexSandboxRequestPolicy, type CodexExecutionSandbox, type CodexWorkspaceResolver } from "./execution-sandbox.js";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -10,7 +12,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { acquireCodexWriter, CODEX_CORE_PROTOCOL_VERSION, CodexCoreControlClient, CodexCoreUnavailableError, codexNativeListenArgs, codexNativeListener, codexNativeSocket, isNamedPipe, rememberCodexNativeToken, type CodexAppServerHealth } from "@opencraft/account-pool-host";
 import type { CodexCoreOptions } from "./main.js";
 import { startControlServer } from "./control-server.js";
-import { makeNativeFamilyKillable, nativeReady, nativeOwnerRequest, removeStaleSocket } from "./native-process.js";
+import { createNativeHistorySearchConnection, makeNativeFamilyKillable, nativeReady, nativeOwnerRequest, removeStaleSocket } from "./native-process.js";
 import { startOrchestrationCallbackRelay } from "./orchestration-callback-lane.js";
 import { ExecutionLifecycleObserver } from "./execution-lifecycle-observer.js";
 import { sandboxLifecycleLogger } from "@opencraft/sandbox-node/lifecycle";
@@ -82,6 +84,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
   const nativeListener = options.privateDirectory !== undefined
     ? join(options.privateDirectory, "native-internal.sock")
     : codexNativeListener(options.endpoint, isNamedPipe(options.endpoint) ? await loopbackPort() : undefined);
+  const historyReader = createNativeHistorySearchConnection(nativeListener);
   let relay: Awaited<ReturnType<typeof startOrchestrationCallbackRelay>> | undefined;
   let child: ChildProcessWithoutNullStreams | undefined;
   let control: Awaited<ReturnType<typeof startControlServer>> | undefined;
@@ -114,6 +117,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
   };
   const close = () => closing ??= (async () => {
     ready = false; clearInterval(healthTimer);
+    historyReader.close();
     lifecycle?.({event: "owner-stop", reason: "owner-close"});
     try {
       const closingGoals = goals?.close();
@@ -188,6 +192,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
     }
     const args = ["app-server", ...codexNativeListenArgs(nativeListener, tokenFile), ...launch.args];
     const env = { ...process.env, ...launch.env, CODEX_HOME: runtimeRoot,
+      OPENCRAFT_NATIVE_HISTORY_RG_TIMEOUT_SECONDS: String(HISTORY_SEARCH_EXECUTION_TIMEOUT_MS / 1_000 - 5),
       OPENAI_API_KEY: undefined, CODEX_API_KEY: undefined, CODEX_ACCESS_TOKEN: undefined };
     child = options.spawnAppServer?.({ args, cwd: options.runtimeDirectory, env })
       ?? spawn(options.executable, args, { cwd: options.runtimeDirectory, env, stdio: ["pipe", "pipe", "pipe"] });
@@ -237,6 +242,7 @@ export async function startCodexAppServer(options: CodexAppServerOptions) {
       ) : undefined;
     relay = await startOrchestrationCallbackRelay(nativeSocket, nativeListener, {
       history: { home: runtimeRoot, directory: dataDirectory },
+      historySearch: createHistorySearchAdmission(historyReader.request),
       ...(environment ? { environment } : {}),
       ...(requestPolicy ? { requestPolicy } : {}),
     });

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { HISTORY_SEARCH_QUEUE_TIMEOUT_MS, HISTORY_SEARCH_EXECUTION_TIMEOUT_MS } from "@opencraft/appserver-protocol";
 import { createAppServerContentSearchSource, isUnsupportedSearch, mergeConversationSearchResults, serializeContentSearch } from "../../apps/workbench-web/src/runtime/conversation-content-search";
 
 test("native method-not-found and explicit DSH rejection retain titles; transport failures remain failures", () => {
@@ -46,7 +47,8 @@ test("body search forwards cursors and readonly filters, extracts locators and f
   const signal = new AbortController().signal;
   const result = await source.search("正文", "older", signal);
   assert.equal(result.nextCursor, "next"); assert.equal(result.matches[0]?.snippet, "正文独有");
-  assert.deepEqual(calls[0], { method: "thread/search", params: { searchTerm: "正文", cursor: "older", limit: 30, archived: false, sortKey: "updated_at", sortDirection: "desc" }, options: { timeoutMs: 120_000, signal } });
+  assert.deepEqual(calls[0], { method: "thread/search", params: { searchTerm: "正文", cursor: "older", limit: 30, archived: false, sortKey: "updated_at", sortDirection: "desc" }, options: { timeoutMs: calls[0].options.timeoutMs, signal } });
+  assert.ok(calls[0].options.timeoutMs > HISTORY_SEARCH_QUEUE_TIMEOUT_MS + HISTORY_SEARCH_EXECUTION_TIMEOUT_MS);
   const target = await source.locate("正文", "old", signal);
   assert.equal(target?.itemId, "answer");
   assert.equal(target?.turnCursor, "native");

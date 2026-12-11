@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp,rm,writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdtemp,rm,writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket,{WebSocketServer} from 'ws';
 import {CodexNativeCoreTransport} from '../../apps/opencraft-daemon/src/codex-native-core-transport';
-import { startOrchestrationCallbackRelay } from '../../apps/codex-core/src/orchestration-callback-lane';
+import { startOrchestrationCallbackRelay, type CallbackRelayLimits } from '../../apps/codex-core/src/orchestration-callback-lane';
+import { createHistorySearchAdmission } from '../../apps/codex-core/src/history-search-admission';
+import { createNativeHistorySearchConnection } from '../../apps/codex-core/src/native-process';
 import { codexSandboxRequestPolicy } from '../../apps/codex-core/src/execution-sandbox';
 async function until(condition:()=>boolean) {const deadline=Date.now()+3000;while(!condition()){if(Date.now()>deadline)throw Error('Timed out');await delay(5);}}
-async function fixture(t:any,windowMs=1000,requestPolicy?: (method:unknown,params:Record<string,unknown>)=>Promise<Record<string,unknown>>,limits: {requestTimeoutMs?:number;maxPendingRequests?:number;idleLaneMs?:number;transcriptHistory?:boolean}={}) {
+async function fixture(t:any,windowMs=1000,requestPolicy?: (method:unknown,params:Record<string,unknown>)=>Promise<Record<string,unknown>>,limits: CallbackRelayLimits & {transcriptHistory?:boolean}={}) {
  const root=await mkdtemp(join(tmpdir(),'oc-callback-')),nativePath=join(root,'native.sock'),proxy=join(root,'gateway.sock');
  const http=createServer(),wss=new WebSocketServer({server:http});
  await new Promise<void>(resolve=>http.listen(nativePath,resolve));
@@ -30,9 +32,101 @@ async function fixture(t:any,windowMs=1000,requestPolicy?: (method:unknown,param
   await until(()=>messages.some(m=>m.id==='init'));socket.send(JSON.stringify({method:'initialized'}));
   return {socket,messages,send(value:unknown){socket.send(JSON.stringify(value));}};
  }
- return {relay,nativeSockets,requests,connect,proxy,root};
+ return {relay,nativeSockets,requests,connect,proxy,root,nativePath};
 }
 const callback={id:'native-call',method:'item/tool/call',params:{threadId:'child',turnId:'turn',callId:'call',tool:'thread_tell',arguments:{threadId:'parent',message:'Done'}}};
+test('full-text searches queue across lanes and leave turns and history reads alone', async t => {
+  let finish!: (value: unknown) => void;
+  const queries: unknown[] = [];
+  const match = { thread: { id: 'fixture-thread' }, snippet: 'synthetic match' };
+  const search = createHistorySearchAdmission(async (query: Record<string, unknown>) => {
+    queries.push(query);
+    return queries.length === 1 ? await new Promise(resolve => { finish = resolve; }) : { data: [match], nextCursor: 'synthetic-cursor' };
+  }, { executionMs: 110, queueMs: 1000 });
+  const f = await fixture(t, 1000, undefined, { historySearch: search });
+  const first = await f.connect('first'), second = await f.connect('second');
+  first.send({ id: 'held', method: 'thread/search', params: { searchTerm: 'synthetic' } });
+  await until(() => queries.length === 1);
+  second.send({ id: 'overlap', method: 'thread/search', params: { searchTerm: 'second' } });
+  second.send({ id: 'turn', method: 'turn/start', params: { threadId: 'neighbor' } });
+  second.send({ id: 'read', method: 'thread/read', params: { threadId: 'neighbor' } });
+  await until(() => ['turn/start', 'thread/read'].every(method => f.requests.some(message => message.method === method)));
+  const turn = f.requests.find(message => message.method === 'turn/start');
+  const read = f.requests.find(message => message.method === 'thread/read');
+  f.nativeSockets[1]!.send(JSON.stringify({ id: turn.id, result: { turn: { id: 'neighbor-turn' } } }));
+  f.nativeSockets[1]!.send(JSON.stringify({ id: read.id, result: { thread: { id: 'neighbor' } } }));
+  await until(() => ['turn', 'read'].every(id => second.messages.some(message => message.id === id)));
+  assert.equal(second.messages.some(message => message.id === 'overlap'), false);
+  assert.equal(second.messages.find(message => message.id === 'turn').result.turn.id, 'neighbor-turn');
+  assert.equal(second.messages.find(message => message.id === 'read').result.thread.id, 'neighbor');
+  await until(() => first.messages.some(message => message.id === 'held'));
+  assert.equal(first.messages.find(message => message.id === 'held').error.code, -32073);
+  first.socket.close();
+  assert.equal(queries.length, 1, 'a timed-out search still owns the Native slot');
+  assert.equal(second.messages.some(message => message.id === 'overlap'), false);
+  finish({ data: [] });
+  await until(() => second.messages.some(message => message.id === 'overlap'));
+  assert.deepEqual(queries[1], { searchTerm: 'second' });
+  assert.deepEqual(second.messages.find(message => message.id === 'overlap').result, { data: [match], nextCursor: 'synthetic-cursor' });
+  assert.equal(f.requests.some(message => message.method === 'thread/search'), false);
+});
+
+test('disconnected or expired searches do not run; surviving searches run in FIFO order', async t => {
+  let finish!: (value: unknown) => void;
+  const submitted: string[] = [];
+  const search = createHistorySearchAdmission(async (term: string) => {
+    submitted.push(term);
+    return term === 'running' ? new Promise(resolve => { finish = resolve; }) : term;
+  }, { executionMs: 1000, queueMs: 40 });
+  const running = search('running');
+  t.after(() => finish?.('finished'));
+  const departed = new AbortController();
+  const gone = assert.rejects(search('departed', departed.signal), { name: 'AbortError' });
+  const expired = assert.rejects(search('expired'), /waiting for its turn/);
+  departed.abort();
+  await Promise.all([gone, expired]);
+  const next = search('next'), last = search('last');
+  finish('finished');
+  assert.deepEqual(await Promise.all([running, next, last]), ['finished', 'next', 'last']);
+  assert.deepEqual(submitted, ['running', 'next', 'last']);
+});
+
+test('the bundled ripgrep deadline wraps only Native rollout searches', { skip: process.platform !== 'linux' }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'oc-history-rg-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const entry = join(root, 'rg');
+  await copyFile(new URL('../../scripts/packaging/container-codex-history-rg.sh', import.meta.url), entry);
+  await chmod(entry, 0o755);
+  await writeFile(entry + '.native', '#!/bin/sh\nread -r parent < "/proc/$PPID/comm"\nif [ "$parent" = timeout ]; then printf "wrapped"; else printf "ordinary"; fi\n', { mode: 0o755 });
+  const args = ['-l', '--fixed-strings', '--ignore-case', '--no-ignore', '--glob', '*.jsonl', '--', 'fixture', join(root, 'sessions')];
+  const env = { ...process.env, CODEX_HOME: root, OPENCRAFT_NATIVE_HISTORY_RG_TIMEOUT_SECONDS: '85' };
+  const run = (args: string[], overrides = env) => execFileSync(entry, args, { env: overrides, encoding: 'utf8' });
+  assert.equal(run(args), 'wrapped');
+  assert.equal(run(['fixture', join(root, 'workspace')]), 'ordinary');
+  assert.equal(run(args, { ...env, OPENCRAFT_NATIVE_HISTORY_RG_TIMEOUT_SECONDS: '' }), 'ordinary');
+});
+
+test('Native search has its own connection and does not replace an uncertain search on disconnect', async t => {
+  const f = await fixture(t);
+  const neighbor = await f.connect();
+  const search = createNativeHistorySearchConnection(f.nativePath);
+  t.after(() => search.close());
+  const first = search.request({ searchTerm: 'fixture' });
+  const failure = assert.rejects(first, /unavailable/);
+  await until(() => f.requests.some(message => message.method === 'thread/search'));
+  assert.equal(f.nativeSockets.length, 2);
+  neighbor.send({ id: 'turn', method: 'turn/start', params: { threadId: 'neighbor' } });
+  await until(() => f.requests.some(message => message.method === 'turn/start'));
+  const turn = f.requests.find(message => message.method === 'turn/start');
+  f.nativeSockets[0]!.send(JSON.stringify({ id: turn.id, result: { turn: { id: 'neighbor-turn' } } }));
+  await until(() => neighbor.messages.some(message => message.id === 'turn'));
+  assert.equal(neighbor.messages.find(message => message.id === 'turn').result.turn.id, 'neighbor-turn');
+  f.nativeSockets[1]!.terminate();
+  await failure;
+  await assert.rejects(search.request({ searchTerm: 'no replacement' }), /unavailable/);
+  assert.equal(f.requests.filter(message => message.method === 'thread/search').length, 1);
+  assert.equal(f.nativeSockets.length, 2);
+});
 test('Resume and Fork keep mutation receipts body-free even when callers request full history', async t => {
  const f=await fixture(t),g=await f.connect();
  for (const method of ['thread/resume','thread/fork']) {

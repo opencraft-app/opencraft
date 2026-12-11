@@ -1,3 +1,4 @@
+import { HISTORY_SEARCH_REQUEST_TIMEOUT_MS } from "@opencraft/appserver-protocol";
 import type { AppServerProtocolResourcePort } from "@opencraft/workbench-runtime";
 import type { Thread } from "@opencraft/appserver-protocol/generated/v2";
 /** Ephemeral, Server-owned text queries. No transcript mirror or local index. */
@@ -41,7 +42,7 @@ export function isUnsupportedSearch(error: unknown): boolean {
 
 /** Native substring scans can traverse the complete history. Keep their bounded
  * deadline separate from foreground metadata RPCs (normally 30 seconds). */
-const CONTENT_SEARCH_TIMEOUT_MS = 120_000;
+const OCCURRENCE_LOOKUP_TIMEOUT_MS = 120_000;
 
 /** Serialize client requests per source. Obsolete queued queries never execute. */
 export function serializeContentSearch() {
@@ -70,13 +71,13 @@ export function createAppServerContentSearchSource(input: {
     search: (term, cursor, signal) => serialize(signal, async () => {
       input.assertCurrent();
       const result = await input.protocol.request("thread/search", { searchTerm: term, cursor, limit: 30,
-        archived: false, sortKey: "updated_at", sortDirection: "desc" }, { timeoutMs: CONTENT_SEARCH_TIMEOUT_MS, signal });
+        archived: false, sortKey: "updated_at", sortDirection: "desc" }, { timeoutMs: HISTORY_SEARCH_REQUEST_TIMEOUT_MS, signal });
       input.assertCurrent();
       return { matches: result.data.map(match => ({ ...input.project(match.thread), snippet: match.snippet, searchTerm: term })), nextCursor: result.nextCursor };
     }),
     locate: (term, threadId, signal) => serialize(signal, async () => {
       input.assertCurrent();
-      const page = await input.protocol.request("thread/searchOccurrences", { threadId, searchTerm: term, limit: 1 }, { timeoutMs: CONTENT_SEARCH_TIMEOUT_MS, signal });
+      const page = await input.protocol.request("thread/searchOccurrences", { threadId, searchTerm: term, limit: 1 }, { timeoutMs: OCCURRENCE_LOOKUP_TIMEOUT_MS, signal });
       input.assertCurrent();
       return page.data[0] ?? null;
     }),

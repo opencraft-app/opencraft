@@ -7,6 +7,7 @@ export * from "./permission-modes";
 export * from "./methods";
 export * from "./replica";
 export * from "./resume-history";
+export * from "./history-search-timeouts";
 export * from "./runtime-settings";
 export * from "./model-base-url";
 export * from "./server-requests";

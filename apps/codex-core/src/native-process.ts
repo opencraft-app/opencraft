@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { unlink, readFile, readdir, writeFile } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
@@ -107,7 +108,7 @@ export async function makeNativeFamilyKillable(rootPid: number): Promise<void> {
 }
 
 /** A bounded read/initialization request on the existing authenticated owner lane. */
-export function nativeOwnerRequest(socket: WebSocket, method: string, params: unknown, timeoutMs = 10_000): Promise<unknown> {
+export function nativeOwnerRequest(socket: WebSocket, method: string, params: unknown, timeoutMs: number | null = 10_000): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const id = "sandbox-owner:" + randomUUID();
     const cleanup = () => { clearTimeout(timer); socket.off("message", message); socket.off("close", unavailable); socket.off("error", unavailable); };
@@ -118,9 +119,56 @@ export function nativeOwnerRequest(socket: WebSocket, method: string, params: un
       if (value.id !== id) return;
       cleanup(); value.error ? reject(new Error("Native execution environment rejected")) : resolve(value.result);
     };
-    const timer = setTimeout(unavailable, timeoutMs);
+    const timer = timeoutMs === null ? undefined : setTimeout(unavailable, timeoutMs);
     socket.on("message", message); socket.once("close", unavailable); socket.once("error", unavailable);
     if (socket.readyState !== WebSocket.OPEN) { unavailable(); return; }
     socket.send(JSON.stringify({ id, method, params }), error => { if (error) unavailable(); });
   });
+}
+
+/** Keep expensive searches off the Native health, execution, and history-page
+ * lanes. Never reconnect a reader after a possibly submitted search loses its
+ * connection. The owner cannot prove that Native stopped its scan. */
+export function createNativeHistorySearchConnection(endpoint: string) {
+  let socket: WebSocket | undefined;
+  let initialized: Promise<WebSocket> | undefined;
+  let uncertain = false;
+  let closed = false;
+  return {
+    async request(params: Record<string, unknown>) {
+      if (closed) throw Error("Native history reader is closed");
+      if (uncertain) throw Error("Native history reader unavailable after an unconfirmed result");
+      if (socket?.readyState === WebSocket.CLOSING || socket?.readyState === WebSocket.CLOSED) initialized = undefined;
+      const opening = initialized ??= (async () => {
+        const reader = openCodexNativeSocket(endpoint, { handshakeTimeout: 1_000 });
+        socket = reader;
+        reader.on("error", () => {});
+        try {
+          await once(reader, "open");
+          await nativeOwnerRequest(reader, "initialize", {
+            clientInfo: { name: "opencraft-history-search", version: "1" },
+            capabilities: { experimentalApi: true },
+          }, 2_000);
+          reader.send(JSON.stringify({ method: "initialized" }));
+          return reader;
+        } catch (error) {
+          reader.terminate();
+          throw error;
+        }
+      })();
+      let reader: WebSocket;
+      try { reader = await opening; }
+      catch (error) {
+        // No search was sent during initialization, so a retry is safe.
+        if (initialized === opening) initialized = undefined;
+        throw error;
+      }
+      try { return await nativeOwnerRequest(reader, "thread/search", params, null); }
+      catch (error) {
+        if (reader.readyState !== WebSocket.OPEN) uncertain = true;
+        throw error;
+      }
+    },
+    close() { closed = true; socket?.terminate(); },
+  };
 }
