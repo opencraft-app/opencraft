@@ -83,7 +83,7 @@ export function serverInformationHttp(store, authority, readMaintenance) {
         const maintenance = await readMaintenance?.();
         const latest = current();
         return send(200, { ...value, actorId: latest.actorId, canManage: latest.administrator,
-          ...(maintenance === undefined ? {} : { maintenance }) });
+          ...(maintenance == null ? {} : { maintenance }) });
       }
       if (exchange.method !== 'POST') return send(405, { error: 'method_not_allowed' });
       if (!access.administrator) return send(403, { error: 'administrator_required' });
