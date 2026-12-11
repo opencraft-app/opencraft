@@ -55,6 +55,10 @@ OAuth 由 Host 使用 MCP SDK 的 DCR/PKCE 流程执行；临时 verifier/client
 2. 模型使用 `connectors` Capability Namespace 下的 `search_tools` / `get_tool` / `call_tool` 渐进披露。统一 capability view 由 Engine Adapter 投影，不要求各引擎支持热换工具 schema。
 3. 登录、连接、会话选择、写操作批准是四个不同意图。明确声明只读的工具可直接执行；写操作与未知副作用进入一次性确认，没有审批 port 的客户端不发现这些工具。
 
+以上第 2、3 项是第三方托管连接器在本边界成为规则之前形成的既有实现，属于
+[ADR 0003](../../adr/0003-agent-tool-boundary.md) 记录的已知例外；它们不适用于平台内置的
+自动化、会话协作工具与个人 MCP 工具。是否向该边界收敛另行决定。
+
 `readOnly`/MCP `readOnlyHint` 是声明和保守筛选条件，不是沙箱或服务端权限保证。第一方 Provider 必须兑现声明并验证业务参数，Host/MCP 服务仍负责真实访问控制；不能把不可信服务的自报属性当成权限隔离。
 
 ## 责任与拓扑
@@ -180,7 +184,8 @@ DSH 模型工具层将这三个身份投影为 `connectors__search_tools` / `con
 
 `opencraft_session` 提供按当前轮次绑定的自动化工具。Host 从受信执行上下文解析
 Human 和来源会话，模型不能传入 Human、轮次或来源空间。写操作通过服务端的轮次、
-身份、权限和资源检查后直接调用同一套 `AutomationCommand`，不进入逐次人工审批队列。
+身份、权限和资源检查后直接调用同一套 `AutomationCommand`，不进入逐次人工审批队列
+（见 [ADR 0003](../../adr/0003-agent-tool-boundary.md)）。
 原生 MCP 的工具审批提示不授予领域权限。
 新会话的 grant 绑定来源空间，调度时重新检查空间访问，并在首次输入投递前归入该空间。
 新会话默认继承创建任务时来源会话的权限模式，也可显式选择更低的模式。Host 从来源
