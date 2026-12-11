@@ -13,6 +13,7 @@ import { AccountPoolStore, acquireCodexWriter, CodexCoreControlClient } from "@o
 import { LOGICAL_CLIENT_FIELD } from "@opencraft/app-host-protocol";
 import { startCodexCore, type CodexCoreOptions } from "../../apps/codex-core/src/main.js";
 import { startCodexAppServer } from "../../apps/codex-core/src/app-server.js";
+import { openReleaseGoalFence } from "../../apps/codex-core/src/release-goal-fence.js";
 import { startGoalMaintenance } from "../../apps/codex-core/src/goal-maintenance.js";
 import { OPENCRAFT_HOST_STATE_MIGRATIONS, OPENCRAFT_HOST_STATE_CURRENT_MIGRATIONS } from "../../apps/opencraft-daemon/src/opencraft-host-state-database.js";
 import { CodexEngineAdapter } from "../../apps/opencraft-daemon/src/codex-engine-adapter.js";
@@ -815,6 +816,47 @@ test("Headless restart restores native active Goal subscription before original 
     for (let n = 0; n < 200 && (await b.rpc("b", "fixture/goalSetCount", { threadId: thread.id })).count < 2; n++) await delay(10);
     assert.equal((await b.rpc("b", "fixture/goalSetCount", { threadId: thread.id })).count, 2);
   } finally { await f.close(); }
+});
+
+test("release keeps Goal scheduling fenced across owner restart and restores only the Goals it paused", async () => {
+  const root = await mkdtemp(join(temporaryDirectory, "oc-release-goal-"));
+  const windowId = "b".repeat(32);
+  const goals = new Map(["active", "paused"].map(status => [status, {
+    threadId: status, status, objective: "synthetic", tokenBudget: null, createdAt: 1, updatedAt: 1,
+  }]));
+  let nativeStarts = 0;
+  const request = async (method: string, params: Record<string, unknown>) => {
+    if (method === "thread/list") return { data: [...goals.keys()].map(id => ({ id })) };
+    if (method === "thread/loaded/list") return { data: [...goals.keys()] };
+    const goal = goals.get(String(params.threadId));
+    if (!goal) throw new Error("Unexpected Goal");
+    if (method === "thread/read") return { thread: { id: goal.threadId, status: { type: "idle" } } };
+    if (method === "thread/goal/set") {
+      goal.status = String(params.status);
+      goal.updatedAt++;
+      if (goal.status === "active") nativeStarts++;
+    } else if (method !== "thread/goal/get") throw new Error("Unexpected request: " + method);
+    return { goal: { ...goal } };
+  };
+  let owner = await openReleaseGoalFence(root);
+  let maintenance = startGoalMaintenance(root, request, { releasePaused: owner.paused });
+  try {
+    await owner.set(windowId, true, maintenance.reconcileNow);
+    assert.equal(goals.get("active")?.status, "paused");
+    await maintenance.close();
+    owner = await openReleaseGoalFence(root);
+    maintenance = startGoalMaintenance(root, request, { releasePaused: owner.paused });
+    await maintenance.reconcileNow();
+    assert.equal(nativeStarts, 0);
+    await assert.rejects(owner.set("c".repeat(32), false, maintenance.reconcileNow), /another window/);
+    await owner.set(windowId, false, maintenance.reconcileNow);
+    await owner.set(windowId, false, maintenance.reconcileNow);
+    assert.equal(nativeStarts, 1);
+    assert.equal(goals.get("paused")?.status, "paused");
+  } finally {
+    await maintenance.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("strict workspace Goal restore retains its receipt until Native observes the authorized load", async () => {

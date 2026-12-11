@@ -1,4 +1,5 @@
 {
+  "releaseMaintenance.notice": "Site maintenance ({version}) started at {start} and is expected to take {minutes, plural, one {# minute} other {# minutes}}. Messages marked as waiting have not reached the server and will send automatically when maintenance ends.",
   "automation.connector.name": "OpenCraft Automations",
   "automation.connector.description": "Schedule and manage OpenCraft tasks from a conversation.",
   "automation.connector.builtIn": "Built in",

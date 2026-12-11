@@ -1621,7 +1621,7 @@ test("routed mutation uncertainty survives RPC wrapping while preflight rejectio
 });
 
 for (const target of ["existing-thread", "enqueue-follow-up"] as const)
-  for (const code of ["SESSION_TOOLS_UNAVAILABLE", "SESSION_TOOLS_RECOVERING", "QUEUE_NOT_READY"])
+  for (const code of ["SESSION_TOOLS_UNAVAILABLE", "SESSION_TOOLS_RECOVERING", "QUEUE_NOT_READY", "site_maintenance"])
     test(`definitively rejected ${target} ${code} can transfer to the outbox`, async () => {
       const h = await harness();
       const cause = new AppServerRpcError({ code: -32000, message: "synthetic preparation failure",

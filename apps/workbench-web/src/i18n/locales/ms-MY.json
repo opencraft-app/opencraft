@@ -1,4 +1,5 @@
 {
+  "releaseMaintenance.notice": "Penyelenggaraan tapak ({version}) bermula pada {start} dan dijangka mengambil masa {minutes} minit. Mesej yang menunggu belum sampai ke pelayan dan akan dihantar secara automatik selepas penyelenggaraan tamat.",
   "automation.connector.name": "Automasi OpenCraft",
   "automation.connector.description": "Jadualkan dan urus tugas OpenCraft daripada perbualan.",
   "automation.connector.builtIn": "Terbina dalam",

@@ -87,6 +87,8 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
 
 export interface ServerCodexBridgeHostOptions {
   readonly legacyConversationSchedules?: false;
+  readonly releaseWorkPaused?: () => boolean;
+  readonly allowsReleaseSmoke?: (actor: TransportSubmissionContext["actorContext"], threadId: string, cwd: unknown) => boolean;
   readonly coreEndpoint: string;
   readonly coreAuthToken: string;
   readonly coreRuntime?: CodexRuntimeEndpoints;
@@ -549,6 +551,8 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     readNativeHistory: (method, params) => readTranscript(method, params),
     readUnbridgedForkSource: threadId => readTranscript("thread/read", { threadId, includeTurns: false }),
     admissionPaused: paused,
+    releaseWorkPaused: options.releaseWorkPaused,
+    allowsReleaseSmoke: options.allowsReleaseSmoke,
     resolvePermissions: (selection, cwd) => resolveCodexPermissions(reader, selection, cwd),
     allocatePrivateWorkspace: options.allocatePrivateWorkspace,
     authorizePrivateWorkspace: options.authorizePrivateWorkspace,
@@ -817,7 +821,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
   // With native lease custody, declare tools after recording the exact pending
   // attempt. The CLI admission signature still carries the public identity.
   const admittedRouting = new BridgeExecutionAdmissionTransport(
-    bridge, executionGit ? { ...options.admission, sessionMcp: undefined } : options.admission, true,
+    bridge, executionGit ? { ...options.admission, sessionMcp: undefined } : options.admission, true, options,
   );
 
   const servicesRef: CodexHostServices = new CodexHostServices(
@@ -827,7 +831,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
       continuation = codexContinuationService({
         directory,
         clients,
-        admissionOpen: () => !paused(),
+        admissionOpen: () => !paused() && !options.releaseWorkPaused?.(),
         maintenanceReserves: options.maintenanceReserves,
         accounts: async () => object(await control.accountRequest("opencraft/codex/accounts/list", {})).accounts,
         native: reader,
@@ -844,7 +848,7 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
         attachments,
         continuation,
         options.legacyConversationSchedules === false ? unsupportedCodexSchedules : codexSchedulesService({
-          directory, clients, native: reader, admissionOpen: () => !paused(),
+          directory, clients, native: reader, admissionOpen: () => !paused() && !options.releaseWorkPaused?.(),
           ...(executionContext ? { executionContext } : {}),
         }),
         codexMaintenanceService({
@@ -956,6 +960,11 @@ export function createServerCodexBridgeHost(options: ServerCodexBridgeHostOption
     (listener) => bridge.observeEvents(listener),
   );
   return Object.assign(servicesRef, {
+    async waitForReleaseAdmissions() {
+      await admittedRouting.waitForReleaseAdmissions();
+      await bridge.waitForReleaseQueues();
+    },
+    releaseHeldEnvironmentQueues: () => bridge.releaseHeldEnvironmentQueues(),
     async maintenanceObserve(threadId: string) {
       const { thread } = object(await servicesRef.request("thread/read", { threadId, includeTurns: false }));
       const metadata = object(thread);

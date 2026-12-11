@@ -1,4 +1,5 @@
 {
+  "releaseMaintenance.notice": "การบำรุงรักษาไซต์ ({version}) เริ่มเมื่อ {start} คาดว่าจะใช้เวลา {minutes} นาที ข้อความที่รอส่งยังไม่ถึงเซิร์ฟเวอร์และจะส่งโดยอัตโนมัติเมื่อการบำรุงรักษาเสร็จสิ้น",
   "automation.connector.name": "ระบบอัตโนมัติ OpenCraft",
   "automation.connector.description": "ตั้งเวลาและจัดการงาน OpenCraft จากการสนทนา",
   "automation.connector.builtIn": "ในตัว",

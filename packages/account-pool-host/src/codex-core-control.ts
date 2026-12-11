@@ -157,6 +157,17 @@ export class CodexCoreControlClient {
     return this.request("POST", "/accounts", { method, params });
   }
 
+  async supportsReleaseGoalFence(): Promise<boolean> {
+    const value = await this.request("GET", "/release-goal-fence", undefined, AbortSignal.timeout(5_000)) as { schemaVersion?: unknown } | null;
+    return value?.schemaVersion === 1;
+  }
+
+  async setReleaseGoalFence(id: string, paused: boolean): Promise<void> {
+    const value = await this.request("POST", "/release-goal-fence", { id, paused }, AbortSignal.timeout(60_000)) as
+      { id?: unknown; paused?: unknown } | null;
+    if (value?.id !== id || value.paused !== paused) throw new Error("Invalid release Goal fence receipt");
+  }
+
   async admitReleaseSmokeModel(admission: import("./release-smoke-model.js").ReleaseSmokeModelAdmission, signal?: AbortSignal): Promise<boolean> {
     const receipt = await this.request("POST", "/release-smoke-model", { action: "admit", admission },
       AbortSignal.any([AbortSignal.timeout(5_000), ...(signal ? [signal] : [])])) as { created?: unknown };

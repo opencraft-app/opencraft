@@ -27,6 +27,36 @@ test('bridge admission signs verified sources and leaves legacy collaboration fr
 });
 
 
+test('employee input refused for maintenance crosses no admission boundary and can retry the same ID', async () => {
+  const sent: string[] = [], received: any[] = [], admissions: string[] = [];
+  const inner: any = { status: { state: "open" }, connect: async () => {}, close: async () => {},
+    subscribeStatus: () => () => {}, subscribeMessage: () => () => {}, send: async (raw: string) => { sent.push(raw); } };
+  let paused = true;
+  const transport = new BridgeExecutionAdmissionTransport(inner, {
+    async admit(threadId, inputId) {
+      admissions.push(inputId);
+      return { serverId: "server", threadId, execution: { inputId, executionId: "execution" } };
+    },
+    sign: () => "signed", started() {},
+  }, true, { releaseWorkPaused: () => paused });
+  transport.subscribeMessage(raw => received.push(JSON.parse(raw)));
+  const frame = { id: 1, [LOGICAL_CLIENT_FIELD]: "client", method: "turn/start",
+    params: { threadId: "bridge:codex:one", clientUserMessageId: "employee-input" } };
+  try {
+    await transport.send(JSON.stringify(frame));
+    assert.equal(received[0]?.error?.data?.code, "site_maintenance");
+    assert.equal(received[0]?.error?.data?.submissionOutcome, "rejected");
+    assert.deepEqual(admissions, []);
+    assert.deepEqual(sent, []);
+    paused = false;
+    await transport.send(JSON.stringify({ ...frame, id: 2 }));
+    assert.deepEqual(admissions, ["employee-input"]);
+    assert.equal(JSON.parse(sent[0]!).params.clientUserMessageId, "employee-input");
+  } finally {
+    await transport.close();
+  }
+});
+
 test('the Server bridge factory leaves the default legacy transport and admission owner untouched',()=>{
   const legacy:any={};
   const transport=createServerCodexBridge(legacy,undefined,{async admit(){throw Error('legacy admission replaced');},sign(){throw Error('legacy signed');},started(){throw Error('legacy binding replaced');}});

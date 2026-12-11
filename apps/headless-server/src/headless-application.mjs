@@ -121,6 +121,7 @@ import { startHeadlessRuntimePlugins, validateRuntimePluginOptions } from "./run
 import { installHeadlessExtensions, loadHeadlessExtensions, validateHeadlessExtensions } from "./headless-extensions.mjs";
 import { createHubController } from '@opencraft/hub-network/controller';
 import { startAccessOperator } from './access-operator.ts';
+import { releaseMaintenanceControl, releaseMaintenanceWindow, ReleaseWindowConflict } from './release-maintenance-window.ts';
 import { MaintenanceConflict } from './maintenance-continuation.ts';
 import { openPlatformMaintenance, platformMaintenanceHost } from './platform-maintenance-routing.mjs';
 
@@ -530,6 +531,25 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     const membership = installation.openMembership({ hub: hubController.node, accessControl: options.accessControl,
       accessMemberProviders: options.accessMemberProviders, humanConfiguration, relayConfiguration });
     const machineIdentity = await rootInputs.machineIdentity();
+    const releaseWindow = releaseMaintenanceWindow(fileStateDocumentStore(dataDirectory, { private: { maxBytes: 4096 } }), machineIdentity.machineId);
+    const releaseWindowAtStartup = await releaseWindow.read();
+    const releaseGoalControl = async () => {
+      const runtime = options.codexRuntime;
+      if (!runtime) throw new MaintenanceConflict(409, "release_window_unsupported");
+      return new CodexCoreControlClient(runtime.endpoint, typeof runtime.token === "function" ? await runtime.token() : runtime.token);
+    };
+    let codexMaintenanceHost;
+    let ordinaryReleaseProbe = releaseWindowAtStartup?.ordinaryProbe;
+    let releaseWorkPaused = releaseWindowAtStartup !== null && releaseWindowAtStartup.phase !== "finished";
+    const releaseControl = releaseMaintenanceControl(releaseWindow, (paused, window) => {
+      releaseWorkPaused = paused;
+      ordinaryReleaseProbe = paused ? window.ordinaryProbe : undefined;
+      if (!paused) codexMaintenanceHost?.releaseHeldEnvironmentQueues();
+      return Promise.all([
+        installation.setAutomationMaintenance(paused),
+        paused ? codexMaintenanceHost?.waitForReleaseAdmissions() : undefined,
+      ]).then(() => undefined);
+    }, async (id, paused) => (await releaseGoalControl()).setReleaseGoalFence(id, paused));
     // The account takes its storage as ports; the Node inputs are the data directory's files (account-node.mjs).
     const accountInputs = nodeAccountInputs({ dataDirectory, codexCoreEndpoint: options.codexCoreEndpoint, codexCoreAuthToken: options.codexCoreAuthToken });
     account = assembleAccount(accountInputs);
@@ -660,6 +680,13 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     const { actorCollaboration, threadOrchestration, actorCollaborationApi } = await installation.openCollaboration({
       conversationExecution, operator, anonymousHandoff, appHost: clientSession.appHost, engines,
       assistantRootScope: releaseSmokeRouting?.placeAssistantRoot,
+      maintenancePaused: releaseWorkPaused,
+      allowsMaintenanceProbe: automation => {
+        const { spaceId, creatorActorId, executorActorId } = automation;
+        const allowed = spaceId && releaseSmokeScope?.actors(spaceId);
+        return !!allowed && allowed.has(creatorActorId) && (!executorActorId || allowed.has(executorActorId))
+          && serverSpaces.hasOnlyAllowedMembers(spaceId, allowed);
+      },
       existingAutomationSupported: ref => {
         const hostId = conversationExecution.hostForServer(ref.serverId);
         if (hostId === 'opencraft-server')
@@ -903,7 +930,6 @@ export async function startHeadlessServer(options = {}, composition = {}) {
     const codexCoreUsageControl = options.codexCoreEndpoint && options.codexCoreAuthToken
       ? new CodexCoreControlClient(options.codexCoreEndpoint, options.codexCoreAuthToken)
       : null;
-    let codexMaintenanceHost;
     const maintenanceHost = platformMaintenanceHost({
       conversationExecution,
       appHost: () => clientSession.appHost.get(),
@@ -972,6 +998,16 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         if (usesCodexBridgeHost()) {
           return anonymousDriver(new McpAppsTransport(new MachineIdentityTransport(machineIdentity, "Codex", () => codexMaintenanceHost = createServerCodexBridgeHost({
             legacyConversationSchedules: false,
+            releaseWorkPaused: () => releaseWorkPaused,
+            allowsReleaseSmoke: (actor, threadId, cwd) => {
+              if (!releaseSmokeScope || !actor || !actorStore.isCurrent(actor)) return false;
+              const serverId = threadId && conversationExecution.serverForThread(threadId);
+              const spaceId = serverId ? serverSpaces.spaceFor(serverId, threadId) : releaseSmokeScope.creationSpace(actor.actorId, cwd);
+              const members = spaceId && releaseSmokeScope.actors(spaceId);
+              return !!members && members.has(actor.actorId) && serverSpaces.hasOnlyAllowedMembers(spaceId, members)
+                || !!spaceId && ordinaryReleaseProbe?.actorId === actor.actorId && ordinaryReleaseProbe.spaceId === spaceId
+                  && serverSpaces.hasOnlyAllowedMembers(spaceId, new Set([actor.actorId]));
+            },
             maintenanceReserves: maintenance?.reserves,
             coreEndpoint: options.codexCoreEndpoint,
             coreAuthToken: options.codexCoreAuthToken,
@@ -1211,6 +1247,23 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         };
         const admin = { context, assertCurrent, audit: (ref, action) => auditPlatformAdmin(context, ref, action) };
         assertCurrent();
+        if (operation === "releaseWindowRead" && Object.keys(args).length === 0) {
+          if (!options.codexRuntime) throw new MaintenanceConflict(409, "release_window_unsupported");
+          return { schemaVersion: 1, window: await releaseWindow.read() };
+        }
+        try {
+          if (operation === "releaseWindowBegin" && Object.keys(args).length === 1) {
+            if (!await (await releaseGoalControl()).supportsReleaseGoalFence())
+              throw new MaintenanceConflict(409, "release_window_unsupported");
+            return await releaseControl.begin({ ...args.plan, id }, assertCurrent);
+          }
+          if (operation === "releaseWindowEnd" && Object.keys(args).length === 0) {
+            return await releaseControl.end(id, assertCurrent);
+          }
+        } catch (error) {
+          if (error instanceof ReleaseWindowConflict) throw new MaintenanceConflict(409, error.message);
+          throw error;
+        }
         if (operation === "register" && Object.keys(args).length === 1 && Array.isArray(args.targets)) {
           return maintenance.register(id, args.targets, admin);
         }
@@ -1219,7 +1272,12 @@ export async function startHeadlessServer(options = {}, composition = {}) {
         throw new MaintenanceConflict(400, "invalid_maintenance_request");
       },
     });
-    const { serverInformationService } = installation.openServerInformation(fileStateDocumentStore(dataDirectory));
+    const { serverInformationService } = installation.openServerInformation(fileStateDocumentStore(dataDirectory), async () => {
+      const window = await releaseWindow.read();
+      if (!window || window.phase === "finished") return null;
+      const { version, startedAtMs, expectedDurationMs } = window;
+      return { version, startedAtMs, expectedDurationMs };
+    });
     const { accountModelDefaultsService, threadReadReceiptsService, personalSshKeys, actorSshKeysService } = await installation.openPersonalServices({
       sshLogin: !!ingressConfiguration, workspaceOutputIdentity: composition.workspaceOutputIdentity,
     });

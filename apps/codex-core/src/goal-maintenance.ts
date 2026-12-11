@@ -50,6 +50,7 @@ export function startGoalMaintenance(
   options: {
     journalDirectory?: string;
     restoreRuntime?: boolean;
+    releasePaused?: () => boolean;
   } = {},
 ) {
   const flag = join(directory, "codex-admission.paused");
@@ -57,12 +58,13 @@ export function startGoalMaintenance(
   const journal = join(journalDirectory, "codex-maintenance-goals.json");
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let work: Promise<void>;
+  let work: Promise<void> = Promise.resolve();
   let receipts: Map<string, Receipt> | undefined;
   let catalogAt = 0;
   let reported = false;
 
   async function fenced(): Promise<boolean> {
+    if (options.releasePaused?.()) return true;
     return access(flag).then(
       () => true,
       (error) => {
@@ -248,9 +250,19 @@ export function startGoalMaintenance(
     if (hadError) throw new Error("Goal maintenance reconciliation did not settle");
   }
 
+  const sweep = (full = false) => {
+    const next = work.then(() => {
+      if (stopped) return;
+      if (full) catalogAt = 0;
+      return reconcile();
+    });
+    work = next.catch(() => {});
+    return next;
+  };
+
   const tick = () => {
     if (stopped) return;
-    work = reconcile()
+    void sweep()
       .then(
         () => {
           reported = false;
@@ -269,6 +281,7 @@ export function startGoalMaintenance(
   };
   tick();
   return {
+    reconcileNow: () => sweep(true),
     async close() {
       stopped = true;
       clearTimeout(timer);
