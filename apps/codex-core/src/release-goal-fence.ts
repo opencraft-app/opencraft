@@ -9,14 +9,20 @@ const validId = (id: unknown): id is string => typeof id === "string" && /^[a-f0
  * travels with the runtime directory when a release switches binaries. */
 export async function openReleaseGoalFence(directory: string) {
   const path = join(directory, "release-goal-fence.json");
-  const stored: unknown = await readFile(path, "utf8").then(JSON.parse, error => {
+  const stored: unknown = await readFile(path, "utf8").then(JSON.parse, (error) => {
     if (error?.code === "ENOENT") return null;
     throw error;
   });
   let state: Fence | null = null;
   if (stored !== null) {
-    if (!stored || typeof stored !== "object" || !("id" in stored) || !validId(stored.id)
-      || !("paused" in stored) || typeof stored.paused !== "boolean")
+    if (
+      !stored ||
+      typeof stored !== "object" ||
+      !("id" in stored) ||
+      !validId(stored.id) ||
+      !("paused" in stored) ||
+      typeof stored.paused !== "boolean"
+    )
       throw new Error("Invalid release Goal fence");
     state = { id: stored.id, paused: stored.paused };
   }
@@ -37,8 +43,11 @@ export async function openReleaseGoalFence(directory: string) {
             state = { id, paused };
             if (process.platform !== "win32") {
               const parent = await open(directory, "r");
-              try { await parent.sync(); }
-              finally { await parent.close(); }
+              try {
+                await parent.sync();
+              } finally {
+                await parent.close();
+              }
             }
           } finally {
             await rm(temp, { force: true });

@@ -1,4 +1,3 @@
-import { ReleaseMaintenanceNotice } from "./release-maintenance-notice";
 import { usePersistedRightPanelWidth } from "./use-persisted-right-panel-width";
 import { PanelComposerChromeProvider } from './panel-composer-chrome';
 import { suspendSceneChrome } from './scene-chrome-inert';
@@ -29,6 +28,8 @@ import {
 } from "motion/react";
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useLayoutEffect,
@@ -97,6 +98,7 @@ import { resolveShellSpace, shellSpaceMetrics } from "@opencraft/workbench-runti
 import { ShellPresentationContext, SidebarDismissContext, ShellNavigationBridgeContext } from "./shell-presentation";
 import { ShellSidebarNavigation, ShellNavigationFooter, type ShellNavigationConfig } from "./shell-navigation";
 
+const ReleaseMaintenanceNotice = lazy(() => import("./release-maintenance-notice"));
 const MotionSafeLayout = motion.create(SafeLayout);
 
 interface AppShellProps {
@@ -1108,7 +1110,9 @@ function AppShellView({
                   style={{ width: mainFrameWidth }}
                   data-app-shell-thread-edge-divider={threadEdgeDivider}
                 >
-                  <ReleaseMaintenanceNotice />
+                  {typeof document !== "undefined" && document.getElementById("opencraft-instance-id") && (
+                    <Suspense fallback={null}><ReleaseMaintenanceNotice /></Suspense>
+                  )}
                   <div className="main-content-frame__inner">
                     <div
                       className="main-content-top-fade"
