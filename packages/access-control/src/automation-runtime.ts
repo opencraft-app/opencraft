@@ -97,6 +97,7 @@ export class ProjectAutomations {
     if(this.closing)throw new AutomationError('automation_closed',503);
     const body = automationRecord(input);
     let scope: AutomationTargetScope | undefined;
+    let runDefinition: Automation | undefined;
     if (['update', 'access.take-over', 'create'].includes(command) && this.execution.allowsScriptEdit)
       caller = { ...caller, scriptEditAllowed: this.execution.allowsScriptEdit(caller.context) };
     if (command === 'targets') {
@@ -167,6 +168,7 @@ export class ProjectAutomations {
       const value = await this.command(caller, 'show', { id: body.id }) as Automation;
       if (value.effectiveRole === 'viewer') throw new AutomationError('automation_role_denied', 403);
       if (await this.noteUnavailableExecutor(value)) throw new AutomationError('executor_unavailable', 409);
+      if (command === 'run') runDefinition = value;
     }
     if (command === 'create' && body.target !== undefined) {
       const kind = automationRecord(body.target).kind;
@@ -203,7 +205,8 @@ export class ProjectAutomations {
       else throw new AutomationError('unsupported_capability', 409);
     }
     assertCurrent();
-    if (command === 'run' && this.maintenancePaused) throw new AutomationError('site_maintenance', 503);
+    if (runDefinition && this.maintenancePaused && !this.execution.allowsMaintenanceProbe?.(runDefinition))
+      throw new AutomationError('site_maintenance', 503);
     const result = await this.call('command', { caller, command, body, key, scope });
     if (command === 'revoke') this.execution.revoke?.((result as Automation).grantId);
     if (['revoke', 'review', 'delete', 'update', 'access.take-over'].includes(command)) await this.refreshProjection();

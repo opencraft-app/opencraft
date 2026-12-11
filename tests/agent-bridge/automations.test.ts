@@ -95,6 +95,21 @@ test('maintenance pauses run admission and preserves pre-existing pauses', async
   assert.equal(items.length, 0);
 });
 
+test('the authorized release automation can run now while ordinary work is paused', async t => {
+  let probeId: string | undefined;
+  const f = await fixture(t, { allowsMaintenanceProbe: automation => automation.id === probeId });
+  await f.service.setMaintenancePaused(true);
+  const probe = await f.create();
+  probeId = probe.id;
+  const occurrenceId = 'release-smoke';
+  const result = await f.service.command(f.caller, 'run', {
+    id: probe.id, occurrenceId, runKey: automationRunKey(probe.id, probe.revision, occurrenceId),
+  }, 'authorized-release-probe');
+  assert.ok(result);
+  await f.flush();
+  assert.equal(f.calls(), 1);
+});
+
 test('three consecutive definite failures pause; unknown immediately fences following ticks',async t=>{
   const f=await fixture(t,{async dispatch(){return {state:'failed'};}}),automation=await f.create();
   for(let n=0;n<3;n++){await f.service.tick();await f.flush();f.advance(60_000);}

@@ -126,11 +126,10 @@ export function releaseMaintenanceControl(
         await pauseAutomations(false, previous);
         return previous;
       }
-      await window.advance(id, "recovering");
+      const recovering = await window.advance(id, "recovering");
       await pauseGoals(id, false);
-      const state = await window.advance(id, "finished");
-      await pauseAutomations(false, state);
-      return state;
+      await pauseAutomations(false, recovering);
+      return window.advance(id, "finished");
     }, assertCurrent),
   };
 }
