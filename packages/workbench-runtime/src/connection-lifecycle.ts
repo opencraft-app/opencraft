@@ -43,7 +43,7 @@ export class ConnectionLifecycleOwner<T> {
   private failures = 0;
   /** When the current binding became usable; a lost established route does not escalate. */
   private usableSince: number | null = null;
-  private plannedRestartUntil = Number.NEGATIVE_INFINITY;
+  private plannedRestartUntil: number | null = null;
   private pendingWake = false;
   private lastHintAt = Number.NEGATIVE_INFINITY;
   constructor(private readonly input: {
@@ -159,6 +159,7 @@ export class ConnectionLifecycleOwner<T> {
       this.pendingWake = false;
       this.state = { phase: "usable", binding, error: null, recovering };
       this.usableSince = this.now();
+      this.plannedRestartUntil = null;
       const ticket = ++this.stableTicket;
       if (this.input.autoReconnect !== false) this.stableTimer = this.input.clock.setTimeout(() => {
         if (ticket !== this.stableTicket || this.state.binding !== binding || this.state.phase !== "usable") return;
@@ -178,7 +179,6 @@ export class ConnectionLifecycleOwner<T> {
     if (this.state.phase === "disposed") return;
     // Later ordinary close events cannot downgrade an explicit manual block.
     if (this.state.phase === "blocked") return;
-    if (plannedRestart && !manual && this.plannedRestartUntil <= this.now()) this.plannedRestartUntil = this.now() + 30_000;
     if (this.state.phase === "backoff" && !manual) return;
     const error = cause instanceof Error ? cause : new Error("Connection is unavailable");
     // Losing a route that had been working is not a refusal: restart the
@@ -193,26 +193,28 @@ export class ConnectionLifecycleOwner<T> {
     if (blocked) this.pendingWake = false;
     let delayMs = 0;
     if (!blocked) {
+      if (plannedRestart && this.plannedRestartUntil === null) this.plannedRestartUntil = this.now() + 30_000;
       delayMs = retryDelayMs(this.failures++, { schedule: this.input.delaysMs, jitter: this.input.jitter, random: this.input.random });
-      // A known service update gets a bounded, responsive retry period. A
-      // prolonged outage returns to the existing exponential schedule.
-      if (this.now() < this.plannedRestartUntil) delayMs = Math.min(delayMs, 2_000);
+      // Repeated restart responses keep the original window until a Host is usable again.
+      if (this.plannedRestartUntil !== null && this.now() < this.plannedRestartUntil) delayMs = Math.min(delayMs, 2_000);
       if (this.pendingWake) delayMs = Math.min(delayMs, Math.max(0, this.lastHintAt + 5_000 - this.now()));
       this.scheduleRetry(delayMs);
     }
+    const retryTicket = this.retryTicket;
     // Retry accounting and child revocation precede abort/status observer reentry.
     this.retire(error, () => this.input.invalidate());
     if (this.state !== state) return;
     this.input.changed();
-    if (this.state.phase === "backoff") this.input.backoff(this.failures, delayMs);
+    if (this.state !== state || state.phase !== "backoff") return;
+    if (this.retryTicket === retryTicket) this.input.backoff(this.failures, delayMs);
     // A retained foreground signal buys one validation, without resetting failures.
     // Recheck after observers: they may have disposed, blocked or started a retry.
-    if (this.state.phase === "backoff" && this.pendingWake && this.now() - this.lastHintAt >= 5_000)
+    if (this.state === state && this.pendingWake && this.now() - this.lastHintAt >= 5_000)
       void this.connect(true).catch(() => undefined);
   }
-  private scheduleRetry(delayMs: number): void {
+  private scheduleRetry(delayMs: number, retryAt = this.now() + delayMs): void {
     this.cancelRetry();
-    this.retryAt = this.now() + delayMs;
+    this.retryAt = retryAt;
     const ticket = ++this.retryTicket;
     this.retryTimer = this.input.clock.setTimeout(() => {
       if (ticket !== this.retryTicket || this.state.phase !== "backoff") return;
@@ -244,15 +246,20 @@ export class ConnectionLifecycleOwner<T> {
       if (this.expired(this.attempt)) this.lost(this.timeoutError(this.attempt));
       return false;
     }
-    if (this.now() - this.lastHintAt < 5_000) {
+    const now = this.now();
+    if (now - this.lastHintAt < 5_000) {
       if (this.state.phase === "backoff") {
         this.pendingWake = true;
         const eligibleAt = this.lastHintAt + 5_000;
-        if (eligibleAt < this.retryAt) this.scheduleRetry(eligibleAt - this.now());
+        if (eligibleAt < this.retryAt) {
+          const delayMs = eligibleAt - now;
+          this.scheduleRetry(delayMs, eligibleAt);
+          this.input.backoff(this.failures, delayMs);
+        }
       }
       return false;
     }
-    this.lastHintAt = this.now();
+    this.lastHintAt = now;
     return true;
   }
   dispose(): void {
