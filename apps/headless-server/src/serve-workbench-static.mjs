@@ -75,7 +75,12 @@ async function serveFile(request, response, path, pathname) {
   }
   if (serveNotModified(request, response)) return true;
   if (request.method === "HEAD") response.end();
-  else createReadStream(path).pipe(response);
+  else {
+    const stream = createReadStream(path);
+    stream.on("error", () => response.destroy());
+    response.on("close", () => stream.destroy());
+    stream.pipe(response);
+  }
   return true;
 }
 
