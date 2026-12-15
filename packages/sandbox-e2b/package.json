@@ -12,6 +12,6 @@
   "dependencies": {
     "@opencraft/chat-core": "0.1.0",
     "@opencraft/sandbox": "0.1.0",
-    "e2b": "2.64.0"
+    "e2b": "2.67.1"
   }
 }
