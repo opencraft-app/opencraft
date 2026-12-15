@@ -42,13 +42,13 @@
     "./personal-assistants": "./src/personal-assistants.ts"
   },
   "dependencies": {
-    "@noble/hashes": "2.4.0",
+    "@noble/hashes": "2.5.0",
     "@opencraft/identity-core": "*",
     "@opencraft/http-exchange": "0.1.0",
     "@opencraft/owner-wake": "0.1.0",
     "@opencraft/sqlite-node": "*",
     "@opencraft/sql": "0.1.0",
-    "openid-client": "6.9.0",
+    "openid-client": "6.9.1",
     "@opencraft/appserver-protocol": "0.1.0",
     "@opencraft/appserver-client": "0.1.0",
     "@opencraft/storage-node": "0.1.0",
