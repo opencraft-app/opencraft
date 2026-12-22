@@ -13,14 +13,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
-    "@shikijs/core": "4.6.0",
-    "@shikijs/engine-javascript": "4.6.0",
-    "@shikijs/langs": "4.6.0",
+    "@deepseek-ai/cordis": "4.2.1",
+    "@shikijs/core": "4.6.1",
+    "@shikijs/engine-javascript": "4.6.1",
+    "@shikijs/langs": "4.6.1",
     "@opencraft/chat-document": "0.1.0",
     "react": "19.3.1"
   },
   "devDependencies": {
-    "@types/react": "~19.3.0"
+    "@types/react": "~19.3.4"
   }
 }
