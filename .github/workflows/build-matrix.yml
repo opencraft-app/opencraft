@@ -28,7 +28,7 @@ jobs:
       full-matrix: ${{ github.event_name == 'workflow_dispatch' && (inputs.validation == 'full' || inputs.package_macos) }}
 
   hover-policy:
-    runs-on: ubuntu-latest
+    runs-on: roka-ci
     # Slow system-package mirrors must leave time for the browser smoke checks.
     timeout-minutes: 30
     steps:
@@ -92,7 +92,7 @@ jobs:
   extensions:
     needs: plan
     if: needs.plan.outputs.extensions == 'true'
-    runs-on: ubuntu-latest
+    runs-on: roka-ci
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -168,7 +168,7 @@ jobs:
   linux-headless:
     needs: plan
     if: needs.plan.outputs.headless-tests == 'true'
-    runs-on: ubuntu-22.04
+    runs-on: roka-ci
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -199,7 +199,7 @@ jobs:
   build-checks:
     if: always()
     needs: [plan, portable, extensions, macos-native, macos-electron, linux-headless, hover-policy]
-    runs-on: ubuntu-latest
+    runs-on: roka-ci
     timeout-minutes: 20
     steps:
       - name: Require selected builds to succeed

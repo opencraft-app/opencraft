@@ -86,7 +86,7 @@ jobs:
   managed-web:
     needs: plan
     if: needs.plan.outputs.managed-web == 'true'
-    runs-on: ubuntu-latest
+    runs-on: roka-ci
     # Slow system-package mirrors can consume most of the setup budget.
     # Leave time for the full browser suite after Chromium is installed.
     timeout-minutes: 30
