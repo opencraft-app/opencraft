@@ -31,7 +31,7 @@ permissions:
 
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: roka-ci
     timeout-minutes: 20
     outputs:
       targets: ${{ steps.select.outputs.targets }}
