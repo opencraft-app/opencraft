@@ -11,7 +11,7 @@
     "./browser": "./src/browser.ts"
   },
   "dependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/cordis": "4.2.1",
     "@jsquash/oxipng": "2.3.0"
   }
 }
